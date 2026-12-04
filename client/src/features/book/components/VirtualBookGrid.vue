@@ -2,7 +2,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useElementSize, useWindowSize, watchDebounced } from '@vueuse/core'
 import { RecycleScroller } from 'vue-virtual-scroller'
-import type { BookCard, ConcreteBookMediaKind, CoverAspectRatio, JumpBucketKind } from '@bookorbit/types'
+import { coverHeightPerWidth, type BookCard, type ConcreteBookMediaKind, type CoverAspectRatio, type JumpBucketKind } from '@bookorbit/types'
 import BookCoverCard from './BookCoverCard.vue'
 import BookCoverSkeleton from './BookCoverSkeleton.vue'
 import CollapsedSeriesCard from './CollapsedSeriesCard.vue'
@@ -117,7 +117,7 @@ const itemSecondarySize = computed(() => {
   return Math.max(1, Math.floor((availableWidth.value + gapPx.value) / gridItems.value))
 })
 const coverAspectRatio = inject(COVER_ASPECT_RATIO_KEY, ref(DEFAULT_COVER_ASPECT_RATIO))
-const aspectMultiplier = computed(() => (coverAspectRatio.value === '1/1' ? 1 : 3 / 2))
+const aspectMultiplier = computed(() => coverHeightPerWidth(coverAspectRatio.value))
 
 const cardWidth = computed(() => Math.max(1, itemSecondarySize.value - gapPx.value))
 const cardHeight = computed(() => Math.max(1, Math.round(cardWidth.value * aspectMultiplier.value)))

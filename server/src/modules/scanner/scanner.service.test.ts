@@ -164,6 +164,7 @@ const mockMetadata = {
   extractAndSave: vi.fn().mockResolvedValue(undefined),
   extractAndSaveWithRegex: vi.fn().mockResolvedValue(undefined),
   applyRegexMetadataRules: vi.fn().mockResolvedValue('unchanged'),
+  applyMagazineIssue: vi.fn().mockResolvedValue('unchanged'),
   refreshCoverForBook: vi.fn().mockResolvedValue(false),
   extractAudioFileDuration: vi.fn().mockResolvedValue(undefined),
   measureAudioFile: vi.fn().mockResolvedValue(null),
@@ -5430,7 +5431,7 @@ describe('regex metadata outside a scan', () => {
   });
 
   describe('applying saved rules to a book already in the library', () => {
-    const rules = { config: regexConfig, precedence: ['embedded', 'regex'] };
+    const rules = { config: regexConfig, precedence: ['embedded', 'regex'], magazines: false };
 
     it('writes only rule-decided fields through the metadata service', async () => {
       const { service, regexMetadata } = makeService(rulesRepo(regexConfig));
@@ -5483,6 +5484,41 @@ describe('regex metadata outside a scan', () => {
 
       await expect(service.applyLibraryRulesToBook(book, [primary] as never, rules)).resolves.toBe('rules_unavailable');
       await expect(service.applyLibraryRulesToBook(book, [primary] as never, rules)).resolves.toBe('rules_invalid');
+    });
+
+    describe('in a magazine library', () => {
+      const magazineRules = { config: null, precedence: ['embedded', 'regex'], magazines: true };
+      const issueFile = { ...primary, format: 'cbr', absolutePath: '/library/Nintendo Power/Volume 22.cbr', relPath: 'Nintendo Power/Volume 22.cbr' };
+
+      it('re-reads the issue from its path, leaving path rules out', async () => {
+        const { service, regexMetadata } = makeService(rulesRepo(null));
+        mockMetadata.applyMagazineIssue.mockResolvedValueOnce('updated');
+
+        await expect(service.applyLibraryRulesToBook(book, [issueFile] as never, magazineRules)).resolves.toBe('updated');
+        expect(mockMetadata.applyMagazineIssue).toHaveBeenCalledWith(
+          7,
+          [{ key: 'embedded', absolutePath: '/library/Nintendo Power/Volume 22.cbr', format: 'cbr' }],
+          expect.objectContaining({ magazineName: 'Nintendo Power', issueVolume: '22', sortKey: '22' }),
+        );
+        expect(regexMetadata.evaluate).not.toHaveBeenCalled();
+        expect(mockMetadata.applyRegexMetadataRules).not.toHaveBeenCalled();
+      });
+
+      it('reports a missing issue file rather than reading it as one without a date', async () => {
+        const { service } = makeService(rulesRepo(null));
+        mockStat.mockRejectedValueOnce(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+
+        await expect(service.applyLibraryRulesToBook(book, [issueFile] as never, magazineRules)).resolves.toBe('file_unavailable');
+        expect(mockMetadata.applyMagazineIssue).not.toHaveBeenCalled();
+      });
+
+      it('leaves an issue alone while this instance writes its file', async () => {
+        const { service, selfWriteRegistry } = makeService(rulesRepo(null));
+        selfWriteRegistry.begin([issueFile.absolutePath]);
+        await expect(service.applyLibraryRulesToBook(book, [issueFile] as never, magazineRules)).resolves.toBe('skipped');
+        selfWriteRegistry.end([issueFile.absolutePath]);
+        expect(mockMetadata.applyMagazineIssue).not.toHaveBeenCalled();
+      });
     });
   });
 });

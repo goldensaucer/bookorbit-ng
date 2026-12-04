@@ -28,6 +28,7 @@ import { useCbz } from './composables/useCbz'
 import { useSeriesNextBook } from '../shared/composables/useSeriesNextBook'
 import { useCbzSettings } from './composables/useCbzSettings'
 import { useReaderSettings } from '../shared/composables/useReaderSettings'
+import { magazineComicProfile } from '@/features/magazine/lib/reader-profile'
 import { useFullscreen } from '../shared/composables/useFullscreen'
 import type { CbxReaderSettings } from '@bookorbit/types'
 import { DEFAULT_WIDE_PAGE_RATIO_THRESHOLD, createCbzSpreadLayout } from './lib/spread-layout'
@@ -72,7 +73,11 @@ const { onActivity, elapsedMinutes } = useReadingSession(
   { trackingEnabled },
 )
 const progress = useReaderProgress(props.bookId, props.fileId, elapsedMinutes, 0, { trackingEnabled })
-const { pageCount, bookTitle, seriesId, loading, error, pageUrl, thumbnailUrl, load } = useCbz(props.fileId, props.bookId, props.source ?? 'cbz')
+const { pageCount, bookTitle, seriesId, coverPage, isMagazineIssue, loading, error, pageUrl, thumbnailUrl, load } = useCbz(
+  props.fileId,
+  props.bookId,
+  props.source ?? 'cbz',
+)
 const {
   fitMode,
   viewMode,
@@ -1010,6 +1015,10 @@ async function initializeReader() {
 
     await load()
     if (disposed || error.value || pageCount.value <= 0) return
+    if (isMagazineIssue.value) {
+      bookSettings.setProfile(magazineComicProfile(coverPage.value))
+      applySettings(bookSettings.effective.value as CbxReaderSettings)
+    }
     const linkedPage = parseDeepLinkPage()
     const saved = progress.pageNumber.value
     if (linkedPage !== null) {
@@ -1019,6 +1028,8 @@ async function initializeReader() {
     } else if (progress.percentage.value > 0 && pageCount.value > 1) {
       const estimated = Math.round((progress.percentage.value / 100) * pageCount.value)
       currentPage.value = Math.max(0, Math.min(estimated - 1, pageCount.value - 1))
+    } else if (isMagazineIssue.value) {
+      currentPage.value = coverPage.value
     }
 
     if (scrollMode.value === 'paginated' && isTwoPageEffective.value) {

@@ -39,6 +39,10 @@ vi.mock('./lib/filename-parser', () => ({
   parseBookFilename: vi.fn(),
 }));
 
+vi.mock('./lib/archive-page-folders', () => ({
+  readArchivePageFolders: vi.fn(),
+}));
+
 vi.mock('./lib/fb2-parser', () => ({
   parseFb2File: vi.fn(),
 }));
@@ -87,6 +91,8 @@ import { extractCbzMetadata, type ParsedCbzMetadata } from './lib/cbz-metadata';
 import { extractCbzCover } from './lib/cover-cbz';
 import { extractEpubAudioCover, extractEpubCover } from './lib/cover-epub';
 import { extractEpubMetadata } from './lib/epub';
+import { parseMagazinePath } from '../magazine/lib/magazine-issue-parser';
+import { readArchivePageFolders } from './lib/archive-page-folders';
 import { parseBookFilename } from './lib/filename-parser';
 import { parseMobiFile } from './lib/mobi-parser';
 import { parsePdfFile } from './lib/pdf-parser';
@@ -97,6 +103,7 @@ import { MetadataExtractionService } from './metadata-extraction.service';
 
 const mockReadFile = readFile as MockedFunction<typeof readFile>;
 const mockParseBookFilename = parseBookFilename as MockedFunction<typeof parseBookFilename>;
+const mockReadArchivePageFolders = readArchivePageFolders as MockedFunction<typeof readArchivePageFolders>;
 const mockParseMobiFile = parseMobiFile as MockedFunction<typeof parseMobiFile>;
 const mockParsePdfFile = parsePdfFile as MockedFunction<typeof parsePdfFile>;
 const mockExtractEpubCover = extractEpubCover as MockedFunction<typeof extractEpubCover>;
@@ -221,6 +228,7 @@ describe('MetadataService', () => {
       };
       embedder?: { embedBook: ReturnType<typeof vi.fn> } | null;
       seriesExpectedCount?: { record: ReturnType<typeof vi.fn> };
+      magazineMetadataRepository?: { upsertDetected: ReturnType<typeof vi.fn> };
       coverStore?: {
         mediaFor?: ReturnType<typeof vi.fn>;
         chooseWriteMedium?: ReturnType<typeof vi.fn>;
@@ -248,6 +256,7 @@ describe('MetadataService', () => {
       undefined,
       undefined,
       overrides?.seriesExpectedCount as never,
+      overrides?.magazineMetadataRepository as never,
     );
   }
 
@@ -281,6 +290,80 @@ describe('MetadataService', () => {
     });
     mockExtractEpubCover.mockResolvedValueOnce(cover);
   }
+
+  describe('extractAndSaveMagazineIssue', () => {
+    const sources = [{ key: 'cbr', absolutePath: '/magazines/Nintendo Power/Volume 22.cbr', format: 'cbr' }];
+
+    function setUp() {
+      const magazineMetadataRepository = { upsertDetected: vi.fn().mockResolvedValue(true) };
+      const service = makeService({}, undefined, { magazineMetadataRepository });
+      const saveWithRegex = vi.spyOn(service, 'extractAndSaveWithRegex').mockResolvedValue(undefined);
+      return { service, saveWithRegex, upsertDetected: magazineMetadataRepository.upsertDetected };
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('dates a volume-numbered issue from its archive folder and records the date as found inside the file', async () => {
+      mockReadArchivePageFolders.mockResolvedValue(['nintendo_power_022_-_1991_mar']);
+      const { service, saveWithRegex, upsertDetected } = setUp();
+
+      await service.extractAndSaveMagazineIssue(7, sources, parseMagazinePath('Nintendo Power/Volume 22.cbr'));
+
+      expect(mockReadArchivePageFolders).toHaveBeenCalledWith(sources[0].absolutePath, 'cbr');
+      expect(saveWithRegex).toHaveBeenCalledWith(
+        7,
+        sources,
+        {
+          title: 'Nintendo Power - March 1991 Vol. 22',
+          seriesName: 'Nintendo Power',
+          seriesIndex: '22',
+          publishedYear: 1991,
+          publishedDate: '1991-03-01',
+        },
+        ['regex'],
+      );
+      expect(upsertDetected).toHaveBeenCalledWith(7, expect.objectContaining({ issueDate: '1991-03-01', label: 'March 1991 Vol. 22' }), 'embedded');
+    });
+
+    it('keeps the path issue when the archive names no date', async () => {
+      mockReadArchivePageFolders.mockResolvedValue(['nintendo_power_013_-_mario_3_strategy']);
+      const { service, upsertDetected } = setUp();
+      const issue = parseMagazinePath('Nintendo Power/Volume 13.cbr');
+
+      await service.extractAndSaveMagazineIssue(8, sources, issue);
+
+      expect(upsertDetected).toHaveBeenCalledWith(8, issue, 'path');
+    });
+
+    it('re-reads an issue without reading the file, and reports only a real change', async () => {
+      mockReadArchivePageFolders.mockResolvedValue(['nintendo_power_022_-_1991_mar']);
+      const { service, upsertDetected } = setUp();
+      const applyRules = vi.spyOn(service, 'applyRegexMetadataRules').mockResolvedValueOnce('unchanged').mockResolvedValueOnce('unchanged');
+      upsertDetected.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      const issue = parseMagazinePath('Nintendo Power/Volume 22.cbr');
+
+      await expect(service.applyMagazineIssue(7, sources, issue)).resolves.toBe('updated');
+      await expect(service.applyMagazineIssue(7, sources, issue)).resolves.toBe('unchanged');
+
+      expect(applyRules).toHaveBeenCalledWith(
+        7,
+        [],
+        expect.objectContaining({ title: 'Nintendo Power - March 1991 Vol. 22', seriesIndex: '22', publishedDate: '1991-03-01' }),
+        ['regex'],
+      );
+      expect(upsertDetected).toHaveBeenLastCalledWith(7, expect.objectContaining({ label: 'March 1991 Vol. 22' }), 'embedded');
+    });
+
+    it('never opens the archive when the path already dates the issue', async () => {
+      const { service, upsertDetected } = setUp();
+      const issue = parseMagazinePath('Wired/Wired - March 2024.cbz');
+
+      await service.extractAndSaveMagazineIssue(9, [{ key: 'cbz', absolutePath: '/w.cbz', format: 'cbz' }], issue);
+
+      expect(mockReadArchivePageFolders).not.toHaveBeenCalled();
+      expect(upsertDetected).toHaveBeenCalledWith(9, issue, 'path');
+    });
+  });
 
   describe('regex extraction persistence', () => {
     describe.each(['epub', 'm4b'])('%s relations', (format) => {

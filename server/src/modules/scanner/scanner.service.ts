@@ -1,5 +1,5 @@
 import { isTransientRegexFailure, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
-import type { RegexMetadataConfig, RegexMetadataPreview } from '@bookorbit/types';
+import type { LibraryContentType, MagazineIssueParse, RegexMetadataConfig, RegexMetadataPreview } from '@bookorbit/types';
 import { ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { mapWithConcurrency, pipelineWithConcurrency } from '../../common/utils/batch.utils';
@@ -26,6 +26,9 @@ import type {
   ScanTriggeredBy,
 } from '@bookorbit/types';
 import { NotificationType, resolveRegexMetadataConfig } from '@bookorbit/types';
+import { isUsefulMagazineIssue } from '../magazine/lib/magazine-issue-metadata';
+import { parseMagazinePath } from '../magazine/lib/magazine-issue-parser';
+import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
 import { BookMetadataFetchOrchestratorService } from '../book-metadata-fetch/book-metadata-fetch-orchestrator.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
@@ -116,6 +119,8 @@ interface ScanLookupMaps {
 
 interface RegexScanContext {
   config: RegexMetadataConfig | null;
+  /** A magazine library reads each issue from its path before any regex rule or file source. */
+  magazines: boolean;
   disabled: boolean;
   /** Books whose rules could not run even after a retry; past the limit the rest of the scan skips regex. */
   failures: number;
@@ -123,8 +128,8 @@ interface RegexScanContext {
 
 const REGEX_SCAN_FAILURE_LIMIT = 3;
 
-function createRegexScanContext(config: RegexMetadataConfig | null | undefined): RegexScanContext {
-  return { config: resolveRegexMetadataConfig(config), disabled: false, failures: 0 };
+function createRegexScanContext(config: RegexMetadataConfig | null | undefined, contentType?: LibraryContentType | null): RegexScanContext {
+  return { config: resolveRegexMetadataConfig(config), magazines: contentType === 'magazines', disabled: false, failures: 0 };
 }
 
 interface LibraryScanSettings {
@@ -215,6 +220,13 @@ interface RegisteredFile {
 type StoredBookFile = Awaited<ReturnType<ScannerRepository['findBookFilesByBookIds']>>[number];
 
 export type LibraryRulesOutcome = 'updated' | 'unchanged' | 'skipped' | 'file_unavailable' | 'rules_unavailable' | 'rules_invalid';
+
+/** What a library re-reads its books by: its path rules, and for a magazine library the issue in each path first. */
+export interface LibraryRules {
+  config: RegexMetadataConfig | null;
+  precedence: string[];
+  magazines: boolean;
+}
 
 /** Files read back from the database, shaped like a scan that found nothing new about them. */
 function storedFilesAsRegistered(files: StoredBookFile[]): RegisteredFile[] {
@@ -342,6 +354,7 @@ export class ScannerService implements OnApplicationBootstrap {
     @Optional() private readonly autoFetchOrchestrator?: BookMetadataFetchOrchestratorService,
     @Optional() private readonly achievementEvents?: AchievementEventsService,
     @Optional() private readonly coverReconciler?: CoverSlotReconciler,
+    @Optional() private readonly magazineMetadata?: MagazineMetadataRepository,
   ) {}
 
   /**
@@ -570,6 +583,7 @@ export class ScannerService implements OnApplicationBootstrap {
     const { rows, authorRows, fileRows, genreRows } = await this.scannerRepo.findBookCardData(bookIds);
     const cards = assembleBookCards(rows, authorRows, fileRows, genreRows, []);
     await this.coverStore.enrichCardFaces(cards);
+    await this.magazineMetadata?.attachToCards(cards);
     if (cards.length > 0) {
       this.scanGateway.emitBooksAdded({ libraryId, books: cards } satisfies ScanBooksAddedEvent);
     }
@@ -810,7 +824,7 @@ export class ScannerService implements OnApplicationBootstrap {
       const allowedFormats = settings?.allowedFormats ?? [];
       const formatPriority = settings?.formatPriority ?? DEFAULT_FORMAT_PRIORITY;
       const metadataPrecedence = settings?.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT];
-      const regexContext = createRegexScanContext(settings?.regexMetadata);
+      const regexContext = createRegexScanContext(settings?.regexMetadata, settings?.contentType);
       const excludePatterns = settings?.excludePatterns ?? [];
       const organizationMode = normalizeOrganizationMode(settings?.organizationMode);
       const addedAtSource = normalizeAddedAtSource(settings?.addedAtSource);
@@ -1177,7 +1191,7 @@ export class ScannerService implements OnApplicationBootstrap {
       files.find((file) => file.id === row.primaryFileId)?.relPath ?? undefined,
       libraryId,
       settings?.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
-      createRegexScanContext(settings?.regexMetadata),
+      createRegexScanContext(settings?.regexMetadata, settings?.contentType),
     );
     await this.reconcileCoverSlots([bookId]);
   }
@@ -1215,7 +1229,7 @@ export class ScannerService implements OnApplicationBootstrap {
 
     const rawSettings = await this.scannerRepo.findLibrarySettings(libraryId);
     const settings: LibraryScanSettings = {
-      regexContext: createRegexScanContext(rawSettings?.regexMetadata),
+      regexContext: createRegexScanContext(rawSettings?.regexMetadata, rawSettings?.contentType),
       allowedFormats: rawSettings?.allowedFormats ?? [],
       formatPriority: rawSettings?.formatPriority ?? DEFAULT_FORMAT_PRIORITY,
       metadataPrecedence: rawSettings?.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
@@ -1260,7 +1274,7 @@ export class ScannerService implements OnApplicationBootstrap {
 
     const rawSettings = await this.scannerRepo.findLibrarySettings(libraryId);
     const settings: LibraryScanSettings = {
-      regexContext: createRegexScanContext(rawSettings?.regexMetadata),
+      regexContext: createRegexScanContext(rawSettings?.regexMetadata, rawSettings?.contentType),
       allowedFormats: rawSettings?.allowedFormats ?? [],
       formatPriority: rawSettings?.formatPriority ?? DEFAULT_FORMAT_PRIORITY,
       metadataPrecedence: rawSettings?.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
@@ -2453,7 +2467,7 @@ export class ScannerService implements OnApplicationBootstrap {
     const metadataSources = this.buildMetadataExtractionSources(registeredFiles, winner, metadataPrecedence);
     const shouldExtractMetadata =
       metadataSources.some((source) => hasMetadataSourceChanged(source.file)) ||
-      (regexContext?.config != null &&
+      ((regexContext?.config != null || regexContext?.magazines === true) &&
         winner !== null &&
         (hasMetadataSourceChanged(winner) || winner.wasPathChanged || winner.fileId !== book.primaryFileId)) ||
       (book.primaryFileId === null && winner !== null);
@@ -2562,7 +2576,7 @@ export class ScannerService implements OnApplicationBootstrap {
     const book = await this.scannerRepo.findBookById(bookId);
     if (!book) return false;
     const settings = await this.scannerRepo.findLibrarySettings(book.libraryId);
-    if (!settings?.regexMetadata) return false;
+    if (!settings?.regexMetadata && settings?.contentType !== 'magazines') return false;
     const files = await this.scannerRepo.findBookFilesByBookId(bookId);
     if (files.some((file) => this.selfWriteRegistry.isSuppressed(file.absolutePath))) return true;
 
@@ -2571,7 +2585,7 @@ export class ScannerService implements OnApplicationBootstrap {
     const relativePath = files.find((file) => file.id === book.primaryFileId)?.relPath ?? undefined;
     const precedence = settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT];
     const sources = this.buildMetadataExtractionSources(registered, winner, precedence);
-    const context = createRegexScanContext(settings.regexMetadata);
+    const context = createRegexScanContext(settings.regexMetadata, settings.contentType);
     const regexApplied = await this.extractRegexMetadata(book.id, book.libraryId, relativePath, sources, precedence, context);
     if (!regexApplied) await this.extractFirstAvailableMetadataSource(book.id, sources);
     return true;
@@ -2585,10 +2599,17 @@ export class ScannerService implements OnApplicationBootstrap {
   async applyLibraryRulesToBook(
     book: { id: number; primaryFileId: number | null },
     files: StoredBookFile[],
-    rules: { config: RegexMetadataConfig; precedence: string[] },
+    rules: LibraryRules,
   ): Promise<LibraryRulesOutcome> {
-    const relativePath = files.find((file) => file.id === book.primaryFileId)?.relPath;
-    if (!relativePath || files.some((file) => this.selfWriteRegistry.isSuppressed(file.absolutePath))) return 'skipped';
+    const primary = files.find((file) => file.id === book.primaryFileId);
+    const relativePath = primary?.relPath;
+    if (!primary || !relativePath || files.some((file) => this.selfWriteRegistry.isSuppressed(file.absolutePath))) return 'skipped';
+
+    if (rules.magazines) {
+      const issue = parseMagazinePath(relativePath);
+      if (isUsefulMagazineIssue(issue)) return this.applyMagazineIssueToBook(book, files, primary.absolutePath, issue, rules.precedence);
+    }
+    if (!rules.config) return 'skipped';
 
     const result = await this.regexMetadata.evaluate(rules.config, relativePath);
     const failure = result.diagnostics.find((entry) => entry.code !== 'invalid_value');
@@ -2606,6 +2627,32 @@ export class ScannerService implements OnApplicationBootstrap {
       { units: seriesUnitsApplyToPath(relativePath) },
     );
     return written === 'unreadable' ? 'file_unavailable' : written;
+  }
+
+  /**
+   * Re-reads an issue from its path, and for an archive the folder holding its pages. A missing file
+   * is reported rather than read as an archive without folders, which would drop a date found before.
+   */
+  private async applyMagazineIssueToBook(
+    book: { id: number; primaryFileId: number | null },
+    files: StoredBookFile[],
+    primaryPath: string,
+    issue: MagazineIssueParse,
+    precedence: string[],
+  ): Promise<LibraryRulesOutcome> {
+    try {
+      await stat(primaryPath);
+    } catch {
+      return 'file_unavailable';
+    }
+    const registered = storedFilesAsRegistered(files);
+    const winner = registered.find((file) => file.fileId === book.primaryFileId) ?? null;
+    const sources = this.buildMetadataExtractionSources(registered, winner, precedence);
+    return this.metadataService.applyMagazineIssue(
+      book.id,
+      sources.map((source) => ({ key: source.key, absolutePath: source.file.absolutePath, format: source.format })),
+      issue,
+    );
   }
 
   /** Re-applies regex rules after the watcher moved these books' files; books in libraries without rules are left alone. */
@@ -2632,6 +2679,17 @@ export class ScannerService implements OnApplicationBootstrap {
     precedence: string[],
     context?: RegexScanContext,
   ): Promise<boolean> {
+    if (context?.magazines && relativePath) {
+      const issue = parseMagazinePath(relativePath);
+      if (isUsefulMagazineIssue(issue)) {
+        await this.metadataService.extractAndSaveMagazineIssue(
+          bookId,
+          sources.map((source) => ({ key: source.key, absolutePath: source.file.absolutePath, format: source.format })),
+          issue,
+        );
+        return true;
+      }
+    }
     if (!context?.config || context.disabled || !relativePath) return false;
     const startedAt = Date.now();
     let result: RegexMetadataPreview;

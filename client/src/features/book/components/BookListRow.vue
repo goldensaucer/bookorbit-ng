@@ -54,6 +54,7 @@ import { formatChipStyle } from '@/features/book/lib/format-colors'
 import ActivateLink from '@/components/ActivateLink.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
 import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
+import { coverSeriesIndex, magazineNameWithIssue, newestIssueFirst } from '@/features/magazine/lib/issue-label'
 
 const COLLAPSED_SERIES_COVER_LIMIT = 3
 
@@ -90,12 +91,18 @@ const showSendDialog = ref(false)
 const collapsedSeries = computed(() => props.book.collapsedSeries ?? null)
 const isCollapsedSeries = computed(() => collapsedSeries.value !== null)
 const canOpenSeries = computed(() => isCollapsedSeries.value && props.book.seriesId != null)
-const collapsedSeriesName = computed(() => props.book.seriesName?.trim() || props.book.title?.trim() || t('book.collapsedSeries.label'))
+const collapsedIsMagazine = computed(() => isCollapsedSeries.value && props.book.magazineIssue != null)
+const collapsedTypeLabel = computed(() => t(collapsedIsMagazine.value ? 'book.collapsedSeries.magazineLabel' : 'book.collapsedSeries.label'))
+const collapsedSeriesName = computed(() => props.book.seriesName?.trim() || props.book.title?.trim() || collapsedTypeLabel.value)
 const collapsedBookCount = computed(() => collapsedSeries.value?.bookCount ?? 0)
 const collapsedReadCount = computed(() => collapsedSeries.value?.readCount ?? 0)
-const collapsedCoverIds = computed(
-  () => collapsedSeries.value?.coverBookIds.filter((bookId) => bookId > 0).slice(0, COLLAPSED_SERIES_COVER_LIMIT) ?? [],
-)
+const collapsedCoverIds = computed(() => {
+  const series = collapsedSeries.value
+  if (!series) return []
+  const coverIds = series.coverBookIds.filter((bookId) => bookId > 0)
+  const ordered = collapsedIsMagazine.value ? newestIssueFirst(coverIds, series.latestVolumeBookId) : coverIds
+  return ordered.slice(0, COLLAPSED_SERIES_COVER_LIMIT)
+})
 const collapsedCoverIsStacked = computed(() => collapsedCoverIds.value.length > 1)
 const collapsedCoverContainerClass = computed(() =>
   collapsedCoverIsStacked.value ? 'flex h-20 w-20 shrink-0 items-center' : 'flex h-20 w-16 shrink-0 items-center',
@@ -104,7 +111,9 @@ const collapsedCoverSurfaceClass = computed(() => [
   'book-cover-surface--spine-fitted relative shrink-0 overflow-hidden rounded-sm shadow-sm',
   collapsedCoverIsStacked.value ? '-ml-8 first:ml-0 w-12 ring-1 ring-background/80' : 'w-16',
 ])
-const collapsedCountLabel = computed(() => t('book.collapsedSeries.bookCount', { count: collapsedBookCount.value }))
+const collapsedCountLabel = computed(() =>
+  t(collapsedIsMagazine.value ? 'book.collapsedSeries.issueCount' : 'book.collapsedSeries.bookCount', { count: collapsedBookCount.value }),
+)
 const collapsedProgressPercent = computed(() => {
   if (collapsedBookCount.value <= 0) return 0
   return Math.min(100, Math.max(0, (collapsedReadCount.value / collapsedBookCount.value) * 100))
@@ -113,6 +122,7 @@ const authorLine = computed(() => props.book.authors.join(', ') || null)
 const authorQuery = computed(() => props.book.authors[0] ?? null)
 const seriesLine = computed(() => {
   if (!props.book.seriesName) return null
+  if (props.book.magazineIssue) return magazineNameWithIssue(props.book.seriesName, props.book.magazineIssue)
   return seriesNameWithPosition(t, props.book.seriesName, props.book.seriesIndex, props.book.seriesUnit, props.book.seriesVolumeIndex)
 })
 
@@ -351,7 +361,7 @@ function handleRowAuxClick(event: MouseEvent) {
         </ActivateLink>
         <span v-else class="truncate text-sm font-semibold leading-snug text-foreground">{{ collapsedSeriesName }}</span>
         <span class="hidden shrink-0 rounded-sm bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary sm:inline-flex">
-          {{ t('book.collapsedSeries.label') }}
+          {{ collapsedTypeLabel }}
         </span>
       </div>
       <button v-if="authorLine" class="w-fit max-w-full truncate text-xs text-muted-foreground hover:underline" @click.stop="openAuthorBrowse">
@@ -421,7 +431,7 @@ function handleRowAuxClick(event: MouseEvent) {
         :authors="book.authors"
         :subtitle="book.subtitle"
         :series-name="book.seriesName"
-        :series-index="book.seriesIndex"
+        :series-index="coverSeriesIndex(book.seriesIndex, book.magazineIssue)"
         :genres="book.genres"
       />
     </BookCoverSurface>

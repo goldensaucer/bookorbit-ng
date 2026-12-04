@@ -29,6 +29,7 @@ export const BOOK_MERGE_RULES: Readonly<Record<string, BookMergeRuleKind>> = {
   'book_series_memberships.book_id': 'fill',
   'book_custom_metadata_values.book_id': 'fill',
   'comic_metadata.book_id': 'fill',
+  'magazine_metadata.book_id': 'fill',
   'book_community_ratings.book_id': 'fill',
   'book_provider_ids.book_id': 'fill',
   'book_covers.book_id': 'fill',

@@ -155,4 +155,33 @@ describe('SeriesGridCard', () => {
       expect(wrapper.text()).toContain('0/3')
     })
   })
+
+  describe('a magazine', () => {
+    const magazine: Partial<SeriesSummary> = {
+      name: 'Wired',
+      authors: [],
+      isMagazine: true,
+      readVolumeCount: 0,
+      coverBookIds: [10, 12],
+      volumes: [
+        { index: 2026.01, bookId: 10, title: 'Wired - January 2026', status: 'unread' },
+        { index: 2026.02, bookId: 12, title: 'Wired - February 2026', status: 'unread' },
+      ],
+    }
+
+    it('counts issues rather than volumes', () => {
+      const wrapper = mountCard(magazine)
+
+      expect(wrapper.text()).toContain('2 issues · 0 read')
+      expect(wrapper.text()).not.toContain('volume')
+      expect(wrapper.get('a').attributes('aria-label')).toBe('Wired, 0 of 2 issues read')
+    })
+
+    it('says 1 issue for a single issue', () => {
+      const wrapper = mountCard({ ...magazine, ownedVolumeCount: 1, volumes: magazine.volumes!.slice(0, 1) })
+
+      expect(wrapper.text()).toContain('1 issue')
+      expect(wrapper.text()).not.toContain('1 vol')
+    })
+  })
 })

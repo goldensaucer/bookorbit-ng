@@ -17,6 +17,7 @@ export const PREVIEW_BOOK_IDS = [
   'comicIssue',
   'audiobook',
   'standalone',
+  'magazineIssue',
 ] as const
 export type PreviewBookId = (typeof PREVIEW_BOOK_IDS)[number]
 
@@ -42,6 +43,8 @@ const book = (fields: Partial<Record<string, string>>): Record<string, string> =
   originalFilename: '',
   extension: '',
   readaloud: '',
+  issue: '',
+  issueLabel: '',
   ...fields,
 })
 
@@ -148,6 +151,21 @@ export const PREVIEW_BOOKS: Record<PreviewBookId, PreviewBook> = {
       extension: 'epub',
     }),
   },
+  magazineIssue: {
+    id: 'magazineIssue',
+    extension: 'pdf',
+    metadata: book({
+      title: 'Harvard Business Review - November-December 2026',
+      year: '2026',
+      series: 'Harvard Business Review',
+      publisher: 'Harvard Business Publishing',
+      issue: '2026-11 November-December',
+      issueLabel: 'November-December 2026',
+      library: 'Magazines',
+      originalFilename: 'Harvard_Business_Review_-_NovemberDecember_2026',
+      extension: 'pdf',
+    }),
+  },
 }
 
 /** Written out so a renamed message key fails the locale check instead of rendering raw. */
@@ -160,6 +178,7 @@ export const PREVIEW_BOOK_NOTE_KEYS: Record<PreviewBookId, string> = {
   comicIssue: 'settings.reader.fileNaming.previewBook.comicIssue',
   audiobook: 'settings.reader.fileNaming.previewBook.audiobook',
   standalone: 'settings.reader.fileNaming.previewBook.standalone',
+  magazineIssue: 'settings.reader.fileNaming.previewBook.magazineIssue',
 }
 
 /** The book with some fields blanked, for previewing what a pattern does without them. */

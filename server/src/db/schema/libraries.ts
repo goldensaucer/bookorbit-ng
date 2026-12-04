@@ -15,7 +15,7 @@ import {
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/pg-core';
-import { FieldPreferenceOverrides, BookMetadataFetchConfigOverride, AddedAtSource, RegexMetadataConfig } from '@bookorbit/types';
+import { FieldPreferenceOverrides, BookMetadataFetchConfigOverride, AddedAtSource, LibraryContentType, RegexMetadataConfig } from '@bookorbit/types';
 
 export const libraries = pgTable(
   'libraries',
@@ -25,6 +25,7 @@ export const libraries = pgTable(
     icon: varchar('icon', { length: 100 }),
     displayOrder: integer('display_order').notNull().default(0),
     coverAspectRatio: varchar('cover_aspect_ratio', { length: 10 }).notNull().default('2/3'),
+    contentType: varchar('content_type', { length: 20 }).$type<LibraryContentType>().notNull().default('books'),
 
     // File watching & scheduling
     watch: boolean('watch').notNull().default(false),
@@ -98,6 +99,7 @@ export const libraries = pgTable(
   (t) => [
     uniqueIndex('libraries_name_lower_uidx').on(sql`lower(${t.name})`),
     check('libraries_display_order_nonnegative_chk', sql`${t.displayOrder} >= 0`),
+    check('libraries_content_type_chk', sql`${t.contentType} in ('books', 'magazines')`),
     check('libraries_organization_mode_chk', sql`${t.organizationMode} in ('book_per_folder', 'book_per_file')`),
     check('libraries_added_at_source_chk', sql`${t.addedAtSource} in ('imported', 'file_modified', 'file_created')`),
     check('libraries_reading_threshold_range_chk', sql`${t.readingThreshold} >= 0 and ${t.readingThreshold} <= 100`),

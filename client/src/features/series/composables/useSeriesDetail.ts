@@ -40,6 +40,14 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
     if (info && unit.value !== null && !seriesHasMixedUnits(info.unitCounts)) unit.value = null
   })
 
+  // A magazine opens on its newest issue, once per series, unless the reader already chose an order.
+  let magazineOrderAppliedFor: number | null = null
+  watch(seriesInfo, (info) => {
+    if (!info?.isMagazine || magazineOrderAppliedFor === info.id) return
+    magazineOrderAppliedFor = info.id
+    if (sort.value === 'seriesIndex' && order.value === 'asc') order.value = 'desc'
+  })
+
   let requestToken = 0
 
   async function load(input: boolean | LoadOptions = false): Promise<void> {

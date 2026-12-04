@@ -7,9 +7,9 @@ const rules = { rules: [{ pattern: '^(?<series>[^/]+)/', flags: '' }] };
 const owner = { id: 3, isSuperuser: false } as never;
 const otherUser = { id: 4, isSuperuser: false } as never;
 
-function makeRepo(books: { id: number; primaryFileId: number | null }[], regexMetadata: unknown = rules) {
+function makeRepo(books: { id: number; primaryFileId: number | null }[], regexMetadata: unknown = rules, contentType = 'books') {
   return {
-    findLibrarySettings: vi.fn().mockResolvedValue({ regexMetadata, metadataPrecedence: ['embedded', 'regex'] }),
+    findLibrarySettings: vi.fn().mockResolvedValue({ regexMetadata, metadataPrecedence: ['embedded', 'regex'], contentType }),
     getRuleReapplyBounds: vi.fn().mockResolvedValue({ total: books.length, maxId: Math.max(0, ...books.map(({ id }) => id)) }),
     findRuleReapplyBookBatch: vi
       .fn()
@@ -49,6 +49,25 @@ describe('RegexMetadataReapplyService', () => {
     expect(scanner.applyLibraryRulesToBook).toHaveBeenCalledWith(books[0], [{ id: 10, bookId: 1 }], {
       config: rules,
       precedence: ['embedded', 'regex'],
+      magazines: false,
+    });
+  });
+
+  it('re-reads every issue of a magazine library that has no path rules of its own', async () => {
+    const books = [1, 2, 3].map((id) => ({ id, primaryFileId: id * 10 }));
+    const outcomes = ['updated', 'unchanged', 'file_unavailable'];
+    const scanner = { applyLibraryRulesToBook: vi.fn().mockImplementation((book: { id: number }) => Promise.resolve(outcomes[book.id - 1])) };
+    const service = new RegexMetadataReapplyService(makeRepo(books, null, 'magazines') as never, scanner as never);
+
+    await service.start(1, owner);
+    const job = await finished(service, 1);
+
+    expect(job).toMatchObject({ status: 'completed', total: 3, processed: 3, updated: 1, unchanged: 1, failed: 1 });
+    expect(job.failureSamples).toEqual([{ bookId: 3, code: 'file_unavailable' }]);
+    expect(scanner.applyLibraryRulesToBook).toHaveBeenCalledWith(books[0], [{ id: 10, bookId: 1 }], {
+      config: null,
+      precedence: ['embedded', 'regex'],
+      magazines: true,
     });
   });
 

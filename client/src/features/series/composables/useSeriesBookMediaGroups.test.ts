@@ -124,4 +124,14 @@ describe('series book media groups', () => {
       ['Comics', 'comic', [2, 4]],
     ])
   })
+
+  it('keeps PDF and comic issues of a magazine in one group, in input order', () => {
+    const books = [makeBook('cbr', { id: 1 }), makeBook('pdf', { id: 2 }), makeBook('cbz', { id: 3 }), makeBook('mp3', { id: 4 })]
+
+    expect(groupSeriesBooksByMedia(books, { printAsOne: true }).map((group) => [group.key, group.books.map((book) => book.id)])).toEqual([
+      ['books', [1, 2, 3]],
+      ['audiobooks', [4]],
+      ['comics', []],
+    ])
+  })
 })

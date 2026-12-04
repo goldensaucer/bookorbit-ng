@@ -2,7 +2,8 @@
 import { computed, inject, ref, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { getBookMediaProfile, type BookCard, type CoverAspectRatio } from '@bookorbit/types'
-import { Library } from '@lucide/vue'
+import { Library, Newspaper } from '@lucide/vue'
+import { useI18n } from 'vue-i18n'
 import BookCoverArtwork from './BookCoverArtwork.vue'
 import BookCoverPlaceholder from './BookCoverPlaceholder.vue'
 import BookCoverSurface from './BookCoverSurface.vue'
@@ -12,6 +13,7 @@ import { useDisplaySettings, type GridCardLabelField } from '@/composables/useDi
 import { fetchAuthors } from '@/features/author/api/author'
 import ActivateLink from '@/components/ActivateLink.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
+import { newestIssueFirst } from '@/features/magazine/lib/issue-label'
 
 const MAX_COLLAPSED_STACK_COVERS = 3
 const STACK_COVER_STEP_PCT = 8
@@ -24,6 +26,7 @@ const props = defineProps<{
   selectionMode?: boolean
 }>()
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const { openInNewTabIfRequested } = useOpenInNewTab()
@@ -33,8 +36,14 @@ const { coverUrl } = useCoverVersions()
 const { seriesCardCoverMode, bookCoverDisplayMode, gridCardPrimaryLabel, gridCardSecondaryLabel, cardInfoMode, cardOverlays } = useDisplaySettings()
 
 const collapsed = computed(() => props.book.collapsedSeries!)
+const isMagazine = computed(() => props.book.magazineIssue != null)
+const seriesTypeIcon = computed(() => (isMagazine.value ? Newspaper : Library))
 const seriesName = computed(() => props.book.seriesName ?? '')
 const authorLine = computed(() => props.book.authors.join(', ') || null)
+const hoverDetailLine = computed(() =>
+  isMagazine.value ? t('book.collapsedSeries.issueCount', { count: collapsed.value.bookCount }) : authorLine.value,
+)
+const openSeriesLabel = computed(() => t('book.collapsedSeries.open', { name: seriesName.value || t('book.collapsedSeries.label') }))
 const authorQuery = computed(() => props.book.authors[0] ?? null)
 const hoverTitleClampClass = computed(() => (effectiveCoverAspectRatio.value === '1/1' ? 'line-clamp-1' : 'line-clamp-2'))
 const showHoverText = computed(() => cardInfoMode.value === 'hover-overlay')
@@ -49,13 +58,22 @@ const progressPercent = computed(() => {
 const isMosaic = computed(() => seriesCardCoverMode.value === 'mosaic')
 const isStack = computed(() => seriesCardCoverMode.value === 'stack')
 
-const allCoverIds = computed(() => collapsed.value.coverBookIds.filter((bookId) => bookId > 0))
+const allCoverIds = computed(() => {
+  const coverIds = collapsed.value.coverBookIds.filter((bookId) => bookId > 0)
+  return isMagazine.value ? newestIssueFirst(coverIds, collapsed.value.latestVolumeBookId) : coverIds
+})
 const mosaicCoverIds = computed(() => allCoverIds.value.slice(0, 4))
 const tileCount = computed(() => Math.max(mosaicCoverIds.value.length, 1))
 const failedCovers = ref(new Set<number>())
 const loadedCovers = ref(new Set<number>())
 const activeStackCoverIds = computed(() => allCoverIds.value.filter((bookId) => !failedCovers.value.has(bookId)))
 const stackCoverIds = computed(() => activeStackCoverIds.value.slice(0, MAX_COLLAPSED_STACK_COVERS))
+// With no cover to show, the stack still stands, as generated covers that carry the series name.
+const stackItems = computed(() => {
+  if (stackCoverIds.value.length > 0) return stackCoverIds.value.map((bookId) => ({ bookId, hasCover: true }))
+  const placeholderIds = allCoverIds.value.slice(0, MAX_COLLAPSED_STACK_COVERS)
+  return (placeholderIds.length > 0 ? placeholderIds : [0]).map((bookId) => ({ bookId, hasCover: false }))
+})
 
 const resolvedCoverId = computed<number | null>(() => {
   const c = collapsed.value
@@ -76,7 +94,10 @@ const showSingleCover = computed(() => !isStack.value && !isMosaic.value && reso
 const singleCoverRatio = ref<number | null>(null)
 const coverSlotRatio = computed(() => coverAspectRatioValue(String(effectiveCoverAspectRatio.value)))
 // In natural-bottom the single cover shrinks to its own shape, so the badges and hover overlay follow it.
+// In a stack they sit on the front cover.
 const coverOverlayFrameStyle = computed(() => {
+  const front = isStack.value ? stackCoverStyles.value[0] : undefined
+  if (front) return { right: front.right, bottom: front.bottom, width: front.width, aspectRatio: front.aspectRatio }
   if (bookCoverDisplayMode.value !== 'natural-bottom' || !showSingleCover.value || singleCoverRatio.value === null) return { inset: '0' }
   return fittedCoverFrameStyle(singleCoverRatio.value, coverSlotRatio.value, 'bottom')
 })
@@ -183,8 +204,8 @@ function tileClass(index: number): string {
 }
 
 const stackCoverStyles = computed(() =>
-  stackCoverIds.value.map((_, index) => {
-    const coverWidth = 100 - STACK_COVER_STEP_PCT * Math.max(0, stackCoverIds.value.length - 1)
+  stackItems.value.map((_, index) => {
+    const coverWidth = 100 - STACK_COVER_STEP_PCT * Math.max(0, stackItems.value.length - 1)
 
     return {
       right: `${STACK_COVER_STEP_PCT * index}%`,
@@ -237,42 +258,26 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
         <div v-if="isStack" class="absolute inset-0 isolate overflow-hidden" data-testid="series-cover-stack">
           <div class="absolute inset-x-[12%] bottom-[5%] h-5 rounded-full bg-black/12 blur-2xl opacity-45" />
           <div
-            v-for="(bookId, i) in stackCoverIds"
-            :key="bookId"
+            v-for="(item, i) in stackItems"
+            :key="`${item.hasCover ? 'cover' : 'placeholder'}-${item.bookId}`"
             class="absolute overflow-hidden rounded-md"
             :style="stackCoverStyles[i] ?? {}"
-            data-testid="series-stack-cover"
+            :data-testid="item.hasCover ? 'series-stack-cover' : 'series-cover-stack-fallback'"
           >
             <BookCoverArtwork
-              :src="coverUrl(bookId, 'thumbnail', coverVersionFor(bookId))"
-              :has-cover="true"
+              :src="item.hasCover ? coverUrl(item.bookId, 'thumbnail', coverVersionFor(item.bookId)) : null"
+              :has-cover="item.hasCover"
               :title="seriesName"
               :author-line="authorLine"
-              :seed="`series-${bookId}`"
+              :seed="`series-${item.bookId || book.seriesId || 'empty'}`"
               :frame-aspect-ratio="effectiveCoverAspectRatio"
               alt=""
               loading="lazy"
               decoding="async"
               :spine="!isAudiobook"
               :is-comic="isComic"
-              @error="() => handleCoverError(bookId)"
+              @error="() => handleCoverError(item.bookId)"
             />
-
-            <template v-if="i === 0">
-              <div
-                class="absolute right-1.5 top-1.5 z-20 rounded-sm bg-black/70 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-white group-hover:opacity-0 transition-opacity duration-150"
-                data-testid="series-count-badge"
-              >
-                {{ collapsed.bookCount }}
-              </div>
-            </template>
-          </div>
-          <div
-            v-if="stackCoverIds.length === 0"
-            class="absolute inset-x-[24%] bottom-[6%] top-[6%] overflow-hidden rounded-md shadow-[0_12px_28px_-18px_rgba(15,23,42,0.7)]"
-            data-testid="series-cover-stack-fallback"
-          >
-            <BookCoverPlaceholder title="" author-line="" :is-audio="false" seed="series-empty" />
           </div>
         </div>
 
@@ -325,9 +330,9 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
         </div>
 
         <div
-          v-if="!isStack"
           data-testid="series-overlay-frame"
-          class="absolute z-10 overflow-hidden rounded-[inherit]"
+          class="absolute z-10 overflow-hidden"
+          :class="isStack ? 'rounded-md' : 'rounded-[inherit]'"
           :style="coverOverlayFrameStyle"
         >
           <!-- Count badge -->
@@ -343,7 +348,7 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
             class="absolute bottom-1.5 left-1.5 z-10 rounded-sm bg-black/70 p-1 text-white group-hover:opacity-0 transition-opacity duration-150"
             data-testid="series-type-badge"
           >
-            <Library :size="10" />
+            <component :is="seriesTypeIcon" :size="10" />
           </div>
 
           <!-- Hover overlay -->
@@ -354,18 +359,19 @@ const secondaryLabelLocation = computed(() => (gridCardSecondaryLabel.value === 
             <div class="flex-1 flex items-center justify-center">
               <button
                 class="size-[30cqi] flex items-center justify-center rounded-full bg-primary text-white shadow-2xl transition-all duration-300 scale-75 group-hover:scale-100"
+                :aria-label="openSeriesLabel"
                 data-testid="series-hover-action"
                 @click.stop="handleClick"
               >
-                <Library class="size-[16cqi]" />
+                <component :is="seriesTypeIcon" class="size-[16cqi]" />
               </button>
             </div>
             <div v-if="showHoverText" class="shrink-0 flex flex-col">
               <p class="text-xs font-semibold text-white leading-tight" :class="hoverTitleClampClass">
                 {{ seriesName }}
               </p>
-              <p v-if="authorLine" class="text-[10px] text-white/70 truncate mt-0.5">
-                {{ authorLine }}
+              <p v-if="hoverDetailLine" class="text-[10px] text-white/70 truncate mt-0.5" data-testid="series-hover-detail">
+                {{ hoverDetailLine }}
               </p>
             </div>
           </div>

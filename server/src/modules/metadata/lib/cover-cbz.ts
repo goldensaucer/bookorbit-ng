@@ -1,8 +1,8 @@
 import { extractCbzZipEntry, isSupportedCbzZipCompression, readCbzZipIndex } from '../../../common/cbz-zip-reader';
-import { compareArchiveEntryNames, isArchiveImageFile, isHiddenArchivePath } from './archive-image-utils';
+import { compareArchiveEntryNames, coverFirst, isArchiveImageFile, isHiddenArchivePath } from './archive-image-utils';
 
 /**
- * Extract the first naturally-sorted image from a CBZ file using the ZIP central directory.
+ * Extract the cover image (see `coverFirst`) from a CBZ file using the ZIP central directory.
  *
  * Reading sizes from the central directory (rather than local file headers) is
  * required because many CBZ files use data descriptors — a ZIP feature where the
@@ -22,7 +22,7 @@ export async function extractCbzCover(absolutePath: string): Promise<Buffer | nu
     if (!images?.length) return null;
 
     images.sort((a, b) => compareArchiveEntryNames(a.name, b.name));
-    for (const image of images) {
+    for (const image of coverFirst(images, (entry) => entry.name)) {
       try {
         const extracted = await extractCbzZipEntry(absolutePath, image);
         if (extracted) return extracted;

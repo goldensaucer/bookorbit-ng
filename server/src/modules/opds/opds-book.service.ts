@@ -1,3 +1,4 @@
+import { patternMagazineIssue } from '../../db/book-pattern-magazine';
 import { patternSeriesMemberships } from '../../db/book-pattern-series';
 import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
@@ -23,7 +24,7 @@ import {
 } from '../../db/schema';
 import { BookQueryBuilder } from '../book/book-query-builder.service';
 import { isAudioFormat, type ContentFilterRules, type GroupRule } from '@bookorbit/types';
-import type { PatternSeriesMembership } from '../../common/utils/pattern-tokens.utils';
+import type { PatternMagazineIssue, PatternSeriesMembership } from '../../common/utils/pattern-tokens.utils';
 import { rankFileRowsByBook, rankFilesByFormatPriority } from '../../common/utils/primary-file-selection.utils';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
@@ -288,6 +289,7 @@ export interface OpdsManifestBookRow {
   publishedYear: number | null;
   originalPublishedYear: number | null;
   seriesMemberships: PatternSeriesMembership[] | null;
+  magazineIssue?: PatternMagazineIssue | null;
   isbn10: string | null;
   isbn13: string | null;
   files: OpdsManifestFileRow[];
@@ -498,6 +500,7 @@ export class OpdsBookService {
           publishedYear: bookMetadata.publishedYear,
           originalPublishedYear: bookMetadata.originalPublishedYear,
           seriesMemberships: patternSeriesMemberships,
+          magazineIssue: patternMagazineIssue,
           isbn10: bookMetadata.isbn10,
           isbn13: bookMetadata.isbn13,
         })
@@ -566,6 +569,7 @@ export class OpdsBookService {
         publishedYear: row.publishedYear,
         originalPublishedYear: row.originalPublishedYear,
         seriesMemberships: row.seriesMemberships,
+        magazineIssue: row.magazineIssue,
         isbn10: row.isbn10,
         isbn13: row.isbn13,
         files: filesByBook.get(row.id) ?? [],

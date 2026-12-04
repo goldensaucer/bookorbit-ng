@@ -32,6 +32,7 @@ export function mergeBookCardWithDetail(book: BookCard, detail: BookDetail): Boo
     seriesUnit: detail.seriesMemberships ? primarySeriesUnit(detail) : book.seriesUnit,
     seriesVolumeIndex: detail.seriesMemberships ? primarySeriesVolumeIndex(detail) : book.seriesVolumeIndex,
     seriesMemberships: detail.seriesMemberships,
+    magazineIssue: detail.magazineIssue !== undefined ? detail.magazineIssue : book.magazineIssue,
     rating: detail.rating,
     ratingExact: detail.ratingExact,
     authors: detail.authors.map((author) => author.name),

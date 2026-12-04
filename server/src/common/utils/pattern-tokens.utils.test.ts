@@ -1,4 +1,4 @@
-import { resolveUploadPath } from '@bookorbit/types';
+import { DEFAULT_MAGAZINE_FILE_PATTERN, resolveUploadPath } from '@bookorbit/types';
 import { describe, expect, it } from 'vitest';
 
 import { buildPatternTokens, patternReferencesPrimaryVolume, patternReferencesToken, type PatternSeriesMembership } from './pattern-tokens.utils';
@@ -226,6 +226,57 @@ describe('pattern-tokens.utils', () => {
       expect(buildPatternTokens({ metadata, originalStem: 'book', format: 'EPUB', mediaOverlayAvailable: true })['readaloud']).toBe('readaloud');
       expect(buildPatternTokens({ metadata, originalStem: 'book', format: 'epub', mediaOverlayAvailable: false })['readaloud']).toBeUndefined();
       expect(buildPatternTokens({ metadata, originalStem: 'book', format: 'm4b', mediaOverlayAvailable: true })['readaloud']).toBeUndefined();
+    });
+
+    it('names a magazine issue by its sortable key and its label', () => {
+      const issue = {
+        issueDate: '2026-11-01',
+        precision: 'month' as const,
+        issueNumber: null,
+        issueVolume: null,
+        kind: 'regular' as const,
+        label: 'November-December 2026',
+        source: 'path' as const,
+      };
+      const tokens = buildPatternTokens({
+        metadata: { seriesName: 'Harvard Business Review', magazineIssue: issue },
+        originalStem: 'hbr',
+        format: 'pdf',
+      });
+      expect(tokens['issue']).toBe('2026-11 November-December');
+      expect(tokens['issueLabel']).toBe('November-December 2026');
+      expect(resolveUploadPath(DEFAULT_MAGAZINE_FILE_PATTERN, { ...tokens, year: '2026' }, 'pdf')).toBe(
+        'Harvard Business Review/2026/Harvard Business Review - 2026-11 November-December.pdf',
+      );
+    });
+
+    it('leaves a date found inside the file out of a numbered issue, so the number keeps its order', () => {
+      const issue = {
+        issueDate: '1991-03-01',
+        precision: 'month' as const,
+        issueNumber: null,
+        issueVolume: '22',
+        kind: 'regular' as const,
+        label: 'March 1991 Vol. 22',
+        source: 'embedded' as const,
+      };
+      const tokens = buildPatternTokens({
+        metadata: { seriesName: 'Nintendo Power', magazineIssue: issue },
+        originalStem: 'Volume 22',
+        format: 'cbr',
+      });
+      expect(tokens['issue']).toBe('Vol. 22');
+      expect(tokens['issueLabel']).toBe('March 1991 Vol. 22');
+      expect(resolveUploadPath(DEFAULT_MAGAZINE_FILE_PATTERN, { ...tokens, year: '1991' }, 'cbr')).toBe(
+        'Nintendo Power/1991/Nintendo Power - Vol. 22.cbr',
+      );
+    });
+
+    it('leaves the issue tokens out for a book that is not a magazine issue', () => {
+      const tokens = buildPatternTokens({ metadata: { title: 'Dune' }, originalStem: 'dune', format: 'epub' });
+      expect(tokens['issue']).toBeUndefined();
+      expect(tokens['issueLabel']).toBeUndefined();
+      expect(resolveUploadPath(DEFAULT_MAGAZINE_FILE_PATTERN, tokens, 'epub')).toBe('Unknown Magazine/dune.epub');
     });
   });
 

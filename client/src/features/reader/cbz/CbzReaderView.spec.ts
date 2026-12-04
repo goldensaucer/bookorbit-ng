@@ -18,8 +18,12 @@ const mocks = vi.hoisted(() => ({
   savedSpreadGap: 0,
   pageCount: 10_000,
   savedPageNumber: 9_000,
+  savedPercentage: 90,
   savedAutoAdvance: false,
   seriesId: 42 as number | null,
+  coverPage: 0,
+  isMagazineIssue: false,
+  setProfile: vi.fn<(profile: unknown) => void>(),
   nextBook: null as { bookId: number; fileId: number; format: string; title: string; seriesIndex: string } | null,
   loadNextBook: vi.fn<(seriesId: number | null, bookId: number) => Promise<void>>().mockResolvedValue(undefined),
   routerPush: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -80,6 +84,8 @@ vi.mock('./composables/useCbz', () => ({
       loading: ref(false),
       error: ref(null),
       seriesId: ref(mocks.seriesId),
+      coverPage: ref(mocks.coverPage),
+      isMagazineIssue: ref(mocks.isMagazineIssue),
       pageUrl: mocks.pageUrl,
       thumbnailUrl: (page: number) => `/thumb/${page}`,
       load: async () => {
@@ -155,13 +161,14 @@ vi.mock('../shared/composables/useReaderSettings', () => ({
     load: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     updateBookSettings: mocks.updateBookSettings,
     resetBookSettings: mocks.resetBookSettings,
+    setProfile: mocks.setProfile,
   }),
 }))
 
 vi.mock('../shared/composables/useReaderProgress', () => ({
   useReaderProgress: () => ({
     pageNumber: ref(mocks.savedPageNumber),
-    percentage: ref(90),
+    percentage: ref(mocks.savedPercentage),
     load: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     save: mocks.progressSave,
   }),
@@ -225,8 +232,11 @@ describe('CbzReaderView', () => {
     mocks.savedSpreadGap = 0
     mocks.pageCount = 10_000
     mocks.savedPageNumber = 9_000
+    mocks.savedPercentage = 90
     mocks.savedAutoAdvance = false
     mocks.seriesId = 42
+    mocks.coverPage = 0
+    mocks.isMagazineIssue = false
     mocks.nextBook = null
     mocks.sessionEndSnapshots.length = 0
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
@@ -410,6 +420,42 @@ describe('CbzReaderView', () => {
     await flushPromises()
 
     expect(mocks.routerPush).toHaveBeenCalledWith({ name: 'reader', params: { bookId: 91, fileId: 501 }, query: { format: 'cbz' } })
+
+    wrapper.unmount()
+  })
+
+  it('opens a magazine issue without saved progress on its cover, past a leading credit page', async () => {
+    mocks.savedMode = 'paginated'
+    mocks.pageCount = 5
+    mocks.savedPageNumber = 0
+    mocks.savedPercentage = 0
+    mocks.coverPage = 1
+    mocks.isMagazineIssue = true
+
+    const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
+    await flushPromises()
+    await nextTick()
+
+    expect(mocks.setProfile).toHaveBeenCalledWith({ scrollMode: 'paginated', fitMode: 'fit-page', viewMode: 'two-page', spreadAlignment: 'shifted' })
+    expect(mocks.progressSave).not.toHaveBeenCalled()
+    expect(wrapper.find('input[type="range"]').attributes('value')).toBe('1')
+
+    wrapper.unmount()
+  })
+
+  it('leaves the reading profile alone and starts on the first page for a book', async () => {
+    mocks.savedMode = 'paginated'
+    mocks.pageCount = 5
+    mocks.savedPageNumber = 0
+    mocks.savedPercentage = 0
+    mocks.coverPage = 1
+
+    const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
+    await flushPromises()
+    await nextTick()
+
+    expect(mocks.setProfile).not.toHaveBeenCalled()
+    expect(wrapper.find('input[type="range"]').attributes('value')).toBe('0')
 
     wrapper.unmount()
   })

@@ -132,6 +132,23 @@ describe('mergeBookCardWithDetail', () => {
     expect(mergeBookCardWithDetail(book, makeDetail({ seriesMemberships: undefined })).seriesUnit).toBe('volume')
   })
 
+  it("takes the detail's magazine issue, keeping the card's when the detail has none", () => {
+    const issue = {
+      issueDate: '2026-11-01',
+      precision: 'month' as const,
+      issueNumber: null,
+      issueVolume: null,
+      kind: 'regular' as const,
+      label: 'November-December 2026',
+      source: 'path' as const,
+    }
+    const book = makeBook({ magazineIssue: issue })
+
+    expect(mergeBookCardWithDetail(book, makeDetail()).magazineIssue).toEqual(issue)
+    expect(mergeBookCardWithDetail(book, makeDetail({ magazineIssue: null })).magazineIssue).toBeNull()
+    expect(mergeBookCardWithDetail(makeBook(), makeDetail({ magazineIssue: issue })).magazineIssue).toEqual(issue)
+  })
+
   it("takes the detail's cover frame, keeping the card's when the detail has none", () => {
     const book = makeBook({ coverAspectRatio: '2/3' })
 

@@ -29,6 +29,7 @@ const props = defineProps<{
   initialPercentage?: number
   settings: PdfReaderSettings
   peekMode?: boolean
+  coverAloneSpreads?: boolean
 }>()
 
 const { t } = useI18n()
@@ -210,7 +211,7 @@ function handleScrollMode(mode: PdfReaderSettings['scrollMode']) {
 function handleSpread(mode: PdfReaderSettings['spread']) {
   currentSpreadPreference.value = mode
   withStage((capability) => {
-    capability.setResponsiveRules(pdfStageRules(mode))
+    capability.setResponsiveRules(pdfStageRules(mode, { coverAlone: props.coverAloneSpreads }))
     capability.updateSettings({ spread: toStageSpread(mode) })
   })
   emit('settingsChange', { spread: mode })

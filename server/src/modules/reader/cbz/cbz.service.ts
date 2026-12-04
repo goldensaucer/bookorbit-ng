@@ -8,7 +8,7 @@ import { createExtractorFromFile, UnrarError } from 'node-unrar-js';
 import { imageContentTypeFromPath } from '../../../common/image-content-type';
 import { detectComicContainerFormat } from '../../../common/comic-format-detect';
 import { createCbzZipEntryReadStream, readCbzZipIndex, type CbzZipEntry } from '../../../common/cbz-zip-reader';
-import { compareArchiveEntryNames } from '../../../common/archive-entry-sort';
+import { compareArchiveEntryNames, coverFirst } from '../../../common/archive-entry-sort';
 import { cb7PagePath, extractCb7ToDisk, removeCb7Extraction } from './cb7-disk-extraction';
 
 import type { RequestUser } from '../../../common/types/request-user';
@@ -325,11 +325,19 @@ export class CbzService implements OnModuleDestroy {
   // ── Public API ────────────────────────────────────────────────────────────────
 
   async getPageCount(fileId: number, user: RequestUser): Promise<number> {
-    const comic = await this.openComic(fileId, user);
+    return (await this.getPageSummary(fileId, user)).pageCount;
+  }
 
-    if (comic.format === 'cbz') return (await this.getCbzIndex(fileId, comic.absolutePath, comic.stamp)).length;
-    if (comic.format === 'cbr') return (await this.getRarCache(fileId, comic.absolutePath, comic.stamp)).pages.length;
-    return (await this.getSevenZPages(fileId, comic.absolutePath, comic.stamp)).pages.length;
+  /** The page count, and where the cover sits in the reading order: the same image the cover is extracted from. */
+  async getPageSummary(fileId: number, user: RequestUser): Promise<{ pageCount: number; coverPage: number }> {
+    const comic = await this.openComic(fileId, user);
+    let names: string[];
+    if (comic.format === 'cbz') names = (await this.getCbzIndex(fileId, comic.absolutePath, comic.stamp)).map((entry) => entry.name);
+    else if (comic.format === 'cbr') names = (await this.getRarCache(fileId, comic.absolutePath, comic.stamp)).pages;
+    else names = (await this.getSevenZPages(fileId, comic.absolutePath, comic.stamp)).pages;
+
+    const cover = coverFirst(names, (name) => name)[0];
+    return { pageCount: names.length, coverPage: cover === undefined ? 0 : Math.max(0, names.indexOf(cover)) };
   }
 
   /**

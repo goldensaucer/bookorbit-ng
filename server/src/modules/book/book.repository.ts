@@ -1,3 +1,4 @@
+import { patternMagazineIssue } from '../../db/book-pattern-magazine';
 import { patternSeriesMemberships } from '../../db/book-pattern-series';
 import { recordBookFileHashHistory, deleteBookFilesWithHashInvalidation, deleteBooksWithHashInvalidation } from '../../db/book-file-hash-history';
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
@@ -29,7 +30,7 @@ import { buildContentFilterClauses } from '../../common/utils/content-filter-sql
 import { chunk } from '../../common/utils/batch.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
 import { rankFileRowsByBook } from '../../common/utils/primary-file-selection.utils';
-import type { PatternSeriesMembership } from '../../common/utils/pattern-tokens.utils';
+import type { PatternMagazineIssue, PatternSeriesMembership } from '../../common/utils/pattern-tokens.utils';
 import { accentInsensitiveIlike } from '../../common/utils/accent-insensitive-search.utils';
 import { advanceIsoTimestamp } from '../../common/utils/iso-timestamp.utils';
 import { parsePgTimestamptz } from '../../common/utils/pg-timestamp.utils';
@@ -142,6 +143,7 @@ type PatternMetadataRow = {
   publishedYear: number | null;
   originalPublishedYear: number | null;
   seriesMemberships: PatternSeriesMembership[] | null;
+  magazineIssue: PatternMagazineIssue | null;
   language: string | null;
   seriesId: number | null;
   seriesName: string | null;
@@ -2367,6 +2369,7 @@ export class BookRepository {
           publishedYear: bookMetadata.publishedYear,
           originalPublishedYear: bookMetadata.originalPublishedYear,
           seriesMemberships: patternSeriesMemberships,
+          magazineIssue: patternMagazineIssue,
           language: bookMetadata.language,
           seriesId: bookMetadata.seriesId,
           seriesName: bookMetadata.seriesName,

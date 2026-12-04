@@ -12,6 +12,7 @@ const { t } = useI18n()
 const props = withDefaults(
   defineProps<{
     readOnly?: boolean
+    magazines?: boolean
     fileRenameEnabled: boolean
     fileWriteEnabled: boolean
     fileWriteWriteCover: boolean
@@ -183,7 +184,9 @@ function updateSize(row: FamilyRow, event: Event) {
       <FilePenLine :size="17" class="mt-0.5 shrink-0 text-foreground" aria-hidden="true" />
       <div class="min-w-0 flex-1">
         <p class="text-sm font-semibold text-foreground">{{ t('library.creator.fileWrite.rename.title') }}</p>
-        <p class="mt-0.5 text-xs text-muted-foreground">{{ t('library.creator.fileWrite.rename.hint') }}</p>
+        <p class="mt-0.5 text-xs text-muted-foreground">
+          {{ magazines ? t('library.creator.fileWrite.rename.magazinesHint') : t('library.creator.fileWrite.rename.hint') }}
+        </p>
       </div>
       <ToggleSwitch
         :model-value="!readOnly && fileRenameEnabled"

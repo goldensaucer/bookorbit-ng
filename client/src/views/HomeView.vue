@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, onUnmounted, provide, ref, shallowRef, 
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { formatNumber } from '@/i18n/formatters'
-import { Bookmark, BookmarkCheck, BookOpen, FileSpreadsheet, Pencil, RefreshCw, Telescope, Upload, X } from '@lucide/vue'
+import { Bookmark, BookmarkCheck, BookOpen, FileSpreadsheet, FolderTree, Pencil, RefreshCw, ScanSearch, Telescope, Upload, X } from '@lucide/vue'
 import VirtualBookGrid from '@/features/book/components/VirtualBookGrid.vue'
 import BookListRow from '@/features/book/components/BookListRow.vue'
 import VirtualBookTable from '@/features/book/components/VirtualBookTable.vue'
@@ -59,6 +59,7 @@ import { useSortBarLabels } from '@/features/book/composables/useSortFields'
 import { useLibraryFacets } from '@/features/library/composables/useLibraryFacets'
 import { useLibraryHeaderFacts } from '@/features/library/composables/useLibraryHeaderFacts'
 import { useLibraryContentRefresh } from '@/features/library/composables/useLibraryContentRefresh'
+import { useMagazineIssueReread } from '@/features/magazine/composables/useMagazineIssueReread'
 import { formatFilterValueLabel, sortFieldLabel } from '@/features/book/lib/filter-labels'
 import { formatBytes } from '@/lib/formatting'
 import { formatRelativeTimeFromNow } from '@/i18n/formatters'
@@ -69,6 +70,7 @@ import { useLibraryUploadEvents } from '@/features/library/composables/useLibrar
 import { useScrollRestoreOnActivate } from '@/features/book/composables/useScrollRestoreOnActivate'
 import { useScanProgress } from '@/features/scanner/composables/useScanProgress'
 import { useViewSort } from '@/features/book/composables/useViewSort'
+import { DEFAULT_SORT, MAGAZINE_DEFAULT_SORT } from '@/features/book/lib/sort-defaults'
 import { usePageTitle } from '@/composables/usePageTitle'
 import { COVER_ASPECT_RATIO_KEY, DEFAULT_COVER_ASPECT_RATIO } from '@/features/book/lib/cover-aspect-ratio'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
@@ -110,16 +112,26 @@ usePageTitle(pageTitle)
 provide(COVER_ASPECT_RATIO_KEY, currentCoverAspectRatio)
 
 const { getEffectivePreference, setPreference, prefs } = useSeriesCollapsePreference()
-const collapseEnabledRef = ref(libraryId.value !== null ? getEffectivePreference({ libraryId: libraryId.value }) : false)
+const isMagazineLibrary = computed(() => currentLibrary.value?.contentType === 'magazines')
+
+/** A magazine library opens with one card per magazine until the reader picks otherwise for it. */
+function libraryCollapsePreference(id: number | null): boolean {
+  if (id === null) return false
+  const chosen = prefs.value?.libraries?.[String(id)]
+  if (chosen === undefined && libraries.value.find((library) => library.id === id)?.contentType === 'magazines') return true
+  return getEffectivePreference({ libraryId: id })
+}
+
+const collapseEnabledRef = ref(libraryCollapsePreference(libraryId.value))
 const selectionMode = ref(false)
 const effectiveCollapseEnabled = useEffectiveSeriesCollapse(collapseEnabledRef, selectionMode)
 
 watch(libraryId, (id) => {
-  collapseEnabledRef.value = id !== null ? getEffectivePreference({ libraryId: id }) : false
+  collapseEnabledRef.value = libraryCollapsePreference(id)
 })
 
-watch(prefs, () => {
-  collapseEnabledRef.value = libraryId.value !== null ? getEffectivePreference({ libraryId: libraryId.value }) : false
+watch([prefs, isMagazineLibrary], () => {
+  collapseEnabledRef.value = libraryCollapsePreference(libraryId.value)
 })
 
 const { searchQuery, debouncedQuery, clearSearch } = useViewSearch()
@@ -183,7 +195,11 @@ const savedFilter = ref<GroupRule | undefined>(undefined)
 const hasSavedFilter = computed(() => savedFilter.value !== undefined)
 const isFilterSaved = computed(() => filter.value !== undefined && JSON.stringify(filter.value) === JSON.stringify(savedFilter.value))
 
-const { sortModel, isDefaultSort } = useViewSort(sort, 'library', libraryId)
+const { sortModel, isDefaultSort, loadSort } = useViewSort(sort, 'library', libraryId, () =>
+  isMagazineLibrary.value ? MAGAZINE_DEFAULT_SORT : DEFAULT_SORT,
+)
+// The library list can arrive after the route, and a magazine library has its own default.
+watch(isMagazineLibrary, () => loadSort())
 const { allSavedViews, saveView, renameView, deleteView, duplicateView, toggleFavorite, importViews } = useSavedViews('library', libraryId)
 
 function handleSaveCurrentView(name: string) {
@@ -491,6 +507,31 @@ function openLibrarySettings() {
   if (libraryId.value === null) return
   void router.push({ name: 'settings-libraries', query: { edit: String(libraryId.value) } })
 }
+
+const canSortIssueFiles = computed(() => canManageLibraries.value && isMagazineLibrary.value && currentLibrary.value?.readOnly !== true)
+const issueFilesRenameEnabled = computed(() => currentLibrary.value?.fileRenameEnabled === true)
+
+/** Renaming is opt-in per library, so until it is on the menu leads to the switch rather than an empty tool. */
+function openIssueFileSorting() {
+  if (libraryId.value === null) return
+  if (!issueFilesRenameEnabled.value) return openLibrarySettings()
+  void router.push({ name: 'tools-bulk-rename', query: { library: String(libraryId.value) } })
+}
+
+const canRereadIssues = computed(() => canManageLibraries.value && isMagazineLibrary.value)
+const issueRereadLibraryId = computed(() => (canRereadIssues.value ? libraryId.value : null))
+
+function refreshAfterIssueReread() {
+  resetBooks()
+  refreshBuckets()
+  void refreshFacets()
+}
+
+const {
+  running: issueRereadRunning,
+  label: issueRereadLabel,
+  start: startIssueReread,
+} = useMagazineIssueReread(issueRereadLibraryId, refreshAfterIssueReread)
 
 function openAllMatchingExport() {
   openMetadataExport('all-matching')
@@ -842,6 +883,14 @@ defineOptions({ name: 'HomeView' })
             <DropdownMenuItem v-if="canExport" @click="openAllMatchingExport">
               <FileSpreadsheet :size="14" class="mr-2" />
               {{ t('views.bookView.exportMetadata') }}
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="canSortIssueFiles" @click="openIssueFileSorting">
+              <FolderTree :size="14" class="mr-2" />
+              {{ issueFilesRenameEnabled ? t('views.library.magazines.sortIssueFiles') : t('views.library.magazines.enableIssueFileSorting') }}
+            </DropdownMenuItem>
+            <DropdownMenuItem v-if="canRereadIssues" :disabled="issueRereadRunning" data-testid="reread-issues" @click="startIssueReread">
+              <ScanSearch :size="14" class="mr-2" />
+              {{ issueRereadLabel }}
             </DropdownMenuItem>
             <DropdownMenuItem v-if="canManageLibraries && currentLibrary" @click="openLibrarySettings">
               <Pencil :size="14" class="mr-2" />

@@ -1,13 +1,21 @@
 import type { RegexMetadataConfig } from "./regex-metadata";
+import type { LibraryContentType } from "./magazine";
 import type { LibraryLastScan } from "./scanner";
 
 export type OrganizationMode = "book_per_file" | "book_per_folder";
-export const COVER_ASPECT_RATIOS = ["2/3", "1/1"] as const;
+export const COVER_ASPECT_RATIOS = ["2/3", "1/1", "3/4"] as const;
 export type CoverAspectRatio = (typeof COVER_ASPECT_RATIOS)[number];
 export type AddedAtSource = "imported" | "file_modified" | "file_created";
 
+/** A cover's height when its width is 1. */
+export function coverHeightPerWidth(ratio: CoverAspectRatio): number {
+  if (ratio === "1/1") return 1;
+  if (ratio === "3/4") return 4 / 3;
+  return 3 / 2;
+}
+
 export function normalizeCoverAspectRatio(value: unknown): CoverAspectRatio {
-  return value === "1/1" ? "1/1" : "2/3";
+  return value === "1/1" || value === "3/4" ? value : "2/3";
 }
 
 export const DEFAULT_FORMAT_PRIORITY = [
@@ -45,6 +53,8 @@ export interface Library {
   icon?: string | null;
   displayOrder: number;
   coverAspectRatio: CoverAspectRatio;
+  /** What the library holds; magazine libraries read issues from file names and sort them by date. */
+  contentType: LibraryContentType;
   readOnly?: boolean;
   watch: boolean;
   autoScanCronExpression?: string | null;

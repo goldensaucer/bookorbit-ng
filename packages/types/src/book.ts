@@ -268,6 +268,8 @@ export type BookCard = {
   collapsedSeries?: import("./series-collapse").CollapsedSeriesInfo;
   /** Present when the book is linked with others the viewer can see. Sent only by servers with `book-links`. */
   linked?: import("./book-link").BookCardLinkInfo;
+  /** The issue, for a book in a magazine library. */
+  magazineIssue?: import("./magazine").MagazineIssue | null;
 };
 
 export type BookDetailFile = {
@@ -397,6 +399,8 @@ export type BookDetail = {
   readAloudSync: ReadAloudProgressSync;
   formatPriority: string[];
   comicMetadata: ComicMetadataFields | null;
+  /** The issue, for a book in a magazine library. */
+  magazineIssue?: import("./magazine").MagazineIssue | null;
   customMetadata: CustomMetadataBookValue[];
   lockedFields: BookMetadataLockField[];
   collections: { id: number; name: string }[];

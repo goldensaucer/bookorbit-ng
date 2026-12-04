@@ -1,6 +1,6 @@
 const ARCHIVE_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp']);
 
-export { compareArchiveEntryNames } from '../../../common/archive-entry-sort';
+export { compareArchiveEntryNames, coverFirst } from '../../../common/archive-entry-sort';
 
 export function isArchiveImageFile(name: string): boolean {
   const dot = name.lastIndexOf('.');

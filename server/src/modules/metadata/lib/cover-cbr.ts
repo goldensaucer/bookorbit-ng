@@ -1,6 +1,6 @@
 import { readFile } from 'fs/promises';
 import { createExtractorFromData, UnrarError } from 'node-unrar-js';
-import { compareArchiveEntryNames, isArchiveImageFile, isHiddenArchivePath } from './archive-image-utils';
+import { compareArchiveEntryNames, coverFirst, isArchiveImageFile, isHiddenArchivePath } from './archive-image-utils';
 
 function toArrayBuffer(buf: Buffer): ArrayBuffer {
   return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
@@ -11,7 +11,7 @@ export async function extractCbrCover(absolutePath: string): Promise<Buffer | nu
     const buf = await readFile(absolutePath);
     const ab = toArrayBuffer(buf);
 
-    // First pass: list files to find the first image, sorted naturally.
+    // First pass: list files to find the cover image.
     const listExtractor = await createExtractorFromData({ data: ab });
     const { fileHeaders } = listExtractor.getFileList();
     const images: { name: string }[] = [];
@@ -28,8 +28,9 @@ export async function extractCbrCover(absolutePath: string): Promise<Buffer | nu
     }
     images.sort((a, b) => compareArchiveEntryNames(a.name, b.name));
 
-    if (images.length === 0) return null;
-    const firstName = images[0].name;
+    const cover = coverFirst(images, (image) => image.name)[0];
+    if (!cover) return null;
+    const firstName = cover.name;
 
     // Second pass: pass an array so the extractor stops after the first match
     // and never hits the malformed end-of-archive marker in some RAR 1.5 files.

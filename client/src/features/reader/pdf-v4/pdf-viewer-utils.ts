@@ -25,15 +25,21 @@ export function toStageSpread(mode: PdfReaderSettings['spread'], wideSurface = f
   return wideSurface ? 'odd' : 'none'
 }
 
+export interface PdfSpreadOptions {
+  /** Pair pages after a cover shown on its own ('even'), as a printed magazine opens, instead of from the first page. */
+  coverAlone?: boolean
+}
+
 /**
  * The Stage's own compact gutter, plus, for the automatic spread, two pages side by side whenever
  * the reading surface is wide enough. A matching rule wins over the base settings, so the base
  * spread stays 'none' for 'auto' and the rule turns it on and off as the surface resizes.
  */
-export function pdfStageRules(spread: PdfReaderSettings['spread']): ResponsiveRule[] {
+export function pdfStageRules(spread: PdfReaderSettings['spread'], options: PdfSpreadOptions = {}): ResponsiveRule[] {
   const rules: ResponsiveRule[] = [{ name: 'compact', when: { maxWidth: 600 }, settings: { padding: 4 } }]
   if (spread === 'auto') {
-    rules.push({ name: 'auto-spread', when: (box) => shouldUseResponsiveSpread(box.width, box.height), settings: { spread: 'odd' } })
+    const paired: StageSpread = options.coverAlone ? 'even' : 'odd'
+    rules.push({ name: 'auto-spread', when: (box) => shouldUseResponsiveSpread(box.width, box.height), settings: { spread: paired } })
   }
   return rules
 }

@@ -7,7 +7,7 @@ import {
   withoutImplicitReadAlongFormatPriority,
   withReadAlongFormatPriority,
 } from '@bookorbit/types'
-import type { AddedAtSource, CoverAspectRatio, Library, LibraryStats, OrganizationMode, PrescanResult } from '@bookorbit/types'
+import type { AddedAtSource, CoverAspectRatio, Library, LibraryContentType, LibraryStats, OrganizationMode, PrescanResult } from '@bookorbit/types'
 import { i18n } from '@/i18n'
 import { isAtOrInside } from './folder-picker/folder-picker-rules'
 
@@ -36,6 +36,7 @@ function blankForm() {
     icon: null as string | null,
     displayOrder: 0,
     coverAspectRatio: '2/3' as CoverAspectRatio,
+    contentType: 'books' as LibraryContentType,
     folders: [] as string[],
     readOnly: false,
     watch: false,
@@ -178,6 +179,7 @@ export function useLibraryCreator() {
     form.icon = library.icon ?? null
     form.displayOrder = library.displayOrder
     form.coverAspectRatio = library.coverAspectRatio
+    form.contentType = library.contentType ?? 'books'
     form.folders = library.folders.map((f) => f.path)
     form.readOnly = library.readOnly ?? false
     form.watch = library.watch

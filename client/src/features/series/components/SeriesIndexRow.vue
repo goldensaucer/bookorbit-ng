@@ -25,7 +25,8 @@ const { coverUrl } = useCoverVersions()
 const facts = computed(() => seriesRowFacts(props.series))
 const authorLine = computed(() => seriesAuthorLine(props.series))
 const extraAuthors = computed(() => seriesExtraAuthorCount(props.series))
-const covers = computed(() => seriesCoverSlots(props.series).slice(0, 3))
+const isMagazine = computed(() => props.series.isMagazine === true)
+const covers = computed(() => (isMagazine.value ? [...seriesCoverSlots(props.series)].reverse() : seriesCoverSlots(props.series)).slice(0, 3))
 
 const gapPreview = computed(() =>
   gapListPreview(
@@ -68,8 +69,8 @@ const publishedNote = computed(() => {
 
 const caption = computed(() => {
   if (props.series.gapCount > 0) return t('series.gaps.missingList', { list: gapPreview.value })
-  if (facts.value.isSingleVolume) return covers.value[0]?.title ?? t('series.card.oneVolume')
-  const base = publishedNote.value ?? t('series.card.volumeCount', { count: facts.value.ownedVolumes })
+  if (facts.value.isSingleVolume) return covers.value[0]?.title ?? t(isMagazine.value ? 'series.card.oneIssue' : 'series.card.oneVolume')
+  const base = publishedNote.value ?? t(isMagazine.value ? 'series.card.issueCount' : 'series.card.volumeCount', { count: facts.value.ownedVolumes })
   if (facts.value.readingVolumes > 0) return t('series.index.captionReading', { base, count: facts.value.readingVolumes })
   return base
 })
@@ -82,6 +83,8 @@ const nextKicker = computed(() => {
 
 const nextValue = computed(() => {
   if (facts.value.isComplete || !props.series.nextTitle) return null
+  // An issue's index is a date sort key; its title already names the issue.
+  if (isMagazine.value) return props.series.nextTitle
   return seriesPositionWithTitle(t, props.series.nextIndex, props.series.nextUnit, props.series.nextTitle, props.series.nextVolumeIndex)
 })
 
@@ -95,7 +98,11 @@ const location = computed<RouteLocationRaw>(() => ({ name: 'series-detail', para
 const rowLabel = computed(() =>
   facts.value.chapters > 0
     ? t('series.units.cardLabel', { name: props.series.name, read: facts.value.readTotal, total: facts.value.ownedTotal })
-    : t('series.card.label', { name: props.series.name, read: facts.value.readVolumes, total: facts.value.ownedVolumes }),
+    : t(isMagazine.value ? 'series.card.magazineLabel' : 'series.card.label', {
+        name: props.series.name,
+        read: facts.value.readVolumes,
+        total: facts.value.ownedVolumes,
+      }),
 )
 
 function handleOpen() {

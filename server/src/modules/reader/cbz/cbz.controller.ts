@@ -14,7 +14,8 @@ export class CbzController {
 
   @Get('files/:fileId/pages')
   async getPageCount(@Param('fileId', ParseIntPipe) fileId: number, @CurrentUser() user: RequestUser): Promise<ComicPageCountResponse> {
-    return { pageCount: await this.cbzService.getPageCount(fileId, user) };
+    const { pageCount, coverPage } = await this.cbzService.getPageSummary(fileId, user);
+    return { pageCount, ...(coverPage > 0 ? { coverPage } : {}) };
   }
 
   @Get('files/:fileId/pages/:pageIndex')

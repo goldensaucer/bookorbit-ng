@@ -253,16 +253,20 @@ export function useReaderSettings(bookFileId: number, format: string) {
   // Only the fields the user explicitly changed for this book — not a full snapshot.
   const bookDelta = ref<Partial<ReaderSettings> | null>(null)
   const defaultSettings = ref<ReaderSettings | null>(null)
+  // Defaults for a kind of content, such as a magazine issue, that win over the format defaults
+  // but not over anything set for this book.
+  const profile = ref<Partial<ReaderSettings> | null>(null)
   const isCustomized = ref(false)
 
   const syncEnabled = computed(() => user.value?.settings?.syncReaderPreferences === true)
 
-  // Merge order: hardcoded fallback → format defaults → per-book delta
+  // Merge order: hardcoded fallback → format defaults → content profile → per-book delta
   const effective = computed<ReaderSettings>(
     () =>
       ({
         ...(READER_GROUP_DEFAULTS[group] as ReaderSettings),
         ...(defaultSettings.value ?? undefined),
+        ...(profile.value ?? undefined),
         ...(bookDelta.value ?? undefined),
       }) as ReaderSettings,
   )
@@ -392,11 +396,16 @@ export function useReaderSettings(bookFileId: number, format: string) {
     }
   }
 
+  function setProfile(next: Partial<ReaderSettings> | null) {
+    profile.value = next
+  }
+
   return {
     effective,
     bookDelta,
     isCustomized,
     load,
+    setProfile,
     updateBookSettings,
     resetBookSettings,
     updateDefaultSettings,

@@ -1,7 +1,16 @@
-import { formatSeriesIndex, type MetadataSeriesMembership, type SeriesUnit, seriesRunOf } from '@bookorbit/types';
+import {
+  formatMagazineIssueKey,
+  formatSeriesIndex,
+  type MagazineIssue,
+  type MetadataSeriesMembership,
+  type SeriesUnit,
+  seriesRunOf,
+} from '@bookorbit/types';
 
 /** A series membership as naming reads it: the provider shape plus the volume only a saved book has. */
 export type PatternSeriesMembership = MetadataSeriesMembership & { volumeIndex?: string | null };
+
+export type PatternMagazineIssue = Pick<MagazineIssue, 'issueDate' | 'precision' | 'issueNumber' | 'issueVolume' | 'kind' | 'label' | 'source'>;
 
 /**
  * The metadata a naming pattern can draw on. Every consumer reads these same field names
@@ -23,6 +32,7 @@ export interface PatternTokenMetadata {
   /** The primary series' unit and volume, for files not saved yet; a saved book carries them on its first membership. */
   seriesUnit?: SeriesUnit | null;
   seriesVolumeIndex?: string | null;
+  magazineIssue?: PatternMagazineIssue | null;
 }
 
 export interface PatternTokenInput {
@@ -91,6 +101,11 @@ export function buildPatternTokens(input: PatternTokenInput): Record<string, str
   if (authors.length > 0) tokens['authors'] = authors.join(', ');
   if (narrators.length > 0) tokens['narrators'] = narrators.join(', ');
   if (format.toLowerCase() === 'epub' && mediaOverlayAvailable === true) tokens['readaloud'] = 'readaloud';
+  if (metadata.magazineIssue) {
+    const issue = formatMagazineIssueKey(metadata.magazineIssue);
+    if (issue) tokens['issue'] = issue;
+    if (metadata.magazineIssue.label) tokens['issueLabel'] = metadata.magazineIssue.label;
+  }
 
   return tokens;
 }

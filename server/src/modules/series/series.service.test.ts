@@ -170,6 +170,41 @@ describe('SeriesService', () => {
       expect(item.nextIndex).toBe('5');
     });
 
+    it('marks a magazine series and leaves its issue dates out of the gaps', async () => {
+      const magazineMetadata = { findMagazineSeriesIds: vi.fn().mockResolvedValue(new Set([8])) };
+      const magazineService = new SeriesService(
+        seriesRepo as any,
+        bookReadService as any,
+        libraryService as any,
+        { enrichCardFaces: vi.fn().mockResolvedValue(undefined) } as any,
+        magazineMetadata as any,
+      );
+      seriesRepo.findPage.mockResolvedValue({
+        items: [
+          summaryRow({
+            id: 8,
+            name: 'Wired',
+            bookCount: 2,
+            members: [
+              { bookId: 21, seriesIndex: '2026.0100', title: 'Wired - January 2026', status: null },
+              { bookId: 22, seriesIndex: '2026.0300', title: 'Wired - March 2026', status: null },
+            ],
+          }),
+          summaryRow({ id: 9, name: 'Dune' }),
+        ],
+        total: 2,
+        facets: { ...EMPTY_FACETS, all: 2 },
+        page: 0,
+        size: 50,
+      });
+
+      const [magazine, novel] = (await magazineService.findAll(reqUser(), {})).items;
+
+      expect(magazineMetadata.findMagazineSeriesIds).toHaveBeenCalledWith([8, 9]);
+      expect(magazine).toMatchObject({ isMagazine: true, gaps: [], gapCount: 0 });
+      expect(novel!.isMagazine).toBeUndefined();
+    });
+
     it('collapses two copies of one volume onto a single rung, keeping the furthest read', async () => {
       seriesRepo.findPage.mockResolvedValue({
         items: [

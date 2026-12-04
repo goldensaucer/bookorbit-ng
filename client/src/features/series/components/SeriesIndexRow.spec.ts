@@ -103,4 +103,24 @@ describe('SeriesIndexRow', () => {
   it('says how much of the series is read in its accessible name', () => {
     expect(mountRow().get('a').attributes('aria-label')).toBe('Harbor of Lanterns, 22 of 30 read')
   })
+
+  it('counts a magazine in issues and names the next issue by its title alone', () => {
+    const wrapper = mountRow({
+      name: 'Wired',
+      isMagazine: true,
+      unitCounts: undefined,
+      chapterReadCount: undefined,
+      chapterGaps: undefined,
+      chapterGapCount: undefined,
+      nextUnit: undefined,
+      readVolumeCount: 4,
+      nextIndex: '2026.1100',
+      nextTitle: 'Wired - November 2026',
+    })
+
+    expect(caption(wrapper).text()).toContain('10 issues')
+    expect(wrapper.text()).toContain('Wired - November 2026')
+    expect(wrapper.text()).not.toContain('2026.1100')
+    expect(wrapper.get('a').attributes('aria-label')).toBe('Wired, 4 of 10 issues read')
+  })
 })

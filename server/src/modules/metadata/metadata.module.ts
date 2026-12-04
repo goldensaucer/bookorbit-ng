@@ -7,6 +7,7 @@ import { BookMetadataLockModule } from '../book-metadata-lock/book-metadata-lock
 import { BookCoverStoreModule } from '../book-cover-store/book-cover-store.module';
 import { EmbeddingModule } from '../embedding/embedding.module';
 import { MetadataScoreModule } from '../metadata-score/metadata-score.module';
+import { MagazineModule } from '../magazine/magazine.module';
 import { NarratorModule } from '../narrator/narrator.module';
 import { ComicMetadataRepository } from './comic-metadata.repository';
 import { CoverSlotReconciler } from './cover-slot-reconciler.service';
@@ -23,6 +24,7 @@ import { MetadataService } from './metadata.service';
     MetadataScoreModule,
     NarratorModule,
     DjvuDocumentModule,
+    MagazineModule,
   ],
   providers: [RegexMetadataService, MetadataService, MetadataExtractionService, MetadataEventsService, ComicMetadataRepository, CoverSlotReconciler],
   exports: [RegexMetadataService, MetadataService, MetadataExtractionService, MetadataEventsService, ComicMetadataRepository, CoverSlotReconciler],

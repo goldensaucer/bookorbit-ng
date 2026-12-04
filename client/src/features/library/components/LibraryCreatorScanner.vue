@@ -24,6 +24,8 @@ const { t } = useI18n()
 const props = defineProps<{
   organizationMode: OrganizationMode
   organizationModeLocked?: boolean
+  /** Replaces the usual "fixed after creation" note, for a layout fixed for another reason. */
+  organizationModeLockedNote?: string | null
   allowedFormats: string[]
   addedAtSource: AddedAtSource
   canRecomputeAddedAt?: boolean
@@ -239,7 +241,7 @@ async function confirmRecompute() {
         <div class="min-w-0">
           <p class="text-sm font-semibold text-foreground">{{ layoutCopy[organizationMode].title }}</p>
           <p class="mt-0.5 text-xs text-muted-foreground">{{ lockedHint }}</p>
-          <p class="mt-1.5 text-xs text-muted-foreground">{{ t('library.creator.scanner.scanMode.lockTooltip') }}</p>
+          <p class="mt-1.5 text-xs text-muted-foreground">{{ organizationModeLockedNote ?? t('library.creator.scanner.scanMode.lockTooltip') }}</p>
         </div>
       </div>
 

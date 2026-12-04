@@ -4,7 +4,7 @@ import { CbzController } from './cbz.controller';
 
 describe('CbzController', () => {
   const cbzService = {
-    getPageCount: vi.fn(),
+    getPageSummary: vi.fn(),
     streamPage: vi.fn(),
   };
 
@@ -16,12 +16,12 @@ describe('CbzController', () => {
 
   it('wraps page count response from service', async () => {
     const user = { id: 7, isSuperuser: false, permissions: [] } as any;
-    cbzService.getPageCount.mockResolvedValue(42);
+    cbzService.getPageSummary.mockResolvedValue({ pageCount: 42, coverPage: 0 });
 
     const result = await controller.getPageCount(12, user);
 
     expect(result).toEqual({ pageCount: 42 });
-    expect(cbzService.getPageCount).toHaveBeenCalledWith(12, user);
+    expect(cbzService.getPageSummary).toHaveBeenCalledWith(12, user);
   });
 
   it('asks clients to revalidate pages and streams page bytes', async () => {

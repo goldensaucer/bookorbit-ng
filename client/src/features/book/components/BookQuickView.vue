@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookOpen, ExternalLink, Eye, Folder, FolderPlus, Headphones, Pencil, Trash2, X } from '@lucide/vue'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
+import { coverSeriesIndex } from '@/features/magazine/lib/issue-label'
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DialogRoot, DialogContent, DialogPortal, DialogOverlay, DialogClose, DialogTitle, DialogDescription } from 'reka-ui'
@@ -224,7 +225,7 @@ function handleDelete() {
                   :authors="coverAuthors"
                   :subtitle="detail.subtitle"
                   :series-name="detail.seriesName"
-                  :series-index="detail.seriesIndex"
+                  :series-index="coverSeriesIndex(detail.seriesIndex, detail.magazineIssue)"
                   :genres="detail.genres"
                   @load="handleCoverLoad"
                   @error="handleCoverError"

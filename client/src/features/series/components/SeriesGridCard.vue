@@ -27,7 +27,13 @@ const facts = computed(() => seriesRowFacts(props.series))
 const authorLine = computed(() => seriesAuthorLine(props.series))
 const extraAuthors = computed(() => seriesExtraAuthorCount(props.series))
 
-const allSlots = computed(() => seriesCoverSlots(props.series))
+const isMagazine = computed(() => props.series.isMagazine === true)
+// A magazine's newest issue takes the middle of the fan, where a series puts its first volume.
+const allSlots = computed(() => (isMagazine.value ? [...seriesCoverSlots(props.series)].reverse() : seriesCoverSlots(props.series)))
+
+function ownedCountLabel(count: number): string {
+  return t(isMagazine.value ? 'series.card.issueCount' : 'series.card.volumeCount', { count })
+}
 
 /** The fan, with the first volume in the middle. */
 const stackSlots = computed(() => orderForStack(allSlots.value.slice(0, STACK_MAX_VISIBLE)))
@@ -41,9 +47,9 @@ const publishedNote = computed(() => {
 
 const cardNote = computed(() => {
   if (props.series.gapCount > 0) return null
-  if (facts.value.isSingleVolume) return allSlots.value[0]?.title ?? t('series.card.oneVolume')
-  if (facts.value.isComplete) return publishedNote.value ?? t('series.card.volumeCount', { count: facts.value.ownedVolumes })
-  const base = publishedNote.value ?? t('series.card.volumeCount', { count: facts.value.ownedVolumes })
+  if (facts.value.isSingleVolume) return allSlots.value[0]?.title ?? t(isMagazine.value ? 'series.card.oneIssue' : 'series.card.oneVolume')
+  if (facts.value.isComplete) return publishedNote.value ?? ownedCountLabel(facts.value.ownedVolumes)
+  const base = publishedNote.value ?? ownedCountLabel(facts.value.ownedVolumes)
   return t('series.card.readSummary', { base, read: facts.value.readVolumes })
 })
 
@@ -77,12 +83,14 @@ const countChip = computed(() => {
     }
   }
   if (chapters > 1) return { text: formatNumber(chapters), title: chapterCountLabel(t, props.series.unitCounts) }
-  if (chapters === 0 && ownedVolumes > 1) return { text: formatNumber(ownedVolumes), title: t('series.card.volumeCount', { count: ownedVolumes }) }
+  if (chapters === 0 && ownedVolumes > 1) return { text: formatNumber(ownedVolumes), title: ownedCountLabel(ownedVolumes) }
   return null
 })
 
 const progressLabel = computed(() =>
-  facts.value.isSingleVolume ? t('series.card.oneVolumeShort') : `${formatNumber(facts.value.readTotal)}/${formatNumber(facts.value.ownedTotal)}`,
+  facts.value.isSingleVolume
+    ? t(isMagazine.value ? 'series.card.oneIssueShort' : 'series.card.oneVolumeShort')
+    : `${formatNumber(facts.value.readTotal)}/${formatNumber(facts.value.ownedTotal)}`,
 )
 
 const location = computed<RouteLocationRaw>(() => ({ name: 'series-detail', params: { seriesId: props.series.id } }))
@@ -90,7 +98,11 @@ const location = computed<RouteLocationRaw>(() => ({ name: 'series-detail', para
 const cardLabel = computed(() =>
   hasChapters.value
     ? t('series.units.cardLabel', { name: props.series.name, read: facts.value.readTotal, total: facts.value.ownedTotal })
-    : t('series.card.label', { name: props.series.name, read: facts.value.readVolumes, total: facts.value.ownedVolumes }),
+    : t(isMagazine.value ? 'series.card.magazineLabel' : 'series.card.label', {
+        name: props.series.name,
+        read: facts.value.readVolumes,
+        total: facts.value.ownedVolumes,
+      }),
 )
 
 function handleOpen() {

@@ -275,6 +275,25 @@ describe('useReaderSettings - PDF validation', () => {
   })
 })
 
+describe('useReaderSettings - content profile', () => {
+  it('wins over the format defaults but not over what was set for the book', async () => {
+    localStorage.setItem('reader:default:pdf', JSON.stringify({ ...READER_GROUP_DEFAULTS.pdf, scrollMode: 'vertical', zoomMode: 'fit-width' }))
+    localStorage.setItem(`reader:book:${BOOK_FILE_ID}`, JSON.stringify({ zoomMode: 'automatic' }))
+
+    const settings = useReaderSettings(BOOK_FILE_ID, 'pdf')
+    await settings.load()
+    settings.setProfile({ scrollMode: 'page', zoomMode: 'fit-page', spread: 'auto' })
+
+    const effective = settings.effective.value as PdfReaderSettings
+    expect(effective.scrollMode).toBe('page')
+    expect(effective.spread).toBe('auto')
+    expect(effective.zoomMode).toBe('automatic')
+
+    settings.setProfile(null)
+    expect((settings.effective.value as PdfReaderSettings).scrollMode).toBe('vertical')
+  })
+})
+
 describe('useReaderSettings - load() with valid cbx localStorage delta', () => {
   it('filters out invalid fitMode and keeps valid fields', async () => {
     const raw = { fitMode: 'stretch', viewMode: 'single' }

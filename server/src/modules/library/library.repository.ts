@@ -47,6 +47,7 @@ export class LibraryRepository {
         icon: libraries.icon,
         displayOrder: libraries.displayOrder,
         coverAspectRatio: libraries.coverAspectRatio,
+        contentType: libraries.contentType,
         readOnly: libraries.readOnly,
         watch: libraries.watch,
         autoScanCronExpression: libraries.autoScanCronExpression,

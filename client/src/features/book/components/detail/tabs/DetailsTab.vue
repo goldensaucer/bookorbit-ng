@@ -113,6 +113,7 @@ import ReadAloudInviteChip from '@/features/read-aloud/components/ReadAloudInvit
 import ReadAloudSparkles from '@/features/read-aloud/components/ReadAloudSparkles.vue'
 import { useReadAloudInvite } from '@/features/read-aloud/composables/useReadAloudInvite'
 import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
+import { coverSeriesIndex, magazineNameWithIssue } from '@/features/magazine/lib/issue-label'
 
 type FileProgress = {
   percentage: number
@@ -1098,7 +1099,9 @@ const seriesLinks = computed<SeriesDisplayLink[]>(() => {
       .map((membership) => ({
         key: `${membership.seriesId}-${membership.displayOrder}`,
         seriesId: membership.seriesId,
-        label: seriesNameWithPosition(t, membership.seriesName, membership.seriesIndex, membership.unit, membership.volumeIndex),
+        label: props.book.magazineIssue
+          ? magazineNameWithIssue(membership.seriesName, props.book.magazineIssue)
+          : seriesNameWithPosition(t, membership.seriesName, membership.seriesIndex, membership.unit, membership.volumeIndex),
       }))
   }
 
@@ -1107,9 +1110,25 @@ const seriesLinks = computed<SeriesDisplayLink[]>(() => {
     {
       key: `primary-${props.book.seriesId ?? 'unknown'}`,
       seriesId: props.book.seriesId ?? null,
-      label: seriesNameWithPosition(t, props.book.seriesName, props.book.seriesIndex, null),
+      label: props.book.magazineIssue
+        ? magazineNameWithIssue(props.book.seriesName, props.book.magazineIssue)
+        : seriesNameWithPosition(t, props.book.seriesName, props.book.seriesIndex, null),
     },
   ]
+})
+
+const magazineIssue = computed(() => props.book.magazineIssue ?? null)
+const magazineIssueKindLabel = computed(() =>
+  magazineIssue.value && magazineIssue.value.kind !== 'regular' ? t(`book.detail.details.issueKinds.${magazineIssue.value.kind}`) : null,
+)
+/**
+ * A month or season issue is dated the 1st; printing that day would claim a precision the issue does not have.
+ * The label names the date first and any number after it ("June 2024 #142", "March 1991 Vol. 22").
+ */
+const publishedDisplay = computed(() => {
+  const issue = magazineIssue.value
+  if (issue?.label && issue.precision && issue.precision !== 'day') return issue.label.replace(/ (?:#|Vol\. ).*$/, '')
+  return props.book.publishedDate ? formatDisplayDate(props.book.publishedDate) : props.book.publishedYear || '-'
 })
 
 function formatAddedDateTime(iso: string): string {
@@ -1568,7 +1587,7 @@ watch(
                 :authors="coverAuthors"
                 :subtitle="book.subtitle"
                 :series-name="book.seriesName"
-                :series-index="book.seriesIndex"
+                :series-index="coverSeriesIndex(book.seriesIndex, book.magazineIssue)"
                 :genres="book.genres"
                 @load="handleCoverLoad"
                 @error="handleCoverError"
@@ -2303,6 +2322,16 @@ watch(
         </div>
 
         <dl class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div
+            v-if="magazineIssue?.label"
+            class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0"
+            data-testid="details-magazine-issue"
+          >
+            <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.issue') }}</dt>
+            <dd class="truncate text-[13px] font-medium">
+              {{ magazineIssue.label }}<span v-if="magazineIssueKindLabel" class="text-muted-foreground"> · {{ magazineIssueKindLabel }}</span>
+            </dd>
+          </div>
           <div class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0">
             <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.publisher') }}</dt>
             <template v-if="book.publisher">
@@ -2317,9 +2346,7 @@ watch(
           </div>
           <div class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0">
             <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.published') }}</dt>
-            <dd class="truncate text-[13px] font-medium">
-              {{ book.publishedDate ? formatDisplayDate(book.publishedDate) : book.publishedYear || '-' }}
-            </dd>
+            <dd class="truncate text-[13px] font-medium">{{ publishedDisplay }}</dd>
           </div>
           <div
             v-if="showFirstPublished"

@@ -1,4 +1,5 @@
 import type { PatternTokenMetadata } from '../../common/utils/pattern-tokens.utils';
+import { patternMagazineIssue } from '../../db/book-pattern-magazine';
 import { patternSeriesMemberships } from '../../db/book-pattern-series';
 import { Inject, Injectable } from '@nestjs/common';
 import { asc, eq, inArray } from 'drizzle-orm';
@@ -60,6 +61,7 @@ export class BulkRenameRepository {
         publishedYear: bookMetadata.publishedYear,
         originalPublishedYear: bookMetadata.originalPublishedYear,
         seriesMemberships: patternSeriesMemberships,
+        magazineIssue: patternMagazineIssue,
         seriesName: bookMetadata.seriesName,
         seriesIndex: bookMetadata.seriesIndex,
       })
@@ -162,6 +164,7 @@ export class BulkRenameRepository {
         publishedYear: row.publishedYear,
         originalPublishedYear: row.originalPublishedYear,
         seriesMemberships: row.seriesMemberships,
+        magazineIssue: row.magazineIssue,
         seriesName: row.seriesName,
         seriesIndex: row.seriesIndex,
       },

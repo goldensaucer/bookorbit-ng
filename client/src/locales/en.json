@@ -3814,6 +3814,8 @@
         "tokenOriginalFilename": "Original filename (without extension)",
         "tokenExtension": "File extension (without dot)",
         "tokenReadaloud": "The word readaloud for an EPUB with media overlays",
+        "tokenIssue": "Magazine issue, sortable by name: 2026-11 November-December, 2024 Q2, 2024 #25",
+        "tokenIssueLabel": "Magazine issue as shown: November-December 2026",
         "patternHelpIntro": "Patterns use tokens like {titleToken} and {authorsToken}, plus modifiers and optional segments.",
         "browseTokensAndExamples": "Browse tokens and examples",
         "subtitleShort": "Folder and filename patterns for stored files.",
@@ -3954,7 +3956,8 @@
           "manyAuthors": "Five authors",
           "comicIssue": "Comic issue in volume 2",
           "audiobook": "Audiobook",
-          "standalone": "No series"
+          "standalone": "No series",
+          "magazineIssue": "Magazine issue"
         },
         "previewingCase": "Previewing: {case}",
         "showComplete": "Show complete",
@@ -7302,8 +7305,11 @@
     "unknownFormat": "unknown",
     "collapsedSeries": {
       "label": "Series",
+      "magazineLabel": "Magazine",
       "bookCount": "{count, plural, =0 {no books} one {# book} other {# books}}",
-      "readCount": "{count} read"
+      "issueCount": "{count, plural, =0 {no issues} one {# issue} other {# issues}}",
+      "readCount": "{count} read",
+      "open": "Open {name}"
     },
     "card": {
       "missing": "Missing",
@@ -8240,7 +8246,14 @@
         "detailsHeading": "Details",
         "percentUnderOne": "<1%",
         "percentOverNinetyNine": ">99%",
-        "heroProgress": "{percent} read"
+        "heroProgress": "{percent} read",
+        "issue": "Issue",
+        "issueKinds": {
+          "special": "Special issue",
+          "annual": "Annual",
+          "compilation": "Compilation",
+          "supplement": "Supplement"
+        }
       },
       "editMetadata": {
         "fieldCount": "{count, plural, =0 {no fields} one {one field} other {# fields}}",
@@ -14252,7 +14265,16 @@
           "tallHint": "Best for ebooks or mixed libraries",
           "squareTitle": "Square cells",
           "squareHint": "Best for audiobook libraries",
-          "hint": "Each book shows the cover of its primary format, square for an audiobook. A cover that doesn't match the tile follows your cover display setting."
+          "hint": "Each book shows the cover of its primary format, square for an audiobook. A cover that doesn't match the tile follows your cover display setting.",
+          "magazineTitle": "Magazine cells",
+          "magazineHint": "Best for magazine covers"
+        },
+        "content": {
+          "title": "What's in it",
+          "booksTitle": "Books",
+          "booksHint": "Books, comics and audiobooks, grouped by author and series",
+          "magazinesTitle": "Magazines",
+          "magazinesHint": "One issue per file, read from the file name and sorted by date"
         }
       },
       "folders": {
@@ -14390,7 +14412,8 @@
           "folderResult": "One book with two formats",
           "fileResult": "Three books, one per file",
           "seriesHint": "Every file is its own book, and the folder it sits in is its series, the layout Komga and Kavita use. Best for comics and manga.",
-          "seriesResult": "Two series, one book per file"
+          "seriesResult": "Two series, one book per file",
+          "magazinesNote": "Magazine libraries always keep one issue per file, so each issue gets its own date and cover."
         },
         "import": {
           "title": "Import",
@@ -14557,7 +14580,8 @@
         "formatLimits": "Format limits",
         "rename": {
           "title": "Rename files after metadata changes",
-          "hint": "Renames physical files when title, author, series, or year changes, using the library naming pattern."
+          "hint": "Renames physical files when title, author, series, or year changes, using the library naming pattern.",
+          "magazinesHint": "Files each issue as Magazine/2026/Magazine - 2026-11 November-December.pdf, so issues sort by date in any file browser. Existing files can be sorted later from the library menu."
         },
         "write": {
           "title": "Write metadata to files",
@@ -14774,7 +14798,8 @@
         "untouched": "Files left untouched",
         "onlySuperusers": "Only superusers",
         "accessQueued": "{count, plural, one {# person to add} other {# people to add}}",
-        "accessPeople": "{count, plural, =0 {Only superusers} one {# person} other {# people}}"
+        "accessPeople": "{count, plural, =0 {Only superusers} one {# person} other {# people}}",
+        "detailsMagazines": "{name} · Magazines"
       },
       "errors": {
         "nameRequired": "Enter a library name.",
@@ -16393,8 +16418,11 @@
       "preparingEditor": "Preparing editor...",
       "editMetadata": "Edit Metadata",
       "firstInSeries": "First in Series",
+      "latestIssue": "Latest issue",
+      "issueCount": "{count, plural, one {# issue} other {# issues}}",
       "untitled": "Untitled",
       "loadingFirstBook": "Loading first book preview...",
+      "loadingLatestIssue": "Loading latest issue preview...",
       "showLess": "Show less",
       "showMore": "Show more",
       "moreGenres": "+{count} more",
@@ -16402,13 +16430,17 @@
       "noDescription": "No description available.",
       "updatingPreview": "Updating preview...",
       "noBooksToPreview": "No books available to preview.",
+      "noIssuesToPreview": "No issues available to preview.",
       "loadingSeries": "Loading series...",
       "booksHeading": "Books",
+      "issuesHeading": "Issues",
       "allLibraries": "All Libraries",
       "groupByMedia": "Group by media",
       "noBooksFound": "No books found in this series",
+      "noIssuesFound": "No issues found for this magazine",
       "trySelectingLibrary": "Try selecting another library.",
       "allBooksLoaded": "All {count} books loaded",
+      "allIssuesLoaded": "{count, plural, one {All # issue loaded} other {All # issues loaded}}",
       "leadBookLoadError": "Failed to load lead book details",
       "noBooksToEdit": "This series has no books to edit.",
       "loadFullSeriesError": "Failed to load the full series for editing.",
@@ -16475,12 +16507,16 @@
     "card": {
       "oneVolume": "One volume",
       "oneVolumeShort": "1 vol",
+      "oneIssue": "One issue",
+      "oneIssueShort": "1 issue",
       "volumeCount": "{count, plural, one {# volume} other {# volumes}}",
+      "issueCount": "{count, plural, one {# issue} other {# issues}}",
       "readSummary": "{base} · {read} read",
       "publishedOf": "{owned} of {total} published",
       "complete": "Complete",
       "moreVolumes": "{count, plural, one {# more volume} other {# more volumes}}",
-      "label": "{name}, {read} of {total} volumes read"
+      "label": "{name}, {read} of {total} volumes read",
+      "magazineLabel": "{name}, {read} of {total} issues read"
     },
     "units": {
       "volumeToken": "Vol. {index}",
@@ -17686,6 +17722,25 @@
       "title": "Library",
       "pageTitle": "Library · {name}",
       "pageTitleWithId": "Library #{id}",
+      "magazines": {
+        "sortIssueFiles": "Rename and sort issue files",
+        "enableIssueFileSorting": "Turn on file renaming to sort issues",
+        "reread": {
+          "action": "Re-read issue details",
+          "actionRunning": "Re-reading issues: {done} of {total}",
+          "running": "Re-reading issue details",
+          "progress": "{done} of {total} issues",
+          "done": "{count, plural, =0 {Issue details re-read: nothing changed} one {Issue details re-read: # issue updated} other {Issue details re-read: # issues updated}}",
+          "unreadable": "{count, plural, one {# issue file could not be read.} other {# issue files could not be read.}}",
+          "stopped": "Re-reading issue details stopped before it finished.",
+          "errors": {
+            "alreadyRunning": "Issue details are already being re-read for this library.",
+            "busy": "The server is busy re-reading other libraries. Try again in a moment.",
+            "requestFailed": "Could not start re-reading issue details.",
+            "interrupted": "Re-reading issue details stopped before it finished."
+          }
+        }
+      },
       "filterRules": "Filter rules",
       "saveAsSmartScope": "Save as Smart Scope",
       "saveScope": "Save Scope",

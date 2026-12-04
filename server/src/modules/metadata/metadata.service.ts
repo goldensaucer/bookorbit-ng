@@ -1,4 +1,4 @@
-import { type RegexMetadataFields, seriesUnitClass } from '@bookorbit/types';
+import { type MagazineIssueParse, type RegexMetadataFields, seriesUnitClass } from '@bookorbit/types';
 import { decideRegexFields, mergeRegexMetadata, type RegexDecisionOptions, silentPathKeepsVolume } from './regex/merge-regex-metadata';
 import type { FiledSeriesVolume } from './regex/regex-metadata.service';
 import { stat } from 'fs/promises';
@@ -31,6 +31,9 @@ import { refreshPrimaryAuthorSortNamesForAuthors, refreshPrimaryAuthorSortNamesF
 import { AudiobookChaptersService } from '../audiobook-chapters/audiobook-chapters.service';
 import { BookEmbedderService } from '../embedding/book-embedder.service';
 import { BookMetadataLockService } from '../book-metadata-lock/book-metadata-lock.service';
+import { magazineIssueMetadataFields } from '../magazine/lib/magazine-issue-metadata';
+import { withArchiveFolderDate } from '../magazine/lib/magazine-issue-parser';
+import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { ComicMetadataRepository } from './comic-metadata.repository';
 import { MetadataScoreService } from '../metadata-score/metadata-score.service';
 import { NarratorService } from '../narrator/narrator.service';
@@ -45,6 +48,7 @@ import {
 } from '@bookorbit/types';
 import { chaptersReachLastFile, mergeAudioChapters, type AudioChapterSource } from './extractors/audio-chapter-merge';
 import { probeAudioChapters, probeAudioFile, type AudioChapterProbe, type AudioFileProbe } from './extractors/audio.extractor';
+import { readArchivePageFolders } from './lib/archive-page-folders';
 import type { FormatExtractOptions, ParsedBookData } from './extractors/format-extractor.interface';
 import { METADATA_AUDIO_FORMATS, MetadataExtractionService } from './metadata-extraction.service';
 import { MetadataEventsService, METADATA_AUTHORS_REPLACED } from './metadata-events.service';
@@ -88,6 +92,9 @@ export interface MetadataSourceFile {
 /** What applying path rules did to a book; `unreadable` means its files could not be read, so nothing was written. */
 export type RegexRulesWriteResult = 'updated' | 'unchanged' | 'unreadable';
 
+/** The issue read from a magazine path ranks above every file source. */
+const MAGAZINE_ISSUE_PRECEDENCE = ['regex'];
+
 /** Rules lead when nothing was read from the files or the library ranks regex above the source that was. */
 function regexLeads(precedence: string[], selectedKey: string | undefined): boolean {
   const regexIndex = precedence.indexOf('regex');
@@ -114,6 +121,7 @@ export class MetadataService {
     @Optional() private readonly seriesIdentity?: SeriesIdentityService,
     @Optional() private readonly seriesMemberships?: SeriesMembershipService,
     @Optional() private readonly seriesExpectedCount?: SeriesExpectedCountService,
+    @Optional() private readonly magazineMetadataRepository?: MagazineMetadataRepository,
   ) {}
 
   // ── Public API ───────────────────────────────────────────────────────────────
@@ -192,6 +200,39 @@ export class MetadataService {
       );
       throw error;
     }
+  }
+
+  /**
+   * Saves an issue read from a magazine library path. The issue leads over the file's own title,
+   * series and date, the way a regex rule ranked first does; everything else still comes from the file.
+   */
+  async extractAndSaveMagazineIssue(bookId: number, sources: MetadataSourceFile[], issue: MagazineIssueParse): Promise<void> {
+    const archiveDated = await this.issueWithArchiveDate(issue, sources);
+    const detected = archiveDated ?? issue;
+    await this.extractAndSaveWithRegex(bookId, sources, magazineIssueMetadataFields(detected), MAGAZINE_ISSUE_PRECEDENCE);
+    await this.magazineMetadataRepository?.upsertDetected(bookId, detected, archiveDated ? 'embedded' : 'path');
+  }
+
+  /**
+   * Writes only what an issue decides (title, magazine, order, date) and the issue itself. The file's
+   * own metadata is not read: a re-read of a whole library lists archive folders at most.
+   */
+  async applyMagazineIssue(bookId: number, sources: MetadataSourceFile[], issue: MagazineIssueParse): Promise<'updated' | 'unchanged'> {
+    const archiveDated = await this.issueWithArchiveDate(issue, sources);
+    const detected = archiveDated ?? issue;
+    const written = await this.applyRegexMetadataRules(bookId, [], magazineIssueMetadataFields(detected), MAGAZINE_ISSUE_PRECEDENCE);
+    const issueChanged = (await this.magazineMetadataRepository?.upsertDetected(bookId, detected, archiveDated ? 'embedded' : 'path')) ?? false;
+    return written === 'updated' || issueChanged ? 'updated' : 'unchanged';
+  }
+
+  /** Scans numbered by volume often carry their date only in the folder inside the archive. */
+  private async issueWithArchiveDate(issue: MagazineIssueParse, sources: MetadataSourceFile[]): Promise<MagazineIssueParse | null> {
+    if (issue.precision !== null && issue.precision !== 'year') return null;
+    for (const source of sources) {
+      const folders = await readArchivePageFolders(source.absolutePath, source.format);
+      if (folders.length > 0) return withArchiveFolderDate(issue, folders);
+    }
+    return null;
   }
 
   /**

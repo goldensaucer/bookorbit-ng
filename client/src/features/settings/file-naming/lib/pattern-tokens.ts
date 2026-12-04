@@ -23,6 +23,8 @@ export const TOKEN_DESCRIPTION_KEYS: Record<PatternToken, string> = {
   originalFilename: 'settings.reader.fileNaming.tokenOriginalFilename',
   extension: 'settings.reader.fileNaming.tokenExtension',
   readaloud: 'settings.reader.fileNaming.tokenReadaloud',
+  issue: 'settings.reader.fileNaming.tokenIssue',
+  issueLabel: 'settings.reader.fileNaming.tokenIssueLabel',
 }
 
 export const MODIFIER_DESCRIPTION_KEYS: Record<PatternModifier, string> = {

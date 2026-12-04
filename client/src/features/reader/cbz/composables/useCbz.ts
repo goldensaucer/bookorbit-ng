@@ -13,6 +13,9 @@ export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 
   const pageCount = ref(0)
   const bookTitle = ref('')
   const seriesId = ref<number | null>(null)
+  /** Where the cover sits when a credit page comes first; 0 otherwise. */
+  const coverPage = ref(0)
+  const isMagazineIssue = ref(false)
   const loading = ref(true)
   const error = ref<string | null>(null)
 
@@ -39,7 +42,7 @@ export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 
     loading.value = true
     error.value = null
     try {
-      // The book detail only supplies the title and series; the pages open without it.
+      // The book detail only supplies the title, series and whether it is a magazine issue; the pages open without it.
       const [pagesRes, bookRes] = await Promise.all([
         api(`/api/v1/${source}/files/${fileId}/pages`, { signal: request.signal }),
         api(`/api/v1/books/${bookId}`, { signal: request.signal }).catch(() => null),
@@ -54,6 +57,9 @@ export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 
       pageCount.value = pagesData.pageCount
       bookTitle.value = bookData?.title || bookData?.files?.find((file) => file.id === fileId)?.filename?.replace(/\.[^.]+$/, '') || ''
       seriesId.value = primarySeriesId(bookData)
+      const cover = pagesData.coverPage
+      coverPage.value = Number.isInteger(cover) && cover! > 0 && cover! < pagesData.pageCount ? cover! : 0
+      isMagazineIssue.value = bookData?.magazineIssue != null
     } catch {
       if (!disposed && controller === request && !request.signal.aborted) error.value = 'reader.pageImages.loadFailed'
     } finally {
@@ -61,5 +67,5 @@ export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 
     }
   }
 
-  return { pageCount, bookTitle, seriesId, loading, error, pageUrl, thumbnailUrl, load }
+  return { pageCount, bookTitle, seriesId, coverPage, isMagazineIssue, loading, error, pageUrl, thumbnailUrl, load }
 }

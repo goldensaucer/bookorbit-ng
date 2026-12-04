@@ -64,6 +64,7 @@ import { fetchAuthors } from '@/features/author/api/author'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { seriesNameWithPosition, seriesPositionToken } from '@/features/series/lib/series-unit-label'
+import { coverSeriesIndex, magazineNameWithIssue, shortIssueLabel } from '@/features/magazine/lib/issue-label'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
 import { useLongPress } from '../composables/useLongPress'
 
@@ -196,10 +197,16 @@ const showRatingOverlay = computed(() => cardOverlays.value.includes('rating') &
 const showLockStatusPill = computed(() => cardOverlays.value.includes('lock-status') && !props.selectionMode && !isMissing.value)
 const metadataLocked = computed(() => props.book.hasMetadataLocks)
 
+const issueBadgeLabel = computed(() => shortIssueLabel(props.book.magazineIssue))
 const showSeriesPositionBadge = computed(
-  () => cardOverlays.value.includes('series-position') && props.book.seriesIndex != null && !props.selectionMode && !isMissing.value,
+  () =>
+    cardOverlays.value.includes('series-position') &&
+    (props.book.seriesIndex != null || issueBadgeLabel.value !== null) &&
+    !props.selectionMode &&
+    !isMissing.value,
 )
 const seriesPositionLabel = computed(() => {
+  if (issueBadgeLabel.value) return issueBadgeLabel.value
   const index = props.book.seriesIndex
   if (index == null) return ''
   return seriesPositionToken(t, index, props.book.seriesUnit, props.book.seriesVolumeIndex)
@@ -555,6 +562,7 @@ function resolveBookLabel(field: GridCardLabelField): string | null {
   if (field === 'series-title-position') {
     const name = props.book.seriesName?.trim()
     if (!name) return null
+    if (props.book.magazineIssue) return magazineNameWithIssue(name, props.book.magazineIssue)
     return seriesNameWithPosition(t, name, props.book.seriesIndex, props.book.seriesUnit, props.book.seriesVolumeIndex)
   }
   if (field === 'author') return props.book.authors.length > 0 ? props.book.authors.join(', ') : null
@@ -622,7 +630,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
           :authors="book.authors"
           :subtitle="book.subtitle"
           :series-name="book.seriesName"
-          :series-index="book.seriesIndex"
+          :series-index="coverSeriesIndex(book.seriesIndex, book.magazineIssue)"
           :genres="book.genres"
           @load="handleArtworkLoad"
           @error="handleArtworkError"

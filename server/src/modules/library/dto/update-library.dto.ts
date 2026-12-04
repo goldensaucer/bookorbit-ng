@@ -18,10 +18,11 @@ import {
 } from 'class-validator';
 import { IsOptionalNotNull } from './optional-not-null.decorator';
 import { Transform } from 'class-transformer';
-import { ICON_VALUE_MAX_LENGTH, type AddedAtSource, type CoverAspectRatio, type OrganizationMode } from '@bookorbit/types';
+import { ICON_VALUE_MAX_LENGTH, type AddedAtSource, type CoverAspectRatio, type LibraryContentType, type OrganizationMode } from '@bookorbit/types';
 
 import {
   LIBRARY_ADDED_AT_SOURCES,
+  LIBRARY_CONTENT_TYPES,
   LIBRARY_COVER_ASPECT_RATIOS,
   LIBRARY_FILE_WRITE_MAX_SIZE_MB_MAX,
   LIBRARY_FILE_WRITE_MAX_SIZE_MB_MIN,
@@ -101,6 +102,10 @@ export class UpdateLibraryDto {
   @IsOptionalNotNull()
   @IsIn(LIBRARY_ORGANIZATION_MODES)
   organizationMode?: OrganizationMode;
+
+  @IsOptionalNotNull()
+  @IsIn(LIBRARY_CONTENT_TYPES)
+  contentType?: LibraryContentType;
 
   @ValidateIf((_, value) => value !== undefined)
   @IsIn(LIBRARY_ADDED_AT_SOURCES)

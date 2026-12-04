@@ -11,7 +11,8 @@ import { searchPlugin } from '@embedpdf/vue/search'
 import { selectionPlugin } from '@embedpdf/vue/selection'
 import { stagePlugin } from '@embedpdf/vue/stage'
 import { LoaderCircle } from '@lucide/vue'
-import type { PdfReaderSettings } from '@bookorbit/types'
+import type { BookDetail, PdfReaderSettings } from '@bookorbit/types'
+import { MAGAZINE_PDF_PROFILE } from '@/features/magazine/lib/reader-profile'
 import { api } from '@/lib/api'
 import { useReaderProgress } from '../shared/composables/useReaderProgress'
 import { useReadingSession } from '../shared/composables/useReadingSession'
@@ -46,6 +47,7 @@ const readerReady = shallowRef(false)
 const documentError = shallowRef<Error | null>(null)
 const initialPage = shallowRef<number | null>(null)
 const initialPercentage = shallowRef(0)
+const isMagazineIssue = shallowRef(false)
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let settingsTimer: ReturnType<typeof setTimeout> | null = null
 let documentAbortController: AbortController | null = null
@@ -64,7 +66,19 @@ function prefersReducedMotion() {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 }
 
-function buildPlugins(settings: PdfReaderSettings): AnyPlugin[] {
+/** A magazine issue opens laid out like the printed issue; without an answer the PDF opens as any other. */
+async function loadIsMagazineIssue(signal: AbortSignal): Promise<boolean> {
+  try {
+    const res = await api(`/api/v1/books/${props.bookId}`, { signal })
+    if (!res.ok) return false
+    const detail = (await res.json()) as BookDetail
+    return detail.magazineIssue != null
+  } catch {
+    return false
+  }
+}
+
+function buildPlugins(settings: PdfReaderSettings, coverAlone: boolean): AnyPlugin[] {
   return [
     stagePlugin({
       ...toStageFlow(settings.scrollMode),
@@ -79,7 +93,7 @@ function buildPlugins(settings: PdfReaderSettings): AnyPlugin[] {
       viewUnitsPerPoint: 1,
       scrollBehavior: prefersReducedMotion() ? 'instant' : 'smooth',
       scrollChaining: false,
-      responsive: pdfStageRules(settings.spread),
+      responsive: pdfStageRules(settings.spread, { coverAlone }),
     }),
     renderPlugin(),
     interactionPlugin(),
@@ -161,21 +175,24 @@ async function loadReader() {
   documentError.value = null
   readerReady.value = false
   try {
-    const [, , response] = await Promise.all([
+    const [, , response, magazineIssue] = await Promise.all([
       bookSettings.load(),
       progress.load(),
       api(`/api/v1/books/files/${props.fileId}/serve`, { signal: abortController.signal }),
+      loadIsMagazineIssue(abortController.signal),
     ])
     if (!response.ok) throw new Error(t('reader.pdf.requestFailed', { status: response.status }))
     const buffer = await response.arrayBuffer()
     if (buffer.byteLength === 0) throw new Error(t('reader.pdf.emptyDocument'))
     if (sequence !== loadSequence || abortController.signal.aborted) return
+    isMagazineIssue.value = magazineIssue
+    bookSettings.setProfile(magazineIssue ? MAGAZINE_PDF_PROFILE : null)
     const settings = bookSettings.effective.value as PdfReaderSettings
     const savedPage = progress.pageNumber.value
     initialPage.value = parseDeepLinkPage() ?? (savedPage !== null && savedPage > 0 ? savedPage : null)
     initialPercentage.value = progress.percentage.value
     initialDocuments.value = [{ source: { kind: 'bytes', bytes: new Uint8Array(buffer) }, name: 'PDF' }]
-    plugins.value = buildPlugins(settings)
+    plugins.value = buildPlugins(settings, magazineIssue)
     viewerKey.value += 1
     readerReady.value = true
   } catch (error) {
@@ -269,6 +286,7 @@ onUnmounted(() => {
         :initial-percentage="initialPercentage"
         :settings="effectiveSettings"
         :peek-mode="props.peekMode"
+        :cover-alone-spreads="isMagazineIssue"
         @back="handleBack"
         @page-change="handlePageChange"
         @retry="handleRetry"

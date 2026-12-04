@@ -3,6 +3,12 @@ import type { SortSpec } from '@bookorbit/types'
 /** What a book view sorts by when nothing is stored and the user has not chosen. */
 export const DEFAULT_SORT: SortSpec[] = [{ field: 'title', dir: 'asc' }]
 
+/** Magazine libraries list each magazine together, newest issue first: an issue's series index is its date. */
+export const MAGAZINE_DEFAULT_SORT: SortSpec[] = [
+  { field: 'series', dir: 'asc' },
+  { field: 'seriesIndex', dir: 'desc' },
+]
+
 /** Manual collections are curated, so they open in the order books were added to them. */
 export const COLLECTION_DEFAULT_SORT: SortSpec[] = [{ field: 'collectionOrder', dir: 'asc' }]
 

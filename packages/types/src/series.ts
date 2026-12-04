@@ -94,6 +94,8 @@ export type SeriesSummary = {
    */
   chapterGapPositions?: SeriesGapPosition[];
   chapterGapPositionCount?: number;
+  /** The series is a magazine whose books are issues, indexed by issue date. */
+  isMagazine?: boolean;
 };
 
 /** Counts for the whole result set, ignoring the active completion filter. */
@@ -116,6 +118,8 @@ export type SeriesPage = {
 export type SeriesDetail = {
   id: number;
   name: string;
+  /** The series is a magazine whose books are issues, indexed by issue date. */
+  isMagazine?: boolean;
   bookCount: number;
   /** Books counted once per work: linked editions count as one. Absent from servers without `book-editions`. */
   workCount?: number;

@@ -12,6 +12,7 @@ function library(overrides: Partial<Library> & Pick<Library, 'id' | 'name'>): Li
     icon: null,
     displayOrder: 0,
     coverAspectRatio: '2/3',
+    contentType: 'books',
     watch: false,
     autoScanCronExpression: null,
     metadataPrecedence: [],

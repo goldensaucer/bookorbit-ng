@@ -1,3 +1,4 @@
+import type { MagazineIssue } from '@bookorbit/types';
 import type {
   AudiobookChapter,
   AudiobookChapterSource,
@@ -92,6 +93,7 @@ export class BookDetailDto {
   readAloudSync: ReadAloudProgressSync;
   formatPriority: string[];
   comicMetadata: ComicMetadataFields | null;
+  magazineIssue?: MagazineIssue | null;
   customMetadata: CustomMetadataBookValue[];
   lockedFields: BookMetadataLockField[];
   collections: { id: number; name: string }[];

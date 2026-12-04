@@ -96,6 +96,7 @@ import type {
   EpubMediaOverlayCapability,
 } from '@bookorbit/types';
 import type { BookIsbnCandidates, ContentFilterRules, LinkedBookSummary } from '@bookorbit/types';
+import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { assembleBookCards, assembleCollapsedBookCards } from './utils/assemble-book-cards';
 import type { RequestUser } from '../../common/types/request-user';
 import { UpdateBookFileDto } from './dto/update-book-file.dto';
@@ -393,6 +394,7 @@ export class BookService {
     @Optional() private readonly bookAlias?: BookAliasService,
     @Optional() private readonly linkMembers?: BookLinkMembersRepository,
     @Optional() private readonly bookChanges?: BookChangesService,
+    @Optional() private readonly magazineMetadata?: MagazineMetadataRepository,
   ) {
     this.appDataPath = this.config.get<string>('storage.appDataPath')!;
   }
@@ -1396,6 +1398,7 @@ export class BookService {
         seriesMembershipRows,
       );
       await this.coverStore.enrichCardFaces(cards);
+      await this.magazineMetadata?.attachToCards(cards);
       await this.attachCardLinks(cards, options?.viewer);
       const result: BooksPage = {
         items: cards,
@@ -1446,6 +1449,7 @@ export class BookService {
       customMetadataRows,
     );
     await this.coverStore.enrichCardFaces(cards);
+    await this.magazineMetadata?.attachToCards(cards);
     await this.attachCardLinks(cards, options?.viewer);
     const result: BooksPage = {
       items: cards,
@@ -3870,17 +3874,19 @@ export class BookService {
 
   async getDetail(id: number, user: RequestUser): Promise<BookDetailDto> {
     await this.verifyBookAccess(id, user);
-    const [result, personalRating, personalNote, readStatus, comicMeta, collectionRows, readAloudSyncMode, coverContext, linked] = await Promise.all([
-      this.bookRepo.findById(id),
-      this.bookRepo.findRatingByBookAndUser(id, user.id),
-      this.userBookNoteService.findOne(user.id, id),
-      this.userBookStatusService.findOne(user.id, id),
-      this.comicMetadataService.findByBookId(id),
-      this.bookRepo.findCollectionsByBookId(id, user.id),
-      this.bookRepo.findReadAloudSyncMode(user.id, id),
-      this.coverStore.contextFor(id),
-      this.findLinkedBooks(id, user),
-    ]);
+    const [result, personalRating, personalNote, readStatus, comicMeta, collectionRows, readAloudSyncMode, coverContext, linked, magazineIssue] =
+      await Promise.all([
+        this.bookRepo.findById(id),
+        this.bookRepo.findRatingByBookAndUser(id, user.id),
+        this.userBookNoteService.findOne(user.id, id),
+        this.userBookStatusService.findOne(user.id, id),
+        this.comicMetadataService.findByBookId(id),
+        this.bookRepo.findCollectionsByBookId(id, user.id),
+        this.bookRepo.findReadAloudSyncMode(user.id, id),
+        this.coverStore.contextFor(id),
+        this.findLinkedBooks(id, user),
+        this.magazineMetadata?.findByBookId(id) ?? null,
+      ]);
     if (!result || !coverContext) throw new NotFoundException(`Book ${id} not found`);
 
     const { book, authorRows, genreRows, tagRows, fileRows, narratorRows, seriesMembershipRows, communityRatingRows } = result;
@@ -4000,6 +4006,7 @@ export class BookService {
         writableFields: [],
       },
       ...supplementalFields,
+      magazineIssue: magazineIssue ?? null,
       linkedBooks: linked.books,
       linkGroupId: linked.groupId,
       linkIsLead: linked.isLead,

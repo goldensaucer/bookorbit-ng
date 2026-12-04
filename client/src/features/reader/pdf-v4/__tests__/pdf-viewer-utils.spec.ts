@@ -100,6 +100,11 @@ describe('PDF viewer settings mapping', () => {
     expect(matches(box(1200, 800))).toBe(true)
     expect(matches(box(800, 1200))).toBe(false)
   })
+
+  it('pairs pages after a cover shown alone when asked, as a magazine opens', () => {
+    const autoSpread = pdfStageRules('auto', { coverAlone: true }).find((rule) => rule.name === 'auto-spread')
+    expect(autoSpread?.settings).toEqual({ spread: 'even' })
+  })
 })
 
 describe('flattenOutline', () => {

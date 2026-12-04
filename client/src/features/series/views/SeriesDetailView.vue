@@ -136,7 +136,21 @@ const unitProgress = computed(() =>
     chapterReadCount: seriesInfo.value?.chapterReadCount,
   }),
 )
-const seriesCountLabel = computed(() => seriesUnitCountsLabel(t, unitCounts.value) ?? t('series.card.volumeCount', { count: ownedVolumeCount.value }))
+const isMagazine = computed(() => seriesInfo.value?.isMagazine === true)
+const booksHeadingLabel = computed(() => t(isMagazine.value ? 'series.detail.issuesHeading' : 'series.detail.booksHeading'))
+const noBooksFoundLabel = computed(() => t(isMagazine.value ? 'series.detail.noIssuesFound' : 'series.detail.noBooksFound'))
+const noBooksToPreviewLabel = computed(() => t(isMagazine.value ? 'series.detail.noIssuesToPreview' : 'series.detail.noBooksToPreview'))
+const loadingLeadBookLabel = computed(() => t(isMagazine.value ? 'series.detail.loadingLatestIssue' : 'series.detail.loadingFirstBook'))
+const allBooksLoadedLabel = computed(() =>
+  isMagazine.value
+    ? t('series.detail.allIssuesLoaded', { count: total.value })
+    : t('series.detail.allBooksLoaded', { count: formatNumber(total.value) }),
+)
+const seriesCountLabel = computed(() =>
+  isMagazine.value
+    ? t('series.detail.issueCount', { count: ownedVolumeCount.value })
+    : (seriesUnitCountsLabel(t, unitCounts.value) ?? t('series.card.volumeCount', { count: ownedVolumeCount.value })),
+)
 const hasGaps = computed(
   () =>
     (seriesInfo.value?.possibleGaps.length ?? 0) > 0 ||
@@ -174,7 +188,7 @@ const leadMetaItems = computed(() => {
 })
 const leadPositionLabel = computed(() => {
   const lead = leadBook.value
-  if (lead?.seriesIndex == null) return null
+  if (lead?.seriesIndex == null || isMagazine.value) return null
   const token = seriesPositionToken(t, lead.seriesIndex, lead.seriesUnit, lead.seriesVolumeIndex)
   return lead.seriesUnit && lead.title && titleContainsPositionToken(lead.title, token) ? null : token
 })
@@ -205,7 +219,11 @@ function saveGroupByMediaPreference(value: boolean) {
 
 const groupByMedia = ref(loadGroupByMediaPreference())
 const booksToolbarJustify = computed(() => (groupByMedia.value && !hasUnitTabs.value ? 'md:justify-end' : 'md:justify-between'))
-const nonEmptyMediaGroups = computed(() => groupSeriesBooksByMedia(books.value).filter((group) => group.books.length > 0))
+const nonEmptyMediaGroups = computed(() =>
+  groupSeriesBooksByMedia(books.value, { printAsOne: isMagazine.value })
+    .filter((group) => group.books.length > 0)
+    .map((group) => (isMagazine.value && group.key === 'books' ? { ...group, label: booksHeadingLabel.value } : group)),
+)
 const quickViewBookId = ref<number | null>(null)
 const quickViewOpen = ref(false)
 
@@ -357,7 +375,7 @@ async function loadLeadBookPreview(preserveCurrent = false) {
       page: 0,
       size: MAX_STACK_VISIBLE,
       sort: 'seriesIndex',
-      order: 'asc',
+      order: isMagazine.value ? 'desc' : 'asc',
       libraryId: libraryId.value,
       collapseLinked: true,
     })
@@ -512,6 +530,11 @@ watch(
   { immediate: true },
 )
 
+// A magazine leads with its latest issue, which is only known once the series has loaded.
+watch(isMagazine, (magazine) => {
+  if (magazine) void loadLeadBookPreview(true)
+})
+
 watch(
   loadingBooks,
   (isLoading) => {
@@ -643,7 +666,9 @@ defineOptions({ name: 'SeriesDetailView' })
 
               <div class="mt-4 border-t border-border/60 pt-4">
                 <div class="mb-2">
-                  <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{{ t('series.detail.firstInSeries') }}</p>
+                  <p class="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                    {{ isMagazine ? t('series.detail.latestIssue') : t('series.detail.firstInSeries') }}
+                  </p>
                   <p v-if="leadBook" class="mt-1 text-base font-semibold leading-tight text-foreground">
                     {{ leadBook.title ?? t('series.detail.untitled') }}
                     <span v-if="leadPositionLabel" class="text-muted-foreground">{{ leadPositionLabel }}</span>
@@ -653,7 +678,7 @@ defineOptions({ name: 'SeriesDetailView' })
                   </p>
                 </div>
 
-                <div v-if="loadingLeadBook && !leadBook" class="text-sm text-muted-foreground">{{ t('series.detail.loadingFirstBook') }}</div>
+                <div v-if="loadingLeadBook && !leadBook" class="text-sm text-muted-foreground">{{ loadingLeadBookLabel }}</div>
                 <div v-else-if="leadBookError" class="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
                   {{ leadBookError }}
                 </div>
@@ -696,7 +721,7 @@ defineOptions({ name: 'SeriesDetailView' })
                   </div>
                   <p v-if="loadingLeadBook" class="text-xs text-muted-foreground">{{ t('series.detail.updatingPreview') }}</p>
                 </div>
-                <div v-else class="text-sm text-muted-foreground">{{ t('series.detail.noBooksToPreview') }}</div>
+                <div v-else class="text-sm text-muted-foreground">{{ noBooksToPreviewLabel }}</div>
               </div>
             </div>
           </div>
@@ -715,7 +740,7 @@ defineOptions({ name: 'SeriesDetailView' })
             <div class="flex flex-col gap-2 md:flex-row md:items-center" :class="booksToolbarJustify">
               <div v-if="!groupByMedia || hasUnitTabs" class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
                 <h2 v-if="!groupByMedia" data-testid="series-books-section-heading" class="text-sm font-semibold text-foreground">
-                  {{ t('series.detail.booksHeading') }}
+                  {{ booksHeadingLabel }}
                 </h2>
                 <SeriesUnitTabs v-if="hasUnitTabs && unitCounts" :unit="unit" :counts="unitCounts" @select="handleUnitSelect" />
               </div>
@@ -752,7 +777,7 @@ defineOptions({ name: 'SeriesDetailView' })
           </div>
 
           <div v-if="!loadingBooks && books.length === 0" class="flex flex-col items-center justify-center gap-2 py-16 text-center">
-            <p class="text-sm font-medium text-foreground">{{ t('series.detail.noBooksFound') }}</p>
+            <p class="text-sm font-medium text-foreground">{{ noBooksFoundLabel }}</p>
             <p class="text-xs text-muted-foreground">{{ t('series.detail.trySelectingLibrary') }}</p>
           </div>
 
@@ -791,7 +816,7 @@ defineOptions({ name: 'SeriesDetailView' })
           <div ref="sentinel" data-testid="series-books-sentinel" class="mt-4 flex h-8 items-center justify-center">
             <span v-if="loadingBooks" class="text-xs text-muted-foreground">{{ t('common.loading') }}</span>
             <span v-else-if="!hasMore && books.length > 0" class="text-xs text-muted-foreground">
-              {{ t('series.detail.allBooksLoaded', { count: formatNumber(total) }) }}
+              {{ allBooksLoadedLabel }}
             </span>
           </div>
         </section>

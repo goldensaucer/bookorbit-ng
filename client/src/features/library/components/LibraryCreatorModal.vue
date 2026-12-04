@@ -25,7 +25,7 @@ import {
   Users,
   X,
 } from '@lucide/vue'
-import { isReadAlongFormatKey, type CoverAspectRatio, type Library, type OrganizationMode } from '@bookorbit/types'
+import { isReadAlongFormatKey, type CoverAspectRatio, type Library, type LibraryContentType, type OrganizationMode } from '@bookorbit/types'
 import AppIcon from '@/components/AppIcon.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useModal } from '@/composables/useModal'
@@ -165,6 +165,7 @@ function summaryFor(id: LibraryCreatorSectionId): string {
     case 'details':
       if (!form.name.trim()) return t('library.creator.summary.needsName')
       if (!form.icon?.trim()) return t('library.creator.summary.needsIcon')
+      if (form.contentType === 'magazines') return t('library.creator.summary.detailsMagazines', { name: form.name })
       return form.coverAspectRatio === '1/1'
         ? t('library.creator.summary.detailsSquare', { name: form.name })
         : t('library.creator.summary.detailsPortrait', { name: form.name })
@@ -257,8 +258,28 @@ const displayedError = computed(() => {
 
 const createHint = computed(() => (requiredSetupValid.value ? t('library.creator.sheet.readyHint') : t('library.creator.sheet.needsHint')))
 
+// Magazine libraries always keep one issue per file.
+const organizationModeLocked = computed(() => !creating.value || form.contentType === 'magazines')
+
+function handleContentTypeUpdate(value: LibraryContentType) {
+  form.contentType = value
+  if (value === 'magazines') {
+    form.organizationMode = 'book_per_file'
+    form.coverAspectRatio = '3/4'
+    if (!form.icon) form.icon = 'Newspaper'
+  } else if (form.coverAspectRatio === '3/4') {
+    form.coverAspectRatio = '2/3'
+  }
+}
+
 const sectionProps = computed(() => ({
-  details: { name: form.name, icon: form.icon, coverAspectRatio: form.coverAspectRatio },
+  details: {
+    name: form.name,
+    icon: form.icon,
+    coverAspectRatio: form.coverAspectRatio,
+    contentType: form.contentType,
+    contentTypeLocked: !creating.value,
+  },
   folders: {
     folders: form.folders,
     checks: folderChecks.value,
@@ -267,11 +288,12 @@ const sectionProps = computed(() => ({
     libraryIcon: form.icon,
     libraryId: editingLibraryId.value,
     organizationMode: form.organizationMode,
-    organizationModeLocked: !creating.value,
+    organizationModeLocked: organizationModeLocked.value,
   },
   scanner: {
     organizationMode: form.organizationMode,
-    organizationModeLocked: !creating.value,
+    organizationModeLocked: organizationModeLocked.value,
+    organizationModeLockedNote: creating.value && form.contentType === 'magazines' ? t('library.creator.scanner.mode.magazinesNote') : null,
     allowedFormats: form.allowedFormats,
     addedAtSource: form.addedAtSource,
     canRecomputeAddedAt: !creating.value,
@@ -308,6 +330,7 @@ const sectionProps = computed(() => ({
   fileWrite: {
     fileRenameEnabled: form.fileRenameEnabled,
     readOnly: form.readOnly,
+    magazines: form.contentType === 'magazines',
     fileWriteEnabled: form.fileWriteEnabled,
     fileWriteWriteCover: form.fileWriteWriteCover,
     fileWriteEpubEnabled: form.fileWriteEpubEnabled,
@@ -488,6 +511,7 @@ const sectionListeners = {
   'update:name': (value: string) => (form.name = value),
   'update:icon': (value: string | null) => (form.icon = value),
   'update:coverAspectRatio': (value: CoverAspectRatio) => (form.coverAspectRatio = value),
+  'update:contentType': handleContentTypeUpdate,
   'update:folders': handleFoldersUpdate,
   'update:organizationMode': (value: OrganizationMode) => (form.organizationMode = value),
   'update:addedAtSource': (value: Library['addedAtSource']) => (form.addedAtSource = value),

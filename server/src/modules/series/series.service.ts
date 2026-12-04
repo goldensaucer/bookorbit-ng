@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 
 import type { BooksPage, SeriesBooksPage, SeriesDetail, SeriesNextBookResponse, SeriesPage, SeriesSummary, SeriesUnitCounts } from '@bookorbit/types';
 import {
@@ -34,6 +35,7 @@ export class SeriesService {
     private readonly bookReadService: BookReadService,
     private readonly libraryService: LibraryService,
     private readonly coverStore: BookCoverStore,
+    @Optional() private readonly magazineMetadata?: MagazineMetadataRepository,
   ) {}
 
   private assertPaginationWindow(page: number, size: number): void {
@@ -65,6 +67,7 @@ export class SeriesService {
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
     });
 
+    const magazineSeriesIds = (await this.magazineMetadata?.findMagazineSeriesIds(result.items.map((row) => row.id))) ?? new Set<number>();
     const items: SeriesSummary[] = result.items.map((row) => {
       const ladder = buildVolumeLadder({
         members: row.members,
@@ -91,8 +94,8 @@ export class SeriesService {
         readingVolumeCount: counts.readingVolumeCount,
         volumes: ladder.volumes,
         volumesTruncated: ladder.truncated,
-        gaps: ladder.gaps.slice(0, SERIES_GAP_PREVIEW_LIMIT),
-        gapCount: ladder.gaps.length,
+        gaps: magazineSeriesIds.has(row.id) ? [] : ladder.gaps.slice(0, SERIES_GAP_PREVIEW_LIMIT),
+        gapCount: magazineSeriesIds.has(row.id) ? 0 : ladder.gaps.length,
         nextBookId: ladder.next?.bookId ?? null,
         nextIndex: ladder.next?.index ?? null,
         nextTitle: ladder.next?.title ?? null,
@@ -110,6 +113,7 @@ export class SeriesService {
         chapterGapCount: ladder.chapterGaps.length,
         chapterGapPositions: ladder.chapterGapPositions.slice(0, SERIES_GAP_PREVIEW_LIMIT),
         chapterGapPositionCount: ladder.chapterGapPositions.length,
+        ...(magazineSeriesIds.has(row.id) ? { isMagazine: true } : {}),
       };
     });
 
@@ -220,6 +224,7 @@ export class SeriesService {
         cardData.seriesMembershipRows,
       );
       await this.coverStore.enrichCardFaces(cards);
+      await this.magazineMetadata?.attachToCards(cards);
       if (dto.collapseLinked === true) {
         const visibleLibraryIds = await this.resolveLibraryIds(user);
         await this.bookReadService.attachCardLinks(
@@ -245,6 +250,7 @@ export class SeriesService {
         .sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0));
     }
 
+    const isMagazine = (await this.magazineMetadata?.findMagazineSeriesIds([detail.id]))?.has(detail.id) ?? false;
     const seriesInfo: SeriesDetail = {
       id: detail.id,
       name: detail.name,
@@ -254,7 +260,8 @@ export class SeriesService {
       ownedVolumeCount: volumeCounts.ownedVolumeCount,
       readVolumeCount: volumeCounts.readVolumeCount,
       authors: detail.authors,
-      possibleGaps,
+      possibleGaps: isMagazine ? [] : possibleGaps,
+      ...(isMagazine ? { isMagazine } : {}),
       expectedBookCount: detail.expectedBookCount ?? null,
       ...countMemberUnits(detail.bookCount, members),
       chapterGaps,

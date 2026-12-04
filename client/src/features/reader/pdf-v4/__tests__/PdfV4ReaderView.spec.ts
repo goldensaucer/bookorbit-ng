@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { onUnmounted, ref } from 'vue'
 import type { PdfReaderSettings } from '@bookorbit/types'
+import { MAGAZINE_PDF_PROFILE } from '@/features/magazine/lib/reader-profile'
 
 const mockRouterBack = vi.fn<() => void>()
 const mockRouterReplace = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
@@ -20,6 +21,7 @@ vi.mock('@/lib/api', () => ({ api: mockApi }))
 
 const mockSettingsLoad = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
 const mockUpdateBookSettings = vi.fn<(patch: Partial<PdfReaderSettings>) => void>()
+const mockSetProfile = vi.fn<(profile: Partial<PdfReaderSettings> | null) => void>()
 const mockEffective = ref<PdfReaderSettings>({
   scrollMode: 'page' as const,
   spread: 'none' as const,
@@ -33,6 +35,7 @@ vi.mock('../../shared/composables/useReaderSettings', () => ({
     load: mockSettingsLoad,
     effective: mockEffective,
     updateBookSettings: mockUpdateBookSettings,
+    setProfile: mockSetProfile,
   }),
 }))
 
@@ -91,6 +94,10 @@ vi.mock('@embedpdf/vue/runtime', async (importOriginal) => {
 
 const { default: PdfV4ReaderView } = await import('../PdfV4ReaderView.vue')
 
+function serveCalls(): number {
+  return mockApi.mock.calls.filter(([input]) => String(input).endsWith('/serve')).length
+}
+
 describe('PdfV4ReaderView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -119,7 +126,7 @@ describe('PdfV4ReaderView', () => {
         stubs: {
           PdfReaderContent: {
             name: 'PdfReaderContent',
-            props: ['bookId', 'fileId', 'initialPage', 'initialPercentage', 'settings', 'peekMode'],
+            props: ['bookId', 'fileId', 'initialPage', 'initialPercentage', 'settings', 'peekMode', 'coverAloneSpreads'],
             emits: ['back', 'pageChange', 'retry', 'settingsChange', 'startReading'],
             template: '<div class="mock-reader-content" />',
           },
@@ -129,6 +136,28 @@ describe('PdfV4ReaderView', () => {
     await flushPromises()
     return wrapper
   }
+
+  it('opens a magazine issue with the magazine profile and the cover alone in spreads', async () => {
+    mockApi.mockImplementation(async (input) =>
+      String(input) === '/api/v1/books/42'
+        ? new Response(JSON.stringify({ id: 42, magazineIssue: { issueDate: '2026-11-01', precision: 'month' } }), { status: 200 })
+        : new Response(new Uint8Array([37, 80, 68, 70]), { status: 200 }),
+    )
+    mockEffective.value = { ...mockEffective.value, spread: 'auto' }
+
+    const wrapper = await mountReader()
+
+    expect(mockSetProfile).toHaveBeenCalledWith(MAGAZINE_PDF_PROFILE)
+    const options = mockStagePlugin.mock.calls[0]?.[0] as { responsive: { name?: string; settings?: unknown }[] }
+    expect(options.responsive.find((rule) => rule.name === 'auto-spread')?.settings).toEqual({ spread: 'even' })
+    expect(wrapper.getComponent({ name: 'PdfReaderContent' }).props('coverAloneSpreads')).toBe(true)
+  })
+
+  it('opens any other PDF without a content profile', async () => {
+    await mountReader()
+
+    expect(mockSetProfile).toHaveBeenCalledWith(null)
+  })
 
   it('loads settings and progress before rendering document content', async () => {
     const wrapper = await mountReader()
@@ -172,7 +201,7 @@ describe('PdfV4ReaderView', () => {
     wrapper.getComponent({ name: 'PdfReaderContent' }).vm.$emit('retry')
     await flushPromises()
 
-    expect(mockApi).toHaveBeenCalledOnce()
+    expect(serveCalls()).toBe(1)
     expect(viewer.mounts).toBe(2)
     expect(wrapper.find('.mock-reader-content').exists()).toBe(true)
   })
@@ -191,7 +220,7 @@ describe('PdfV4ReaderView', () => {
       .trigger('click')
     await flushPromises()
 
-    expect(mockApi).toHaveBeenCalledOnce()
+    expect(serveCalls()).toBe(1)
     expect(wrapper.find('.mock-reader-content').exists()).toBe(true)
   })
 

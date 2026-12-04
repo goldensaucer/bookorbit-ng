@@ -3,6 +3,7 @@ export * from './bulk-runs';
 export * from './audit';
 export * from './auth';
 export * from './comic-metadata';
+export * from './magazine-metadata';
 export * from './custom-metadata';
 export * from './custom-icons';
 export * from './migration';

@@ -1,3 +1,4 @@
+import { MagazineModule } from '../magazine/magazine.module';
 import { PathModule } from '../path/path.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { SelfWriteRegistryModule } from '../../common/self-write-registry.module';
@@ -63,6 +64,7 @@ import { ReadingProgressService } from './reading-progress.service';
     UserBookStatusModule,
     AchievementModule,
     PositionConverterModule,
+    MagazineModule,
   ],
   controllers: [BookController, ReadingAttemptController, ReadingProgressController],
   providers: [

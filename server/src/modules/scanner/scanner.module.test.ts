@@ -14,6 +14,7 @@ import { BookConsolidationModule } from '../book-consolidation/book-consolidatio
 import { BookCoverStoreModule } from '../book-cover-store/book-cover-store.module';
 import { BookMetadataFetchModule } from '../book-metadata-fetch/book-metadata-fetch.module';
 import { JobsModule } from '../jobs/jobs.module';
+import { MagazineModule } from '../magazine/magazine.module';
 import { MetadataModule } from '../metadata/metadata.module';
 import { NotificationModule } from '../notification/notification.module';
 import { ReadingAttemptEventsModule } from '../user-book-status/reading-attempt-events.module';
@@ -45,7 +46,8 @@ describe('ScannerModule', () => {
     expect(imports[8]).toBe(BookConsolidationModule);
     expect(imports[9]).toBe(JobsModule);
     expect(imports[10]).toBe(ReadingAttemptEventsModule);
-    expect(imports).toHaveLength(11);
+    expect(imports[11]).toBe(MagazineModule);
+    expect(imports).toHaveLength(12);
 
     expect(Reflect.getMetadata('controllers', ScannerModule)).toEqual([ScannerController]);
     expect(Reflect.getMetadata('providers', ScannerModule)).toEqual([

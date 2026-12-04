@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AlertTriangle, CheckCircle2, Loader2, Play, SlidersHorizontal, X } from '@lucide/vue'
 import type { BulkRenamePreviewItem, Library } from '@bookorbit/types'
@@ -17,6 +18,7 @@ import BulkRenameRunDialog from '../components/BulkRenameRunDialog.vue'
 
 const { t } = useI18n()
 const { libraries, fetchLibraries } = useLibraries()
+const route = useRoute()
 const bulk = useBulkRename()
 
 const SHOW_FULL_PATHS_KEY = 'tools.bulkRename.showFullPaths'
@@ -114,6 +116,8 @@ function handleKeydown(event: KeyboardEvent): void {
 onMounted(async () => {
   document.addEventListener('keydown', handleKeydown)
   await fetchLibraries()
+  const requested = Number(route.query.library)
+  if (bulk.selectedLibraryId.value === null && eligibleLibraries.value.some((library) => library.id === requested)) handleSelectLibrary(requested)
 })
 
 onUnmounted(() => {

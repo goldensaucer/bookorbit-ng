@@ -8,19 +8,14 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import {
-  resolveRegexMetadataConfig,
-  type RegexMetadataConfig,
-  type RegexMetadataReapplyFailureCode,
-  type RegexMetadataReapplyJob,
-} from '@bookorbit/types';
+import { resolveRegexMetadataConfig, type RegexMetadataReapplyFailureCode, type RegexMetadataReapplyJob } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { LIBRARY_METADATA_PRECEDENCE_DEFAULT } from '../library/library.constants';
 import { ScannerRepository } from './scanner.repository';
-import { ScannerService, type LibraryRulesOutcome } from './scanner.service';
+import { ScannerService, type LibraryRules, type LibraryRulesOutcome } from './scanner.service';
 
 const BOOK_BATCH_SIZE = 100;
 // Each book reads its primary file's embedded metadata, so this bounds open archives too.
@@ -31,11 +26,11 @@ const RESULT_TTL_MS = 60 * 60 * 1000;
 const MAX_FAILURE_SAMPLES = 10;
 
 type JobEntry = { job: RegexMetadataReapplyJob; userId: number; startedAt: number; finishedAt?: number };
-type Rules = { config: RegexMetadataConfig; precedence: string[] };
 
 /**
  * Applies a library's saved path rules to the books already in it. A scan only re-reads books whose
- * files changed, so rules added or edited later would otherwise reach only new books.
+ * files changed, so rules added or edited later would otherwise reach only new books. A magazine
+ * library re-reads each issue the same way, so a better issue parser reaches issues already in it.
  */
 @Injectable()
 export class RegexMetadataReapplyService implements OnModuleDestroy {
@@ -53,7 +48,8 @@ export class RegexMetadataReapplyService implements OnModuleDestroy {
     const settings = await this.scannerRepo.findLibrarySettings(libraryId);
     if (!settings) throw new NotFoundException('Library not found');
     const config = resolveRegexMetadataConfig(settings.regexMetadata);
-    if (!config?.rules.length) {
+    const magazines = settings.contentType === 'magazines';
+    if (!config?.rules.length && !magazines) {
       throw new BadRequestException({ errorCode: 'REGEX_METADATA_NOT_CONFIGURED', message: 'Save path rules for this library first.' });
     }
     this.prune();
@@ -82,9 +78,10 @@ export class RegexMetadataReapplyService implements OnModuleDestroy {
       failureSamples: [],
     };
     const entry: JobEntry = { job, userId: user.id, startedAt: Date.now() };
-    const rules: Rules = {
-      config,
+    const rules: LibraryRules = {
+      config: config?.rules.length ? config : null,
       precedence: settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
+      magazines,
     };
     this.jobs.set(libraryId, entry);
     const run = new Promise<void>((resolve) => setImmediate(resolve)).then(() => this.run(entry, rules));
@@ -115,10 +112,10 @@ export class RegexMetadataReapplyService implements OnModuleDestroy {
     }
   }
 
-  private async run(entry: JobEntry, rules: Rules): Promise<void> {
+  private async run(entry: JobEntry, rules: LibraryRules): Promise<void> {
     const { job } = entry;
     this.logger.log(
-      `[scanner.reapply_regex_metadata] [start] libraryId=${job.libraryId} userId=${entry.userId} jobId=${job.id} rules=${rules.config.rules.length} - applying path rules to existing books`,
+      `[scanner.reapply_regex_metadata] [start] libraryId=${job.libraryId} userId=${entry.userId} jobId=${job.id} rules=${rules.config?.rules.length ?? 0} magazines=${rules.magazines} - applying path rules to existing books`,
     );
     try {
       const { total, maxId } = await this.scannerRepo.getRuleReapplyBounds(job.libraryId);
@@ -153,7 +150,7 @@ export class RegexMetadataReapplyService implements OnModuleDestroy {
     }
   }
 
-  private async processBatch(entry: JobEntry, books: { id: number; primaryFileId: number | null }[], rules: Rules): Promise<void> {
+  private async processBatch(entry: JobEntry, books: { id: number; primaryFileId: number | null }[], rules: LibraryRules): Promise<void> {
     const { job } = entry;
     const files = await this.scannerRepo.findBookFilesByBookIds(books.map(({ id }) => id));
     const filesByBook = new Map<number, typeof files>();

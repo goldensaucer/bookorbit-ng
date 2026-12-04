@@ -2,6 +2,7 @@ import { config, mount, RouterLinkStub } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { BookCard } from '@bookorbit/types'
 import CollapsedSeriesCard from '../CollapsedSeriesCard.vue'
+import BookCoverArtwork from '../BookCoverArtwork.vue'
 import { useDisplaySettings } from '@/composables/useDisplaySettings'
 
 config.global.stubs = { ...config.global.stubs, RouterLink: RouterLinkStub }
@@ -398,13 +399,71 @@ describe('CollapsedSeriesCard', () => {
       expect(wrapper.findAll('.book-cover-placeholder')).toHaveLength(1)
     })
 
-    it('keeps the count badge without legacy stack overlays', () => {
-      const wrapper = mount(CollapsedSeriesCard, { props: { book: makeBook() } })
+    it('lays the badges and the hover overlay over the front cover', () => {
+      const wrapper = mount(CollapsedSeriesCard, {
+        props: {
+          book: makeBook({
+            collapsedSeries: { bookCount: 5, readCount: 2, coverBookIds: [1, 2, 3], seriesLatestAddedAt: null },
+          }),
+        },
+      })
 
-      expect(wrapper.find('[data-testid="series-count-badge"]').text()).toBe('5')
-      expect(wrapper.find('[data-testid="series-type-badge"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="series-hover-action"]').exists()).toBe(false)
-      expect(wrapper.find('[data-testid="series-progress-bar"]').exists()).toBe(false)
+      const frame = wrapper.get('[data-testid="series-overlay-frame"]')
+      expect(frame.attributes('style')).toContain('right: 0%;')
+      expect(frame.attributes('style')).toContain('bottom: 0%;')
+      expect(frame.attributes('style')).toContain('width: 84%;')
+      expect(wrapper.findAll('[data-testid="series-count-badge"]')).toHaveLength(1)
+      expect(frame.get('[data-testid="series-count-badge"]').text()).toBe('5')
+      expect(frame.find('[data-testid="series-type-badge"]').exists()).toBe(true)
+      expect(frame.get('[data-testid="series-hover-action"]').attributes('aria-label')).toBe('Open The Arc')
+    })
+
+    it('stands titled placeholders in for covers that all failed to load', async () => {
+      const wrapper = mount(CollapsedSeriesCard, {
+        props: {
+          book: makeBook({
+            collapsedSeries: { bookCount: 2, readCount: 0, coverBookIds: [10, 20], seriesLatestAddedAt: null },
+          }),
+        },
+      })
+
+      for (const img of wrapper.findAll('[data-testid="series-stack-cover"] img')) await img.trigger('error')
+      await wrapper.vm.$nextTick()
+
+      const placeholders = wrapper.findAllComponents(BookCoverArtwork)
+      expect(wrapper.findAll('[data-testid="series-stack-cover"]')).toHaveLength(0)
+      expect(wrapper.findAll('[data-testid="series-cover-stack-fallback"]')).toHaveLength(2)
+      expect(placeholders.map((cover) => [cover.props('hasCover'), cover.props('title')])).toEqual([
+        [false, 'The Arc'],
+        [false, 'The Arc'],
+      ])
+    })
+
+    it('leads a magazine stack with its newest issue and counts issues on hover', () => {
+      const wrapper = mount(CollapsedSeriesCard, {
+        props: {
+          book: makeBook({
+            seriesName: 'Wired',
+            magazineIssue: {
+              issueDate: '2026-01-01',
+              precision: 'month',
+              issueNumber: null,
+              issueVolume: null,
+              kind: 'regular',
+              label: 'January 2026',
+              source: 'path',
+            },
+            collapsedSeries: { bookCount: 9, readCount: 0, coverBookIds: [1, 2, 3, 4], latestVolumeBookId: 9, seriesLatestAddedAt: null },
+          }),
+        },
+      })
+
+      expect(wrapper.findAll('[data-testid="series-stack-cover"] img').map((img) => img.attributes('src'))).toEqual([
+        expectedCoverUrl(9),
+        expectedCoverUrl(4),
+        expectedCoverUrl(3),
+      ])
+      expect(wrapper.get('[data-testid="series-hover-detail"]').text()).toBe('9 issues')
     })
 
     it('fits stacked covers to the tile shape the grid passes', async () => {

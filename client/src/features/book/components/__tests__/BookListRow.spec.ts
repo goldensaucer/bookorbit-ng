@@ -283,6 +283,34 @@ describe('BookListRow collapsed series', () => {
     expect(row.text()).not.toContain('Representative Volume')
   })
 
+  it('names a collapsed magazine and counts its issues, newest cover first', () => {
+    const wrapper = mount(BookListRow, {
+      props: {
+        book: {
+          ...collapsedSeriesBook,
+          seriesName: 'Wired',
+          magazineIssue: {
+            issueDate: '2026-01-01',
+            precision: 'month',
+            issueNumber: null,
+            issueVolume: null,
+            kind: 'regular',
+            label: 'January 2026',
+            source: 'path',
+          },
+          collapsedSeries: { ...collapsedSeriesBook.collapsedSeries!, latestVolumeBookId: 23 },
+        },
+      },
+      global: globalStubs,
+    })
+    const row = wrapper.get('[data-testid="collapsed-series-list-row"]')
+
+    expect(row.text()).toContain('Magazine')
+    expect(row.text()).toContain('4 issues')
+    expect(row.text()).not.toContain('4 books')
+    expect(wrapper.findAll('img').map((img) => img.attributes('src'))).toEqual(['/cover-23.jpg', '/cover-22.jpg', '/cover-21.jpg'])
+  })
+
   it('caps collapsed series cover thumbnails to a bounded set', () => {
     const wrapper = mount(BookListRow, { props: { book: collapsedSeriesBook }, global: globalStubs })
     const covers = wrapper.findAll('[data-testid="collapsed-series-cover"]')

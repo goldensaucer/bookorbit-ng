@@ -610,6 +610,28 @@ describe('SeriesDetailView', () => {
     expect(localStorage.getItem(GROUP_BY_MEDIA_STORAGE_KEY)).toBe('false')
   })
 
+  it('calls the books of a magazine issues in the headings and the end of the list', async () => {
+    mocks.items = ref([
+      makeBook({ id: 7, files: [{ id: 1, format: 'pdf', role: 'primary', sizeBytes: null }] }),
+      makeBook({ id: 8, files: [{ id: 2, format: 'cbr', role: 'primary', sizeBytes: null }] }),
+    ])
+    mocks.total = ref(2)
+    mocks.seriesInfo = ref({ ...makeSeriesInfo(), bookCount: 2, isMagazine: true })
+
+    const wrapper = mountView()
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="series-media-group-books"]').text()).toContain('Issues')
+    expect(wrapper.find('[data-testid="series-media-group-comics"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="virtual-book-grid"]').attributes('data-book-ids')).toBe('7,8')
+    expect(wrapper.get('[data-testid="series-books-sentinel"]').text()).toBe('All 2 issues loaded')
+
+    await wrapper.get('[data-testid="series-group-by-media-toggle"]').trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="series-books-section-heading"]').text()).toBe('Issues')
+  })
+
   it('loads the stored group by media preference', async () => {
     localStorage.setItem(GROUP_BY_MEDIA_STORAGE_KEY, 'false')
     mocks.items = ref([

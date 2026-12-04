@@ -661,6 +661,32 @@ describe('DetailsTab cover surface', () => {
     ])
   })
 
+  it.each([
+    ['March 1991 Vol. 22', 'March 1991'],
+    ['June 2024 #142', 'June 2024'],
+    ['Spring 2024 Vol. 5 No. 3', 'Spring 2024'],
+  ])('dates the issue "%s" as "%s" without its number', async (label, published) => {
+    const wrapper = mountDetails(
+      makeBook({
+        publishedDate: '1991-03-01',
+        magazineIssue: {
+          issueDate: '1991-03-01',
+          precision: 'month',
+          issueNumber: null,
+          issueVolume: '22',
+          kind: 'regular',
+          label,
+          source: 'embedded',
+        },
+      }),
+    )
+    await flushPromises()
+
+    const publishedRow = wrapper.findAll('dl > div').find((row) => row.find('dt').text() === 'Published')
+    expect(wrapper.get('[data-testid="details-magazine-issue"] dd').text()).toBe(label)
+    expect(publishedRow?.get('dd').text()).toBe(published)
+  })
+
   it('renders community rating badges with score and tooltip per provider', async () => {
     const wrapper = mountDetails(
       makeBook({

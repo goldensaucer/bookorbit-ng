@@ -79,6 +79,7 @@ function makeLibrary(overrides: Partial<Library> = {}): Library {
     icon: null,
     displayOrder: 0,
     coverAspectRatio: '2/3',
+    contentType: 'books',
     watch: false,
     autoScanCronExpression: null,
     metadataPrecedence: [],

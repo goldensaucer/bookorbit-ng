@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, Library as LibraryIcon } from '@lucide/vue'
-import type { CoverAspectRatio } from '@bookorbit/types'
+import { BookOpen, Check, Library as LibraryIcon, Lock, Newspaper } from '@lucide/vue'
+import type { CoverAspectRatio, LibraryContentType } from '@bookorbit/types'
 import AppIcon from '@/components/AppIcon.vue'
 import IconPicker from '@/components/IconPicker.vue'
 import LibraryCreatorCard from './LibraryCreatorCard.vue'
@@ -41,12 +41,16 @@ const props = defineProps<{
   name: string
   icon: string | null
   coverAspectRatio: CoverAspectRatio
+  contentType: LibraryContentType
+  /** What a library holds is fixed once it exists. */
+  contentTypeLocked?: boolean
 }>()
 
 const emit = defineEmits<{
   'update:name': [value: string]
   'update:icon': [value: string | null]
   'update:coverAspectRatio': [value: CoverAspectRatio]
+  'update:contentType': [value: LibraryContentType]
   'update:pickerOpen': [value: boolean]
 }>()
 
@@ -65,7 +69,38 @@ const coverOptions = computed<{ value: CoverAspectRatio; title: string; hint: st
     hint: t('library.creator.details.gridShape.squareHint'),
     tiles: ['var(--format-kindle)', 'var(--format-comic)', 'var(--format-audio)'],
   },
+  {
+    value: '3/4',
+    title: t('library.creator.details.gridShape.magazineTitle'),
+    hint: t('library.creator.details.gridShape.magazineHint'),
+    tiles: ['var(--format-document)', 'var(--format-ebook)', 'var(--format-comic)'],
+  },
 ])
+
+const contentOptions = computed(() => [
+  {
+    value: 'books' as const,
+    icon: BookOpen,
+    title: t('library.creator.details.content.booksTitle'),
+    hint: t('library.creator.details.content.booksHint'),
+  },
+  {
+    value: 'magazines' as const,
+    icon: Newspaper,
+    title: t('library.creator.details.content.magazinesTitle'),
+    hint: t('library.creator.details.content.magazinesHint'),
+  },
+])
+
+const visibleContentOptions = computed(() =>
+  props.contentTypeLocked ? contentOptions.value.filter((option) => option.value === props.contentType) : contentOptions.value,
+)
+
+function tileClass(value: CoverAspectRatio): string {
+  if (value === '2/3') return 'h-8 w-5'
+  if (value === '3/4') return 'h-8 w-6'
+  return 'size-7'
+}
 
 function iconLabel(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -87,6 +122,10 @@ function handlePickerOpen(open: boolean) {
   emit('update:pickerOpen', open)
 }
 
+function updateContentType(event: Event) {
+  emit('update:contentType', (event.target as HTMLInputElement).value as LibraryContentType)
+}
+
 function updateCoverAspectRatio(event: Event) {
   emit('update:coverAspectRatio', (event.target as HTMLInputElement).value as CoverAspectRatio)
 }
@@ -94,6 +133,47 @@ function updateCoverAspectRatio(event: Event) {
 
 <template>
   <div class="flex flex-col gap-3.5">
+    <LibraryCreatorCard :label="t('library.creator.details.content.title')">
+      <template v-if="contentTypeLocked" #meta>
+        <span class="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+          <Lock :size="10" aria-hidden="true" />
+          {{ t('library.creator.scanner.mode.locked') }}
+        </span>
+      </template>
+      <fieldset>
+        <legend class="sr-only">{{ t('library.creator.details.content.title') }}</legend>
+        <div class="grid gap-2.5 @md:grid-cols-2">
+          <label
+            v-for="option in visibleContentOptions"
+            :key="option.value"
+            class="flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors focus-within:ring-2 focus-within:ring-ring"
+            :class="[
+              contentType === option.value ? 'border-primary bg-primary/8 ring-1 ring-primary' : 'border-border bg-background hover:bg-muted',
+              contentTypeLocked ? 'cursor-default' : 'cursor-pointer',
+            ]"
+          >
+            <input
+              type="radio"
+              name="library-content-type"
+              :value="option.value"
+              :checked="contentType === option.value"
+              :disabled="contentTypeLocked"
+              class="sr-only"
+              @change="updateContentType"
+            />
+            <component :is="option.icon" :size="20" class="shrink-0 text-primary" aria-hidden="true" />
+            <span class="min-w-0">
+              <span class="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                {{ option.title }}
+                <Check v-if="contentType === option.value" :size="14" class="text-primary" aria-hidden="true" />
+              </span>
+              <span class="block text-xs text-muted-foreground">{{ option.hint }}</span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+    </LibraryCreatorCard>
+
     <LibraryCreatorCard :label="t('library.creator.details.identity')">
       <div class="flex items-end gap-3.5">
         <span
@@ -180,7 +260,7 @@ function updateCoverAspectRatio(event: Event) {
                 v-for="tile in option.tiles"
                 :key="tile"
                 class="rounded-[3px] shadow-xs"
-                :class="option.value === '2/3' ? 'h-8 w-5' : 'size-7'"
+                :class="tileClass(option.value)"
                 :style="{ backgroundColor: tile }"
               />
             </span>

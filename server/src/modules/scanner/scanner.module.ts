@@ -1,3 +1,4 @@
+import { MagazineModule } from '../magazine/magazine.module';
 import { Module, forwardRef } from '@nestjs/common';
 
 import { CommonModule } from '../../common/common.module';
@@ -37,6 +38,7 @@ import { ScannerService } from './scanner.service';
     BookConsolidationModule,
     JobsModule,
     ReadingAttemptEventsModule,
+    MagazineModule,
   ],
   controllers: [ScannerController],
   providers: [

@@ -311,6 +311,21 @@ describe('CbzService', () => {
     expect(extract).toHaveBeenCalledWith({ files: ['IMG.jpg'] });
   });
 
+  it('keeps a leading scan credit page in the reading order and names the cover page after it', async () => {
+    bookService.verifyFileAccess.mockResolvedValue({ format: 'cbr', absolutePath: '/books/issue.cbr' });
+    mockCreateExtractorFromFile.mockResolvedValueOnce({
+      getFileList: () => ({
+        fileHeaders: [
+          { name: 'np_022/001.jpg', flags: { directory: false } },
+          { name: 'np_022/000.jpg', flags: { directory: false } },
+          { name: 'np_022/-x-x-retromags-x-x-.jpg', flags: { directory: false } },
+        ],
+      }),
+    } as any);
+
+    await expect(service.getPageSummary(26, user)).resolves.toEqual({ pageCount: 3, coverPage: 1 });
+  });
+
   it('throws when CBR extraction does not produce the requested file', async () => {
     bookService.verifyFileAccess.mockResolvedValue({ format: 'cbr', absolutePath: '/books/seven.cbr' });
     mockCreateExtractorFromFile

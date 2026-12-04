@@ -1,3 +1,4 @@
+import { MagazineModule } from '../magazine/magazine.module';
 import { Module } from '@nestjs/common';
 
 import { BookModule } from '../book/book.module';
@@ -8,7 +9,7 @@ import { SeriesRepository } from './series.repository';
 import { SeriesService } from './series.service';
 
 @Module({
-  imports: [BookModule, BookCoverStoreModule, LibraryModule],
+  imports: [BookModule, BookCoverStoreModule, LibraryModule, MagazineModule],
   controllers: [SeriesController],
   providers: [SeriesService, SeriesRepository],
   exports: [SeriesService],

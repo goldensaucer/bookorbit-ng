@@ -50,6 +50,24 @@ describe('extractCbrCover', () => {
     expect(extract).toHaveBeenCalledWith({ files: ['IMG.jpg'] });
   });
 
+  it('passes over a scan credit page that sorts ahead of the first page', async () => {
+    const extract = vi.fn(() => ({ files: [{ fileHeader: { flags: { directory: false } }, extraction: Uint8Array.from([2]) }] }));
+    mockCreateExtractor
+      .mockResolvedValueOnce({
+        getFileList: () => ({
+          fileHeaders: [
+            { name: 'nintendo_power_022_-_1991_mar/001_a.jpg', flags: { directory: false } },
+            { name: 'nintendo_power_022_-_1991_mar/000.jpg', flags: { directory: false } },
+            { name: 'nintendo_power_022_-_1991_mar/-x-x-retromags-x-x-.jpg', flags: { directory: false } },
+          ],
+        }),
+      } as any)
+      .mockResolvedValueOnce({ extract } as any);
+
+    await expect(extractCbrCover('/issue.cbr')).resolves.toEqual(Buffer.from([2]));
+    expect(extract).toHaveBeenCalledWith({ files: ['nintendo_power_022_-_1991_mar/000.jpg'] });
+  });
+
   it('returns null when archive has no visible image files', async () => {
     mockCreateExtractor.mockResolvedValue({
       getFileList: () => ({ fileHeaders: [{ name: 'notes.txt', flags: { directory: false } }] }),
