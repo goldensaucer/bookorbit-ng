@@ -1,5 +1,5 @@
 {
-  "id": "b978db3b-9812-4f19-a21f-170bae40bc03",
+  "id": "88a40f81-894f-466e-86de-1d4e8bc0425b",
   "prevId": "b0377950-9806-4ce7-8363-6129560919cd",
   "version": "7",
   "dialect": "postgresql",
@@ -538,7 +538,7 @@
       "checkConstraints": {
         "bulk_runs_kind_chk": {
           "name": "bulk_runs_kind_chk",
-          "value": "\"bulk_runs\".\"kind\" in ('book-refresh-metadata', 'book-re-extract-cover', 'book-embed-audio-cover', 'author-refresh-metadata', 'book-move')"
+          "value": "\"bulk_runs\".\"kind\" in ('book-refresh-metadata', 'book-re-extract-cover', 'book-embed-audio-cover', 'author-refresh-metadata', 'book-move', 'book-read-aloud', 'book-story-guide')"
         },
         "bulk_runs_status_chk": {
           "name": "bulk_runs_status_chk",
@@ -2132,134 +2132,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.magazine_metadata": {
-      "name": "magazine_metadata",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "book_id": {
-          "name": "book_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "issue_date": {
-          "name": "issue_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issue_date_precision": {
-          "name": "issue_date_precision",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issue_number": {
-          "name": "issue_number",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issue_volume": {
-          "name": "issue_volume",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issue_kind": {
-          "name": "issue_kind",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'regular'"
-        },
-        "issue_label": {
-          "name": "issue_label",
-          "type": "varchar(255)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "source": {
-          "name": "source",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'path'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "magazine_metadata_issue_date_idx": {
-          "name": "magazine_metadata_issue_date_idx",
-          "columns": [
-            {
-              "expression": "issue_date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "magazine_metadata_book_id_books_id_fk": {
-          "name": "magazine_metadata_book_id_books_id_fk",
-          "tableFrom": "magazine_metadata",
-          "tableTo": "books",
-          "columnsFrom": ["book_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "magazine_metadata_book_id_unique": {
-          "name": "magazine_metadata_book_id_unique",
-          "nullsNotDistinct": false,
-          "columns": ["book_id"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "magazine_metadata_issue_date_precision_chk": {
-          "name": "magazine_metadata_issue_date_precision_chk",
-          "value": "\"magazine_metadata\".\"issue_date_precision\" is null or \"magazine_metadata\".\"issue_date_precision\" in ('year', 'season', 'quarter', 'month', 'week', 'day')"
-        },
-        "magazine_metadata_issue_kind_chk": {
-          "name": "magazine_metadata_issue_kind_chk",
-          "value": "\"magazine_metadata\".\"issue_kind\" in ('regular', 'special', 'annual', 'compilation', 'supplement')"
-        },
-        "magazine_metadata_source_chk": {
-          "name": "magazine_metadata_source_chk",
-          "value": "\"magazine_metadata\".\"source\" in ('path', 'embedded', 'manual')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.book_custom_metadata_values": {
       "name": "book_custom_metadata_values",
       "schema": "",
@@ -3538,13 +3410,6 @@
           "notNull": true,
           "default": "'2/3'"
         },
-        "content_type": {
-          "name": "content_type",
-          "type": "varchar(20)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'books'"
-        },
         "watch": {
           "name": "watch",
           "type": "boolean",
@@ -3844,10 +3709,6 @@
         "libraries_display_order_nonnegative_chk": {
           "name": "libraries_display_order_nonnegative_chk",
           "value": "\"libraries\".\"display_order\" >= 0"
-        },
-        "libraries_content_type_chk": {
-          "name": "libraries_content_type_chk",
-          "value": "\"libraries\".\"content_type\" in ('books', 'magazines')"
         },
         "libraries_organization_mode_chk": {
           "name": "libraries_organization_mode_chk",

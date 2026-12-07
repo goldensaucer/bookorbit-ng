@@ -29,6 +29,7 @@ import { entityCount, type CountableEntity } from '@/lib/entity-count'
 import { cn } from '@/lib/utils'
 import ViewHeaderDisplayControls from '@/components/view-header/ViewHeaderDisplayControls.vue'
 import BookUploadModal from '@/features/library/components/BookUploadModal.vue'
+import { useBookGenerationSelection } from '@/features/book-generation/composables/useBookGeneration'
 import SelectionActionBar from '@/components/SelectionActionBar.vue'
 import AddToCollectionSheet from '@/features/collection/components/AddToCollectionSheet.vue'
 import MoveToLibrarySheet from '@/features/book/components/MoveToLibrarySheet.vue'
@@ -84,6 +85,7 @@ import EntityNotFound from '@/components/EntityNotFound.vue'
 import { type QuerySelectionState } from '@/features/book/composables/useBookBulkActions'
 
 const MergeBooksSheet = defineAsyncComponent(() => import('@/features/book/components/merge/MergeBooksSheet.vue'))
+const BookGenerationDialog = defineAsyncComponent(() => import('@/features/book-generation/components/BookGenerationDialog.vue'))
 const StoryGuideBulkExportDialog = defineAsyncComponent(() => import('@/features/story-guide/components/sharing/StoryGuideBulkExportDialog.vue'))
 const LinkBooksSheet = defineAsyncComponent(() => import('@/features/book/components/link/LinkBooksSheet.vue'))
 
@@ -645,6 +647,7 @@ const {
   querySelection,
   onMoveToLibrary: (bookId) => openMoveForBook(bookId),
 })
+const generation = useBookGenerationSelection(() => selectedIds.value)
 
 const {
   open: moveToLibraryOpen,
@@ -1186,6 +1189,8 @@ defineOptions({ name: 'HomeView' })
     </Transition>
 
     <SelectionActionBar
+      allow-generation
+      @open-generation="generation.open"
       :read-only-selection="readOnlySelection"
       :metadata-editable="canEditSelectionMetadata"
       :can-delete="canDeleteSelection"
@@ -1219,6 +1224,8 @@ defineOptions({ name: 'HomeView' })
       @cancel-in-flight="cancelInFlight"
       @hide-in-flight="hideInFlight"
     />
+
+    <BookGenerationDialog v-if="generation.selection.value" :selection="generation.selection.value" @close="generation.close" />
 
     <MetadataExportDialog
       :open="metadataExportOpen"

@@ -270,6 +270,8 @@ export type BookCard = {
   linked?: import("./book-link").BookCardLinkInfo;
   /** The issue, for a book in a magazine library. */
   magazineIssue?: import("./magazine").MagazineIssue | null;
+  /** `true` when a file of the book has a built story guide. Absent, never `false`, otherwise. Sent only by servers with `story-guide-counts`. */
+  hasStoryGuide?: true;
 };
 
 export type BookDetailFile = {

@@ -1258,8 +1258,22 @@
     {
       "idx": 179,
       "version": "7",
-      "when": 1796383654063,
-      "tag": "0179_add_magazine_metadata",
+      "when": 1796489282980,
+      "tag": "0179_add_book_generation_bulk_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 180,
+      "version": "7",
+      "when": 1796537781883,
+      "tag": "0180_add_read_aloud_audio_source_map",
+      "breakpoints": true
+    },
+    {
+      "idx": 181,
+      "version": "7",
+      "when": 1796636131258,
+      "tag": "0181_add_magazine_metadata",
       "breakpoints": true
     }
   ]
