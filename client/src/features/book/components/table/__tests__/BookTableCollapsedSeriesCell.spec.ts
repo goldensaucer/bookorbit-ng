@@ -115,7 +115,7 @@ describe('BookTableCollapsedSeriesCell comic flag', () => {
   it('counts books for a series and issues for a magazine', () => {
     expect(mountCell('epub', 'title').text()).toContain('(3 books)')
 
-    const magazine = {
+    const magazine: { overrides: Partial<BookCard> } = {
       overrides: {
         magazineIssue: {
           issueDate: '2026-11-01',

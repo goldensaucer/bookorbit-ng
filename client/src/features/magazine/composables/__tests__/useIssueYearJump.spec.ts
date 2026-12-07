@@ -32,7 +32,7 @@ function makeScroller(tops: [year: string, top: number][]) {
   }
   const toolbar = document.createElement('div')
   vi.spyOn(toolbar, 'getBoundingClientRect').mockReturnValue({ top: 0, bottom: 100 } as DOMRect)
-  scroller.scrollTo = vi.fn<HTMLElement['scrollTo']>()
+  scroller.scrollTo = vi.fn<(options?: ScrollToOptions) => void>() as HTMLElement['scrollTo']
   return { scroller, toolbar }
 }
 
