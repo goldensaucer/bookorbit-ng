@@ -13,8 +13,10 @@ const props = withDefaults(
     loading?: boolean
     /** Recent sessions listed under the summary. 0 hides the list entirely. */
     sessionRows?: number
+    /** A magazine issue, which the card calls an issue rather than a book. */
+    magazine?: boolean
   }>(),
-  { sessions: () => [], loading: false, sessionRows: 3 },
+  { sessions: () => [], loading: false, sessionRows: 3, magazine: false },
 )
 
 const { t } = useI18n()
@@ -125,7 +127,9 @@ function reachedLabel(session: BookReadingSession): string {
       </span>
       <div class="min-w-0">
         <p class="text-[13px] font-semibold leading-tight text-foreground">{{ t('book.detail.details.readingNotStarted') }}</p>
-        <p class="mt-px text-[11.5px] leading-snug text-muted-foreground">{{ t('book.detail.details.readingNotStartedHint') }}</p>
+        <p class="mt-px text-[11.5px] leading-snug text-muted-foreground">
+          {{ t(props.magazine ? 'book.detail.details.readingNotStartedHintIssue' : 'book.detail.details.readingNotStartedHint') }}
+        </p>
       </div>
     </div>
 

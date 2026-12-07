@@ -8318,6 +8318,7 @@
         "activityDaily": "Daily",
         "readingNotStarted": "Not started",
         "readingNotStartedHint": "Opening this book in the reader tracks time, pace and per-device progress.",
+        "readingNotStartedHintIssue": "Opening this issue in the reader tracks time, pace and per-device progress.",
         "durationS": "{seconds}s",
         "durationM": "{minutes}m",
         "durationHm": "{hours}h {minutes}m",

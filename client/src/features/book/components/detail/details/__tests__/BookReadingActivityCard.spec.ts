@@ -52,6 +52,14 @@ describe('BookReadingActivityCard', () => {
     expect(wrapper.find('[data-test="reading-summary"]').exists()).toBe(false)
   })
 
+  it('calls a magazine issue an issue before any session', () => {
+    const wrapper = mount(BookReadingActivityCard, { props: { stats: stats({ totalSessions: 0 }), magazine: true } })
+
+    expect(wrapper.get('[data-test="reading-not-started"]').text()).toContain(
+      'Opening this issue in the reader tracks time, pace and per-device progress.',
+    )
+  })
+
   it('lays the four stats and the daily bars out as one band', () => {
     const wrapper = mount(BookReadingActivityCard, { props: { stats: stats(), sessions: [session(1, 64)] } })
 

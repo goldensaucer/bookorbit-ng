@@ -2265,7 +2265,7 @@ watch(
         </div>
       </section>
 
-      <BookReadingActivityCard :stats="readingStats" :sessions="readingSessions" :loading="readingLogLoading" />
+      <BookReadingActivityCard :stats="readingStats" :sessions="readingSessions" :loading="readingLogLoading" :magazine="isMagazine" />
     </div>
 
     <!-- Detail rail -->
