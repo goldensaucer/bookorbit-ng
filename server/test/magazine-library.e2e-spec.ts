@@ -149,7 +149,7 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     expect(await browseCoverIds(books.libraryId, series.seriesId)).toEqual(series.bookIds);
   });
 
-  it("sends a magazine's year runs over every issue with its first page, in the page's order", async () => {
+  it("sends a magazine's year runs over every issue with its first page when asked, in the page's order", async () => {
     const library = await createLibraryWithFolder(ctx, { name: `magazines-${randomUUID()}` });
     await ctx.db.update(schema.libraries).set({ contentType: 'magazines' }).where(eq(schema.libraries.id, library.libraryId));
     const keys = ['2024.1100', '2024.1200', '2025.0100', '2025.0150', '2025.0200', '2026.0100'];
@@ -160,23 +160,26 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     await ctx.db.update(schema.bookMetadata).set({ publishedYear: 2026 }).where(eq(schema.bookMetadata.bookId, bookIds[5]!));
 
     for (const collapse of ['&collapseLinked=true', '']) {
-      const first = await seriesBooks(seriesId, `page=0&size=2${collapse}`);
+      const first = await seriesBooks(seriesId, `page=0&size=2&order=asc&withIssueYears=true${collapse}`);
       expect(first.items.map((item) => item.id)).toEqual(bookIds.slice(0, 2));
       expect(first.issueYears).toEqual([
         { year: 2024, start: 0, count: 2 },
         { year: 2025, start: 2, count: 3 },
         { year: 2026, start: 5, count: 1 },
       ]);
-      expect((await seriesBooks(seriesId, `page=1&size=2${collapse}`)).issueYears).toBeUndefined();
+      expect((await seriesBooks(seriesId, `page=1&size=2&order=asc&withIssueYears=true${collapse}`)).issueYears).toBeUndefined();
     }
 
-    const newestFirst = await seriesBooks(seriesId, 'page=0&size=2&order=desc&collapseLinked=true');
+    // Naming no direction gets the magazine's own: newest first.
+    const newestFirst = await seriesBooks(seriesId, 'page=0&size=2&withIssueYears=true&collapseLinked=true');
+    expect(newestFirst.order).toBe('desc');
     expect(newestFirst.items.map((item) => item.id)).toEqual([bookIds[5], bookIds[4]]);
     expect(newestFirst.issueYears?.map((run) => [run.year, run.start, run.count])).toEqual([
       [2026, 0, 1],
       [2025, 1, 3],
       [2024, 4, 2],
     ]);
+    expect((await seriesBooks(seriesId, 'page=0&size=2')).issueYears).toBeUndefined();
   });
 
   it('previews how files in a chosen folder will read as issues, for library managers only', async () => {

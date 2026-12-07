@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, readonly, ref, watch, type Ref } from 'vue'
 
 import type { BookCard, IssueYearRun, SeriesDetail, SeriesUnitClass } from '@bookorbit/types'
 import { fetchSeriesBooks } from '../api/series'
@@ -24,7 +24,16 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
   const issueYears = ref<IssueYearRun[] | null>(null)
 
   const sort = ref<SeriesBookSort>('seriesIndex')
-  const order = ref<SortDirection>('asc')
+  /** The direction the reader chose, or null for the series' own: the server opens a magazine on its newest issue. */
+  const chosenOrder = ref<SortDirection | null>(null)
+  /** The direction the server listed the loaded pages in. */
+  const listedOrder = ref<SortDirection>('asc')
+  const order = computed<SortDirection>({
+    get: () => chosenOrder.value ?? listedOrder.value,
+    set: (direction) => {
+      chosenOrder.value = direction
+    },
+  })
   const libraryId = ref<number | null>(null)
   /** The kind tab: volumes or chapters, or null for every book. */
   const unit = ref<SeriesUnitClass | null>(null)
@@ -44,14 +53,6 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
     if (info && unit.value !== null && !seriesHasMixedUnits(info.unitCounts)) unit.value = null
   })
 
-  // A magazine opens on its newest issue, once per series, unless the reader already chose an order.
-  let magazineOrderAppliedFor: number | null = null
-  watch(seriesInfo, (info) => {
-    if (!info?.isMagazine || magazineOrderAppliedFor === info.id) return
-    magazineOrderAppliedFor = info.id
-    if (sort.value === 'seriesIndex' && order.value === 'asc') order.value = 'desc'
-  })
-
   let requestToken = 0
 
   function fetchPage(currentSeriesId: number, requestPage: number) {
@@ -59,10 +60,12 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
       page: requestPage,
       size: PAGE_SIZE,
       sort: sort.value,
-      order: order.value,
+      // The first page may leave the direction to the server; the rest follow the one it chose.
+      ...(requestPage === 0 && chosenOrder.value === null ? {} : { order: order.value }),
       libraryId: libraryId.value,
       collapseLinked: true,
       unit: unit.value,
+      ...(requestPage === 0 ? { withIssueYears: true } : {}),
     })
   }
 
@@ -118,7 +121,10 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
       if (token !== requestToken) return
 
       items.value = reset ? data.items : [...items.value, ...data.items]
-      if (reset) issueYears.value = data.issueYears ?? null
+      if (reset) {
+        issueYears.value = data.issueYears ?? null
+        listedOrder.value = data.order ?? chosenOrder.value ?? 'asc'
+      }
       total.value = data.total
       seriesInfo.value = data.seriesInfo
       page.value = requestPage + 1
@@ -181,6 +187,7 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
     issueYears,
     sort,
     order,
+    chosenOrder: readonly(chosenOrder),
     libraryId,
     unit,
     unitCounts,

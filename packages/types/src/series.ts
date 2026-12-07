@@ -168,6 +168,11 @@ export type SeriesBooksPage = BooksPage & {
    * and listings too long to summarize.
    */
   issueYears?: IssueYearRun[];
+  /**
+   * The direction the page is listed in: the one the request named, or the series' own when it named
+   * none, which is newest first for a magazine in issue order. Absent from older servers.
+   */
+  order?: "asc" | "desc";
 };
 
 /** A series book the reader can open next, already resolved down to the file it should open. */

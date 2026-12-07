@@ -814,7 +814,7 @@ describe('SeriesService', () => {
     });
 
     it('sends year runs over the whole listing with the first page of issues', async () => {
-      const result = await magazineService().findBooks(reqUser(), 8, { collapseLinked: true });
+      const result = await magazineService().findBooks(reqUser(), 8, { collapseLinked: true, order: 'asc', withIssueYears: true });
 
       expect(result.issueYears).toEqual([
         { year: 2026, start: 0, count: 2 },
@@ -831,26 +831,44 @@ describe('SeriesService', () => {
       const hidingUser = { ...reqUser(), settings: { libraryVisibility: { hidden: { series: [2] } } } };
       seriesRepo.findDetail.mockResolvedValueOnce(null).mockResolvedValueOnce(wired);
 
-      await magazineService().findBooks(hidingUser as any, 8, {});
+      await magazineService().findBooks(hidingUser as any, 8, { withIssueYears: true });
 
       expect(seriesRepo.findIssueYears).toHaveBeenCalledWith(expect.objectContaining({ libraryIds: [1, 2] }), 20_000);
     });
 
-    it('leaves the years out of later pages, other sorts and book series', async () => {
-      const later = await magazineService().findBooks(reqUser(), 8, { page: 1 });
-      const byTitle = await magazineService().findBooks(reqUser(), 8, { sort: 'title' });
-      const books = await service.findBooks(reqUser(), 8, {});
+    it('leaves the years out of later pages, other sorts, book series and requests that do not ask', async () => {
+      const later = await magazineService().findBooks(reqUser(), 8, { page: 1, withIssueYears: true });
+      const byTitle = await magazineService().findBooks(reqUser(), 8, { sort: 'title', withIssueYears: true });
+      const books = await service.findBooks(reqUser(), 8, { withIssueYears: true });
+      const unasked = await magazineService().findBooks(reqUser(), 8, {});
 
-      expect([later.issueYears, byTitle.issueYears, books.issueYears]).toEqual([undefined, undefined, undefined]);
+      expect([later.issueYears, byTitle.issueYears, books.issueYears, unasked.issueYears]).toEqual([undefined, undefined, undefined, undefined]);
       expect(seriesRepo.findIssueYears).not.toHaveBeenCalled();
     });
 
     it('leaves the years out of a listing too long to read whole', async () => {
       seriesRepo.findIssueYears.mockResolvedValue(null);
 
-      const result = await magazineService().findBooks(reqUser(), 8, {});
+      const result = await magazineService().findBooks(reqUser(), 8, { withIssueYears: true });
 
       expect(result).not.toHaveProperty('issueYears');
+    });
+
+    it('lists a magazine newest first when the request names no direction, and says so', async () => {
+      const result = await magazineService().findBooks(reqUser(), 8, { withIssueYears: true });
+
+      expect(result.order).toBe('desc');
+      expect(seriesRepo.findBookIds).toHaveBeenCalledWith(expect.objectContaining({ sort: 'seriesIndex', order: 'desc' }));
+      expect(seriesRepo.findIssueYears).toHaveBeenCalledWith(expect.objectContaining({ order: 'desc' }), 20_000);
+    });
+
+    it('keeps the direction a request names, and ascends for other sorts and book series', async () => {
+      const named = await magazineService().findBooks(reqUser(), 8, { order: 'asc' });
+      const byTitle = await magazineService().findBooks(reqUser(), 8, { sort: 'title' });
+      const books = await service.findBooks(reqUser(), 8, {});
+
+      expect([named.order, byTitle.order, books.order]).toEqual(['asc', 'asc', 'asc']);
+      expect(seriesRepo.findBookIds.mock.calls.map(([listing]) => listing.order)).toEqual(['asc', 'asc', 'asc']);
     });
   });
 

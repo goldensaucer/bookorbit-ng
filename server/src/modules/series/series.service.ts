@@ -158,15 +158,22 @@ export class SeriesService {
     const size = dto.size ?? 50;
     this.assertPaginationWindow(page, size);
 
-    const accessibleLibraryIds = await this.resolveLibraryIds(user, dto.libraryId);
+    const [accessibleLibraryIds, magazineSeriesIds] = await Promise.all([
+      this.resolveLibraryIds(user, dto.libraryId),
+      this.magazineMetadata?.findMagazineSeriesIds([seriesId]),
+    ]);
     if (accessibleLibraryIds.length === 0) {
       throw new NotFoundException('Series not found');
     }
+    const isMagazine = magazineSeriesIds?.has(seriesId) ?? false;
+    const sort = dto.sort ?? 'seriesIndex';
+    // A magazine opens on its newest issue, so a client that names no direction gets the right first page.
+    const order = dto.order ?? (isMagazine && sort === 'seriesIndex' ? 'desc' : 'asc');
 
     const listingOf = (libraryIds: number[]): SeriesBookListing => ({
       seriesId,
-      sort: dto.sort ?? 'seriesIndex',
-      order: dto.order ?? 'asc',
+      sort,
+      order,
       libraryIds,
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
       ...(dto.collapseLinked === true ? { collapseLinked: { userId: user.id } } : {}),
@@ -280,9 +287,8 @@ export class SeriesService {
         .sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0));
     }
 
-    const isMagazine = (await this.magazineMetadata?.findMagazineSeriesIds([detail.id]))?.has(detail.id) ?? false;
     const issueYears =
-      isMagazine && page === 0 && (dto.sort ?? 'seriesIndex') === 'seriesIndex'
+      dto.withIssueYears === true && isMagazine && page === 0 && sort === 'seriesIndex'
         ? await this.seriesRepo.findIssueYears(listingOf(listedLibraryIds), ISSUE_YEAR_LISTING_LIMIT)
         : null;
     const seriesInfo: SeriesDetail = {
@@ -308,6 +314,7 @@ export class SeriesService {
       ...(dto.collapseLinked === true ? { bookTotal: bookPage.bookTotal, workTotal: bookPage.total } : {}),
       page,
       size,
+      order,
       seriesInfo,
       ...(issueYears ? { issueYears: issueYearRuns(issueYears) } : {}),
     };

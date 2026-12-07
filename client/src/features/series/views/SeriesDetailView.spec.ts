@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   hasMore: null as unknown as { value: boolean },
   sort: null as unknown as { value: 'seriesIndex' | 'title' | 'addedAt' },
   order: null as unknown as { value: 'asc' | 'desc' },
+  chosenOrder: null as unknown as { value: 'asc' | 'desc' | null },
   libraryId: null as unknown as { value: number | null },
   unit: null as unknown as { value: 'volume' | 'chapter' | null },
   issueYears: null as unknown as { value: IssueYearRun[] | null },
@@ -119,6 +120,7 @@ vi.mock('../composables/useSeriesDetail', async () => {
       hasMore: mocks.hasMore,
       sort: mocks.sort,
       order: mocks.order,
+      chosenOrder: mocks.chosenOrder,
       libraryId: mocks.libraryId,
       unit: mocks.unit,
       unitCounts: computed(() => mocks.seriesInfo.value?.unitCounts ?? null),
@@ -303,6 +305,7 @@ describe('SeriesDetailView', () => {
     mocks.hasMore = ref(false)
     mocks.sort = ref('seriesIndex')
     mocks.order = ref('asc')
+    mocks.chosenOrder = ref<'asc' | 'desc' | null>(null)
     mocks.libraryId = ref<number | null>(null)
     mocks.unit = ref<'volume' | 'chapter' | null>(null)
     mocks.issueYears = ref<IssueYearRun[] | null>(null)
@@ -529,6 +532,24 @@ describe('SeriesDetailView', () => {
 
       expect(wrapper.text()).toContain('Series Book #1')
     })
+  })
+
+  it('leaves the first-page direction to the server, and reloads only for one the reader picks', async () => {
+    mountView()
+    await flushPromises()
+
+    expect(mocks.fetchSeriesBooks).toHaveBeenCalledOnce()
+    expect(mocks.fetchSeriesBooks.mock.calls[0]![1]).not.toHaveProperty('order')
+    expect(mocks.fetchSeriesBooks.mock.calls[0]![1]).not.toHaveProperty('withIssueYears')
+    mocks.loadBooks.mockClear()
+
+    mocks.order.value = 'desc'
+    await flushPromises()
+    expect(mocks.loadBooks).not.toHaveBeenCalled()
+
+    mocks.chosenOrder.value = 'asc'
+    await flushPromises()
+    expect(mocks.loadBooks).toHaveBeenCalledExactlyOnceWith({ reset: true, keepPreviousData: true })
   })
 
   it('hides the ownership bar when no provider total is known', async () => {

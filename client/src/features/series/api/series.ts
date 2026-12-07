@@ -17,12 +17,15 @@ type ListSeriesBooksParams = {
   page: number
   size: number
   sort: SeriesBookSort
-  order: SortDirection
+  /** Omitted, the server lists in the series' own direction: newest first for a magazine in issue order. */
+  order?: SortDirection
   libraryId?: number | null
   /** Folds linked editions into one card. Servers without editions support reject it. */
   collapseLinked?: boolean
   /** Volumes (with unclassified books) or chapters (with issues); omitted lists every book. */
   unit?: SeriesUnitClass | null
+  /** Asks for a magazine's year runs with the first page, which read its whole listing. */
+  withIssueYears?: boolean
 }
 
 function toQuery(params: Record<string, unknown>): string {
@@ -38,7 +41,11 @@ export async function fetchSeries(params: ListSeriesParams): Promise<SeriesPage>
 }
 
 export async function fetchSeriesBooks(seriesId: number, params: ListSeriesBooksParams): Promise<SeriesBooksPage> {
-  const qs = toQuery({ ...params, collapseLinked: params.collapseLinked ? 'true' : undefined })
+  const qs = toQuery({
+    ...params,
+    collapseLinked: params.collapseLinked ? 'true' : undefined,
+    withIssueYears: params.withIssueYears ? 'true' : undefined,
+  })
   const res = await api(`/api/v1/series/${seriesId}/books?${qs}`)
   if (!res.ok) throw new Error(`Failed to fetch series books: ${res.status}`)
   return res.json()

@@ -26,9 +26,10 @@ export class ListSeriesBooksDto {
   @IsIn(SERIES_BOOK_SORTS)
   sort?: SeriesBookSort = 'seriesIndex';
 
+  /** Omitted, the series' own direction: newest first for a magazine in issue order, else ascending. */
   @IsOptional()
   @IsIn(SORT_DIRECTIONS)
-  order?: SortDirection = 'asc';
+  order?: SortDirection;
 
   @IsOptional()
   @Type(() => Number)
@@ -46,4 +47,10 @@ export class ListSeriesBooksDto {
   @IsOptional()
   @IsIn(SERIES_UNIT_CLASSES)
   unit?: SeriesUnitClass;
+
+  /** Send a magazine's year runs with page 0 of its issue order. They read the whole listing, so only the page that shows them asks. */
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  withIssueYears?: boolean;
 }

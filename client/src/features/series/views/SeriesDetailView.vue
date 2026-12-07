@@ -85,6 +85,7 @@ const {
   issueYears,
   sort,
   order,
+  chosenOrder,
   libraryId,
   unit,
   unitCounts,
@@ -332,6 +333,7 @@ function handleLibraryChange(value: number | null) {
 }
 
 function handleBookSort(field: SeriesBookSort, dir: SortDirection) {
+  if (field === sort.value && dir === order.value) return
   sort.value = field
   order.value = dir
 }
@@ -417,8 +419,8 @@ async function loadLeadBookPreview(preserveCurrent = false) {
     const firstPage = await fetchSeriesBooks(seriesId.value, {
       page: 0,
       size: MAX_STACK_VISIBLE,
+      // The series' own direction: its first book, or a magazine's latest issue.
       sort: 'seriesIndex',
-      order: isMagazine.value ? 'desc' : 'asc',
       libraryId: libraryId.value,
       collapseLinked: true,
     })
@@ -560,7 +562,8 @@ watch(
   { immediate: true },
 )
 
-watch([sort, order, libraryId, unit], () => {
+// The direction the server picked for the first page is not a change to reload for.
+watch([sort, chosenOrder, libraryId, unit], () => {
   void loadBooks({ reset: true, keepPreviousData: true })
 })
 
@@ -571,11 +574,6 @@ watch(
   },
   { immediate: true },
 )
-
-// A magazine leads with its latest issue, which is only known once the series has loaded.
-watch(isMagazine, (magazine) => {
-  if (magazine) void loadLeadBookPreview(true)
-})
 
 watch(
   loadingBooks,

@@ -259,6 +259,56 @@ describe('useSeriesDetail', () => {
       libraryId: 3,
       collapseLinked: true,
       unit: null,
+      withIssueYears: true,
+    })
+  })
+
+  describe('direction', () => {
+    const info = { id: 42, name: 'Wired', bookCount: 120, readCount: 0, authors: [], possibleGaps: [], expectedBookCount: null }
+    const pageOf = (requestPage: number, order?: 'asc' | 'desc'): SeriesBooksPage => ({
+      items: Array.from({ length: 50 }, (_, offset) => ({ id: requestPage * 50 + offset }) as BookCard),
+      total: 120,
+      page: requestPage,
+      size: 50,
+      seriesInfo: info,
+      ...(order ? { order } : {}),
+    })
+
+    it("leaves the first page's direction to the server, and asks later pages in the one it chose", async () => {
+      mockFetchSeriesBooks.mockImplementation(async (_seriesId, params) => pageOf(params.page, params.order ?? 'desc'))
+      const { order, chosenOrder, load } = useSeriesDetail(ref(42))
+
+      await load(true)
+      await load()
+
+      const [first, second] = mockFetchSeriesBooks.mock.calls.map(([, params]) => params)
+      expect(first).not.toHaveProperty('order')
+      expect(first).toMatchObject({ page: 0, withIssueYears: true })
+      expect(second).toMatchObject({ page: 1, order: 'desc' })
+      expect(second).not.toHaveProperty('withIssueYears')
+      expect(order.value).toBe('desc')
+      expect(chosenOrder.value).toBeNull()
+    })
+
+    it('asks every page in the direction the reader chose', async () => {
+      mockFetchSeriesBooks.mockImplementation(async (_seriesId, params) => pageOf(params.page, params.order))
+      const { order, chosenOrder, load } = useSeriesDetail(ref(42))
+
+      order.value = 'asc'
+      await load(true)
+
+      expect(chosenOrder.value).toBe('asc')
+      expect(mockFetchSeriesBooks.mock.calls[0]![1]).toMatchObject({ page: 0, order: 'asc' })
+      expect(order.value).toBe('asc')
+    })
+
+    it('reads a server that names no direction as ascending', async () => {
+      mockFetchSeriesBooks.mockResolvedValue(pageOf(0))
+      const { order, load } = useSeriesDetail(ref(42))
+
+      await load(true)
+
+      expect(order.value).toBe('asc')
     })
   })
 
