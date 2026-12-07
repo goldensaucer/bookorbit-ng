@@ -8,6 +8,7 @@ import { toast } from 'vue-sonner'
 
 import type { BookCard, BookDetail, SeriesIndex, SeriesUnit, SeriesUnitClass } from '@bookorbit/types'
 import VirtualBookGrid from '@/features/book/components/VirtualBookGrid.vue'
+import IssueYearSections from '@/features/magazine/components/IssueYearSections.vue'
 import SingleSortControl from '@/features/book/components/sort-filter/SingleSortControl.vue'
 import LibraryMenuButton from '@/components/browse-header/LibraryMenuButton.vue'
 import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
@@ -225,6 +226,8 @@ const nonEmptyMediaGroups = computed(() =>
     .filter((group) => group.books.length > 0)
     .map((group) => (isMagazine.value && group.key === 'books' ? { ...group, label: booksHeadingLabel.value } : group)),
 )
+// Issue order is date order, so a magazine in that order reads by year.
+const seriesBookGrid = computed(() => (isMagazine.value && sort.value === 'seriesIndex' ? IssueYearSections : VirtualBookGrid))
 const quickViewBookId = ref<number | null>(null)
 const quickViewOpen = ref(false)
 
@@ -794,7 +797,8 @@ defineOptions({ name: 'SeriesDetailView' })
                   <h3 class="text-sm font-semibold text-foreground">{{ group.label }}</h3>
                   <span class="text-xs text-muted-foreground">{{ formatNumber(group.books.length) }}</span>
                 </div>
-                <VirtualBookGrid
+                <component
+                  :is="seriesBookGrid"
                   :books="group.books"
                   :cover-size="seriesBooksCoverSize"
                   :grid-gap="gridGap"
@@ -807,7 +811,8 @@ defineOptions({ name: 'SeriesDetailView' })
               </section>
             </div>
 
-            <VirtualBookGrid
+            <component
+              :is="seriesBookGrid"
               v-else
               :books="books"
               :cover-size="seriesBooksCoverSize"

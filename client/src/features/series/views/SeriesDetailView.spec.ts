@@ -634,6 +634,85 @@ describe('SeriesDetailView', () => {
     expect(wrapper.get('[data-testid="series-books-section-heading"]').text()).toBe('Issues')
   })
 
+  describe('magazine years', () => {
+    function makeIssue(id: number, issueDate: string | null): BookCard {
+      const magazineIssue = issueDate
+        ? {
+            issueDate,
+            precision: 'month' as const,
+            issueNumber: null,
+            issueVolume: null,
+            kind: 'regular' as const,
+            label: issueDate,
+            source: 'path' as const,
+          }
+        : null
+      return makeBook({ id, files: [{ id, format: 'pdf', role: 'primary', sizeBytes: null }], magazineIssue })
+    }
+
+    function yearSections(wrapper: ReturnType<typeof mountView>) {
+      return wrapper.findAll('[data-testid="issue-year-section"]').map((section) => ({
+        heading: section.get('h4').text(),
+        count: section.get('[data-testid="issue-year-count"]').text(),
+        bookIds: section.get('[data-testid="virtual-book-grid"]').attributes('data-book-ids'),
+      }))
+    }
+
+    beforeEach(() => {
+      mocks.items = ref([makeIssue(9, null), makeIssue(8, '1997-12-01'), makeIssue(7, '1997-01-01'), makeIssue(6, '1996-12-01')])
+      mocks.total = ref(4)
+      mocks.seriesInfo = ref({ ...makeSeriesInfo(), bookCount: 4, isMagazine: true })
+      mocks.order = ref('desc')
+    })
+
+    it('heads each year of issues in issue order, grouped by media or not', async () => {
+      const wrapper = mountView()
+      await nextTick()
+
+      const expected = [
+        { heading: 'Undated', count: '1 issue', bookIds: '9' },
+        { heading: '1997', count: '2 issues', bookIds: '8,7' },
+        { heading: '1996', count: '1 issue', bookIds: '6' },
+      ]
+      expect(yearSections(wrapper)).toEqual(expected)
+
+      await wrapper.get('[data-testid="series-group-by-media-toggle"]').trigger('click')
+      await nextTick()
+
+      expect(yearSections(wrapper)).toEqual(expected)
+    })
+
+    it('lists issues without years when sorted another way', async () => {
+      mocks.sort = ref('title')
+
+      const wrapper = mountView()
+      await nextTick()
+
+      expect(wrapper.find('[data-testid="issue-year-section"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="virtual-book-grid"]').attributes('data-book-ids')).toBe('9,8,7,6')
+    })
+
+    it('leaves out year headings when no issue has a date', async () => {
+      mocks.items = ref([makeIssue(9, null), makeIssue(8, null)])
+
+      const wrapper = mountView()
+      await nextTick()
+
+      expect(wrapper.find('[data-testid="issue-year-section"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="virtual-book-grid"]').attributes('data-book-ids')).toBe('9,8')
+    })
+
+    it('passes grid actions on from a year section', async () => {
+      const wrapper = mountView()
+      await nextTick()
+
+      await wrapper.get('[data-testid="grid-quick-action-8"]').trigger('click')
+      await nextTick()
+
+      expect(wrapper.findComponent({ name: 'BookQuickView' }).props('bookId')).toBe(8)
+    })
+  })
+
   it('loads the stored group by media preference', async () => {
     localStorage.setItem(GROUP_BY_MEDIA_STORAGE_KEY, 'false')
     mocks.items = ref([
