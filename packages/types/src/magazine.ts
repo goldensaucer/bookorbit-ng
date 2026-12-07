@@ -40,18 +40,155 @@ function isoWeekOf(isoDate: string): { year: number; week: number } {
   return { year, week: Math.round((thursday.getTime() - weekOneThursday) / (7 * 86_400_000)) + 1 };
 }
 
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** A season issue is dated the 1st of its first month; a winter that runs into the next year starts in December. */
+const SEASON_BY_START_MONTH: Readonly<Record<number, string>> = { 1: "Winter", 3: "Spring", 6: "Summer", 9: "Autumn", 12: "Winter" };
+const SEASON_WORD = /^(?:spring|summer|autumn|fall|winter)$/i;
+const QUARTER_START_MONTHS: readonly number[] = [1, 4, 7, 10];
+
+export const MAGAZINE_ISSUE_LABEL_MAX_LENGTH = 100;
+/** Issue and volume numbers are whole numbers, so they can order issues that carry no date. */
+export const MAGAZINE_ISSUE_NUMBER_PATTERN = /^\d{1,9}$/;
+
+/** An issue as a person enters it. A null label takes the one the issue's facts give. */
+export interface MagazineIssueInput {
+  issueDate: string | null;
+  precision: MagazineIssueDatePrecision | null;
+  issueNumber: string | null;
+  issueVolume: string | null;
+  kind: MagazineIssueKind;
+  label: string | null;
+}
+
+/**
+ * Whether `issueDate` is a real date that starts a period of this precision, the way issues are
+ * stored: a month on the 1st, a season on the 1st of its first month, a quarter on the 1st of
+ * January, April, July or October, a week on its Monday and a year on 1 January.
+ */
+export function isMagazineIssuePeriodStart(issueDate: string, precision: MagazineIssueDatePrecision): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(issueDate);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  if (year < 1800 || year > 2199) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return false;
+  switch (precision) {
+    case "day":
+      return true;
+    case "week":
+      return date.getUTCDay() === 1;
+    case "month":
+      return day === 1;
+    case "season":
+      return day === 1 && month in SEASON_BY_START_MONTH;
+    case "quarter":
+      return day === 1 && QUARTER_START_MONTHS.includes(month);
+    case "year":
+      return day === 1 && month === 1;
+  }
+}
+
+/** "Vol. 5 No. 3", "#142" or "Vol. 5": how an issue's numbers read after its date. */
+export function magazineIssueNumberLabel(issueNumber: string | null, issueVolume: string | null): string | null {
+  if (issueVolume && issueNumber) return `Vol. ${issueVolume} No. ${issueNumber}`;
+  if (issueNumber) return `#${issueNumber}`;
+  if (issueVolume) return `Vol. ${issueVolume}`;
+  return null;
+}
+
+/** "15 March 2024", "Week 12, 2024", "March 2024", "Spring 2024", "Winter 2023-24", "Q2 2024" or "2024". */
+export function magazineIssueDateLabel(issueDate: string | null, precision: MagazineIssueDatePrecision | null): string | null {
+  if (!issueDate || !precision || !isMagazineIssuePeriodStart(issueDate, precision)) return null;
+  const [year, month, day] = issueDate.split("-").map(Number);
+  switch (precision) {
+    case "day":
+      return `${day} ${MONTH_NAMES[month - 1]} ${year}`;
+    case "week": {
+      const { year: weekYear, week } = isoWeekOf(issueDate);
+      return `Week ${week}, ${weekYear}`;
+    }
+    case "month":
+      return `${MONTH_NAMES[month - 1]} ${year}`;
+    case "season":
+      return month === 12 ? `Winter ${year}-${String((year + 1) % 100).padStart(2, "0")}` : `${SEASON_BY_START_MONTH[month]} ${year}`;
+    case "quarter":
+      return `Q${(month - 1) / 3 + 1} ${year}`;
+    case "year":
+      return String(year);
+  }
+}
+
+/**
+ * Series indexes sort as [whole, fraction] with both parts compared as numbers, so the fraction is
+ * always four digits: `2024.0300` (March) sorts before `2024.0318` (a week) and `2024.1100`.
+ */
+export function magazineIssueSortKey(issue: Pick<MagazineIssue, "issueDate" | "precision" | "issueNumber" | "issueVolume">): string | null {
+  if (issue.issueDate && issue.precision) {
+    const [year, month, day] = issue.issueDate.split("-");
+    if (issue.precision === "year") {
+      const number = Number(issue.issueNumber);
+      const position = Number.isInteger(number) && number >= 1 && number <= 9999 ? String(number).padStart(4, "0") : "0000";
+      return `${year}.${position}`;
+    }
+    return `${year}.${month}${issue.precision === "day" || issue.precision === "week" ? day : "00"}`;
+  }
+  const number = issue.issueNumber && /^\d+$/.test(issue.issueNumber) ? issue.issueNumber : null;
+  const volume = issue.issueVolume && /^\d+$/.test(issue.issueVolume) ? issue.issueVolume : null;
+  if (number && volume && number.length <= 4) return `${volume}.${number.padStart(4, "0")}`;
+  return number ?? volume;
+}
+
+type IssueNumbers = Pick<MagazineIssue, "issueNumber" | "issueVolume">;
+
+/** The key an issue's numbers alone give: what orders a run by number rather than by date. */
+export function magazineIssueNumberSortKey(issue: IssueNumbers): string | null {
+  return magazineIssueSortKey({ issueDate: null, precision: null, issueNumber: issue.issueNumber, issueVolume: issue.issueVolume });
+}
+
+/**
+ * Whether an issue's run orders it by its numbers: its series index is the key its numbers give.
+ * A scan orders a numbered issue that way when its date was found only inside the file, so a run
+ * where some files carry no date still sorts as one run.
+ */
+export function isMagazineIssueOrderedByNumber(seriesIndex: string | null | undefined, issue: IssueNumbers): boolean {
+  const key = magazineIssueNumberSortKey(issue);
+  return key !== null && key === (seriesIndex ?? null);
+}
+
+/** The label an issue's facts give, the way a scan writes it: its date, then its numbers ("June 2024 #142"). */
+export function magazineIssueLabel(issue: Pick<MagazineIssue, "issueDate" | "precision" | "issueNumber" | "issueVolume">): string | null {
+  const parts = [magazineIssueDateLabel(issue.issueDate, issue.precision), magazineIssueNumberLabel(issue.issueNumber, issue.issueVolume)];
+  return parts.filter(Boolean).join(" ") || null;
+}
+
 /**
  * The issue as a file name part: sorts by date in a file browser and reads back to the same issue,
  * so renaming never changes what a later scan finds (`2024-03`, `2026-11 November-December`,
- * `2023-12 Winter`, `2024 Q2`, `2024-W12`, `2024 #25`, `2024 Special`). A date found inside the file
- * stays out when the issue is numbered: a date in the name would take over the order on the next scan.
+ * `2023-12 Winter`, `2024 Q2`, `2024-W12`, `2024 #25`, `2024 Special`). The date stays out when its
+ * run orders the issue by number (`orderedByNumber`, else when the date was found inside the file):
+ * a date in the name would take over the order on the next scan.
  */
 export function formatMagazineIssueKey(
-  issue: Pick<MagazineIssue, "issueDate" | "precision" | "issueNumber" | "issueVolume" | "kind" | "label"> &
-    Partial<Pick<MagazineIssue, "source">>,
+  issue: Pick<MagazineIssue, "issueDate" | "precision" | "issueNumber" | "issueVolume" | "kind" | "label"> & Partial<Pick<MagazineIssue, "source">>,
+  options: { orderedByNumber?: boolean } = {},
 ): string | null {
   const parts: string[] = [];
-  const dateOrdersIssue = issue.source !== "embedded" || (!issue.issueNumber && !issue.issueVolume);
+  const orderedByNumber = options.orderedByNumber ?? issue.source === "embedded";
+  const dateOrdersIssue = !orderedByNumber || (!issue.issueNumber && !issue.issueVolume);
   if (issue.issueDate && issue.precision && dateOrdersIssue) {
     const [year, month] = issue.issueDate.split("-");
     const qualifier = issue.label?.split(" ")[0] ?? "";
@@ -68,7 +205,8 @@ export function formatMagazineIssueKey(
         parts.push(/^[A-Za-z]+-[A-Za-z]+$/.test(qualifier) ? `${year}-${month} ${qualifier}` : `${year}-${month}`);
         break;
       case "season":
-        parts.push(`${year}-${month} ${qualifier}`);
+        // A label someone wrote need not start with the season, and the file name must still read back.
+        parts.push(`${year}-${month} ${SEASON_WORD.test(qualifier) ? qualifier : (SEASON_BY_START_MONTH[Number(month)] ?? "")}`.trimEnd());
         break;
       case "quarter":
         parts.push(`${year} Q${Math.floor((Number(month) - 1) / 3) + 1}`);

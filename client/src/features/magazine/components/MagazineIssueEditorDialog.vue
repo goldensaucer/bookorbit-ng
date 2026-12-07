@@ -1,0 +1,272 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { RotateCcw } from '@lucide/vue'
+import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import {
+  MAGAZINE_ISSUE_DATE_PRECISIONS,
+  MAGAZINE_ISSUE_KINDS,
+  MAGAZINE_ISSUE_LABEL_MAX_LENGTH,
+  type BookDetail,
+  type MagazineIssue,
+} from '@bookorbit/types'
+import { Input } from '@/components/ui/input'
+import { Select } from '@/components/ui/select'
+import { formatDate } from '@/i18n/formatters'
+import { useMagazineIssueEditor } from '../composables/useMagazineIssueEditor'
+import { automaticIssueLabel, issueFormFrom, issueFormProblems, issueInputFromForm, type IssueForm } from '../lib/issue-form'
+
+const props = defineProps<{
+  open: boolean
+  bookId: number
+  /** The magazine's name, shown under the title. */
+  magazine: string | null
+  issue: MagazineIssue | null
+  /** The year a blank form starts in, such as the book's published year. */
+  fallbackYear: number | null
+}>()
+
+const emit = defineEmits<{
+  close: []
+  saved: [BookDetail]
+}>()
+
+const { t } = useI18n()
+const editor = useMagazineIssueEditor()
+const form = ref<IssueForm>(issueFormFrom(props.issue, props.fallbackYear))
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) return
+    form.value = issueFormFrom(props.issue, props.fallbackYear)
+    editor.clearFailure()
+  },
+)
+
+const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1)
+const SEASONS = [
+  { month: '1', key: 'winterStart' },
+  { month: '3', key: 'spring' },
+  { month: '6', key: 'summer' },
+  { month: '9', key: 'autumn' },
+  { month: '12', key: 'winterEnd' },
+] as const
+const QUARTERS = ['1', '2', '3', '4'] as const
+
+const monthOptions = computed(() =>
+  MONTHS.map((month) => ({ value: String(month), label: formatDate(new Date(Date.UTC(2024, month - 1, 1)), { month: 'long', timeZone: 'UTC' }) })),
+)
+const problems = computed(() => issueFormProblems(form.value))
+const input = computed(() => issueInputFromForm(form.value))
+const automaticLabel = computed(() => automaticIssueLabel(form.value))
+const shownLabel = computed(() => form.value.label.trim() || automaticLabel.value)
+const usesYear = computed(() => form.value.precision !== '' && form.value.precision !== 'day')
+const isHandEdited = computed(() => props.issue?.source === 'manual')
+const failureMessage = computed(() => (editor.failure.value ? t(`book.detail.details.issueEditor.failed.${editor.failure.value}`) : null))
+
+function handleOpenChange(open: boolean) {
+  if (!open && !editor.busy.value) emit('close')
+}
+
+function handleCancel() {
+  emit('close')
+}
+
+function handleUseAutomaticLabel() {
+  form.value.label = ''
+}
+
+async function handleSave() {
+  if (!input.value) return
+  const updated = await editor.save(props.bookId, input.value)
+  if (updated) emit('saved', updated)
+}
+
+async function handleReset() {
+  const updated = await editor.reset(props.bookId)
+  if (updated) emit('saved', updated)
+}
+</script>
+
+<template>
+  <DialogRoot :open="props.open" @update:open="handleOpenChange">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-50 bg-scrim" />
+      <DialogContent
+        class="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-xl"
+        data-testid="magazine-issue-editor"
+      >
+        <DialogTitle class="text-base font-semibold text-foreground">{{ t('book.detail.details.issueEditor.title') }}</DialogTitle>
+        <DialogDescription class="mt-1 text-sm text-muted-foreground">
+          {{ props.magazine ?? t('book.detail.details.issueEditor.description') }}
+        </DialogDescription>
+
+        <form class="mt-4 flex flex-col gap-4" @submit.prevent="handleSave">
+          <div class="flex flex-col gap-1.5">
+            <label for="issue-editor-precision" class="text-xs font-medium text-muted-foreground">{{
+              t('book.detail.details.issueEditor.date')
+            }}</label>
+            <Select id="issue-editor-precision" v-model="form.precision" data-testid="issue-editor-precision">
+              <option value="">{{ t('book.detail.details.issueEditor.precision.none') }}</option>
+              <option v-for="precision in MAGAZINE_ISSUE_DATE_PRECISIONS" :key="precision" :value="precision">
+                {{ t(`book.detail.details.issueEditor.precision.${precision}`) }}
+              </option>
+            </Select>
+            <div v-if="form.precision !== ''" class="flex gap-2">
+              <Input
+                v-if="form.precision === 'day'"
+                v-model="form.day"
+                type="date"
+                :aria-label="t('book.detail.details.issueEditor.day')"
+                :aria-invalid="problems.date"
+                data-testid="issue-editor-day"
+              />
+              <Select
+                v-if="form.precision === 'month'"
+                v-model="form.month"
+                :aria-label="t('book.detail.details.issueEditor.month')"
+                data-testid="issue-editor-month"
+              >
+                <option v-for="option in monthOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </Select>
+              <Select v-if="form.precision === 'season'" v-model="form.season" :aria-label="t('book.detail.details.issueEditor.season')">
+                <option v-for="season in SEASONS" :key="season.month" :value="season.month">
+                  {{ t(`book.detail.details.issueEditor.seasons.${season.key}`) }}
+                </option>
+              </Select>
+              <Select v-if="form.precision === 'quarter'" v-model="form.quarter" :aria-label="t('book.detail.details.issueEditor.quarter')">
+                <option v-for="quarter in QUARTERS" :key="quarter" :value="quarter">
+                  {{ t('book.detail.details.issueEditor.quarterOption', { quarter }) }}
+                </option>
+              </Select>
+              <Input
+                v-if="form.precision === 'week'"
+                v-model="form.week"
+                inputmode="numeric"
+                class="w-24"
+                :aria-label="t('book.detail.details.issueEditor.week')"
+                :placeholder="t('book.detail.details.issueEditor.week')"
+                :aria-invalid="problems.date"
+              />
+              <Input
+                v-if="usesYear"
+                v-model="form.year"
+                inputmode="numeric"
+                maxlength="4"
+                class="w-24"
+                :aria-label="t('book.detail.details.issueEditor.year')"
+                :placeholder="t('book.detail.details.issueEditor.year')"
+                :aria-invalid="problems.date"
+                data-testid="issue-editor-year"
+              />
+            </div>
+            <p v-if="problems.date" class="text-xs text-destructive" role="alert">{{ t('book.detail.details.issueEditor.dateInvalid') }}</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="flex flex-col gap-1.5">
+              <label for="issue-editor-number" class="text-xs font-medium text-muted-foreground">{{
+                t('book.detail.details.issueEditor.number')
+              }}</label>
+              <Input
+                id="issue-editor-number"
+                v-model="form.issueNumber"
+                inputmode="numeric"
+                :aria-invalid="problems.issueNumber"
+                data-testid="issue-editor-number"
+              />
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label for="issue-editor-volume" class="text-xs font-medium text-muted-foreground">{{
+                t('book.detail.details.issueEditor.volume')
+              }}</label>
+              <Input
+                id="issue-editor-volume"
+                v-model="form.issueVolume"
+                inputmode="numeric"
+                :aria-invalid="problems.issueVolume"
+                data-testid="issue-editor-volume"
+              />
+            </div>
+            <p v-if="problems.issueNumber || problems.issueVolume" class="col-span-2 text-xs text-destructive" role="alert">
+              {{ t('book.detail.details.issueEditor.numberInvalid') }}
+            </p>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <label for="issue-editor-kind" class="text-xs font-medium text-muted-foreground">{{ t('book.detail.details.issueEditor.kind') }}</label>
+            <Select id="issue-editor-kind" v-model="form.kind" data-testid="issue-editor-kind">
+              <option v-for="kind in MAGAZINE_ISSUE_KINDS" :key="kind" :value="kind">
+                {{ kind === 'regular' ? t('book.detail.details.issueEditor.regularKind') : t(`book.detail.details.issueKinds.${kind}`) }}
+              </option>
+            </Select>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-baseline justify-between gap-2">
+              <label for="issue-editor-label" class="text-xs font-medium text-muted-foreground">{{
+                t('book.detail.details.issueEditor.label')
+              }}</label>
+              <button
+                v-if="form.label.trim()"
+                type="button"
+                class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                @click="handleUseAutomaticLabel"
+              >
+                {{ t('book.detail.details.issueEditor.useAutomaticLabel') }}
+              </button>
+            </div>
+            <Input
+              id="issue-editor-label"
+              v-model="form.label"
+              :maxlength="MAGAZINE_ISSUE_LABEL_MAX_LENGTH"
+              :placeholder="automaticLabel ?? t('book.detail.details.issueEditor.noLabel')"
+              data-testid="issue-editor-label"
+            />
+            <p class="text-xs text-muted-foreground" data-testid="issue-editor-shown-as">
+              {{ t('book.detail.details.issueEditor.shownAs', { label: shownLabel ?? t('book.detail.details.issueEditor.noLabel') }) }}
+            </p>
+          </div>
+
+          <p v-if="failureMessage" class="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
+            {{ failureMessage }}
+          </p>
+
+          <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+            <button
+              v-if="isHandEdited"
+              type="button"
+              class="inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+              :title="t('book.detail.details.issueEditor.resetHint')"
+              :disabled="editor.busy.value"
+              data-testid="issue-editor-reset"
+              @click="handleReset"
+            >
+              <RotateCcw class="size-3.5" />
+              {{ t('book.detail.details.issueEditor.reset') }}
+            </button>
+            <div class="flex flex-col-reverse gap-2 sm:ms-auto sm:flex-row">
+              <button
+                type="button"
+                class="h-9 rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="editor.busy.value"
+                @click="handleCancel"
+              >
+                {{ t('common.cancel') }}
+              </button>
+              <button
+                type="submit"
+                class="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="editor.busy.value || input === null"
+                data-testid="issue-editor-save"
+              >
+                {{ editor.busy.value ? t('book.detail.details.saving') : t('common.save') }}
+              </button>
+            </div>
+          </div>
+        </form>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
+</template>

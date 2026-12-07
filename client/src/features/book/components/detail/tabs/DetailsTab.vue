@@ -115,6 +115,7 @@ import ReadAloudSparkles from '@/features/read-aloud/components/ReadAloudSparkle
 import { useReadAloudInvite } from '@/features/read-aloud/composables/useReadAloudInvite'
 import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
 import { coverSeriesIndex, magazineNameWithIssue } from '@/features/magazine/lib/issue-label'
+import MagazineIssueEditorDialog from '@/features/magazine/components/MagazineIssueEditorDialog.vue'
 
 type FileProgress = {
   percentage: number
@@ -1080,6 +1081,20 @@ const isMagazine = computed(
 const magazineIssueKindLabel = computed(() =>
   magazineIssue.value && magazineIssue.value.kind !== 'regular' ? t(`book.detail.details.issueKinds.${magazineIssue.value.kind}`) : null,
 )
+const issueEditorOpen = ref(false)
+
+function openIssueEditor() {
+  issueEditorOpen.value = true
+}
+
+function closeIssueEditor() {
+  issueEditorOpen.value = false
+}
+
+function handleIssueSaved(updated: BookDetail) {
+  issueEditorOpen.value = false
+  emit('saved', updated)
+}
 /**
  * A month or season issue is dated the 1st; printing that day would claim a precision the issue does not have.
  * The label names the date first and any number after it ("June 2024 #142", "March 1991 Vol. 22").
@@ -2278,13 +2293,28 @@ watch(
 
         <dl class="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div
-            v-if="magazineIssue?.label"
+            v-if="isMagazine"
             class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0"
             data-testid="details-magazine-issue"
           >
             <dt class="shrink-0 text-[11px] font-medium text-muted-foreground">{{ t('book.detail.details.issue') }}</dt>
-            <dd class="truncate text-[13px] font-medium">
-              {{ magazineIssue.label }}<span v-if="magazineIssueKindLabel" class="text-muted-foreground"> · {{ magazineIssueKindLabel }}</span>
+            <dd class="flex min-w-0 items-center gap-1.5">
+              <span class="truncate text-[13px] font-medium">
+                <template v-if="magazineIssue?.label">
+                  {{ magazineIssue.label }}<span v-if="magazineIssueKindLabel" class="text-muted-foreground"> · {{ magazineIssueKindLabel }}</span>
+                </template>
+                <template v-else>{{ magazineIssueKindLabel ?? '-' }}</template>
+              </span>
+              <button
+                v-if="canEditMetadata"
+                class="p-0.5 rounded-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                :title="t('book.detail.details.issueEditor.open')"
+                :aria-label="t('book.detail.details.issueEditor.open')"
+                data-testid="details-magazine-issue-edit"
+                @click="openIssueEditor"
+              >
+                <Pencil class="size-3" />
+              </button>
             </dd>
           </div>
           <div class="flex items-baseline justify-between gap-3 border-b border-border py-[6px] last:border-b-0">
@@ -2585,6 +2615,17 @@ watch(
     :current-library-id="book.libraryId"
     @update:open="handleMoveOpenChange"
     @moved="handleBookMoved"
+  />
+
+  <MagazineIssueEditorDialog
+    v-if="isMagazine && canEditMetadata"
+    :open="issueEditorOpen"
+    :book-id="book.id"
+    :magazine="book.seriesName"
+    :issue="magazineIssue"
+    :fallback-year="book.publishedYear"
+    @close="closeIssueEditor"
+    @saved="handleIssueSaved"
   />
 
   <LinkBooksSheet

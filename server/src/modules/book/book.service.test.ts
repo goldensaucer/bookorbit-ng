@@ -137,6 +137,7 @@ function makeService(
     seriesMemberships?: unknown;
     seriesExpectedCount?: unknown;
     metadataExtraction?: unknown;
+    magazineMetadata?: unknown;
   } = {},
 ) {
   const bookRepo = {
@@ -380,6 +381,7 @@ function makeService(
     undefined,
     undefined,
     bookChanges as never,
+    overrides.magazineMetadata as never,
   );
 
   return {
@@ -1915,6 +1917,32 @@ describe('BookService', () => {
         write: { status: 'success', fieldsWritten: ['title'], durationMs: 12 },
         libraryAutoWriteEnabled: true,
       });
+    });
+
+    it('updateMetadata stores an edited magazine issue in the same save, and counts it as a change on its own', async () => {
+      const magazineMetadata = { upsertManual: vi.fn().mockResolvedValue(undefined) };
+      const { service, bookRepo, embedder, fileRenameService, fileWriteService } = makeService({ magazineMetadata });
+      vi.spyOn(service, 'verifyBookAccess').mockResolvedValue(undefined);
+      vi.spyOn(service, 'getDetail').mockResolvedValue({ id: 5 } as never);
+      fileWriteService.findLibraryWriteSettingsForBook.mockResolvedValue({ fileWriteEnabled: false, fileRenameEnabled: true });
+      const issue = {
+        issueDate: '2024-02-01',
+        precision: 'month' as const,
+        issueNumber: null,
+        issueVolume: null,
+        kind: 'special' as const,
+        label: 'February 2024',
+        source: 'manual' as const,
+      };
+
+      await service.updateMetadata(5, {}, makeUser(), { magazineIssue: issue });
+
+      expect(bookRepo.withTransaction).toHaveBeenCalledTimes(1);
+      expect(magazineMetadata.upsertManual).toHaveBeenCalledWith(5, issue, expect.anything());
+      expect(bookRepo.updateMetadataFields).not.toHaveBeenCalled();
+      expect(bookRepo.touchUpdatedAt).toHaveBeenCalledWith([5], expect.anything());
+      expect(embedder.embedBook).toHaveBeenCalledWith(5);
+      expect(fileRenameService.scheduleRename).toHaveBeenCalled();
     });
 
     it('updateAddedAt stores the selected date in the user timezone and returns updated detail', async () => {

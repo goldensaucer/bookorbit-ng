@@ -85,6 +85,7 @@ import sharp from 'sharp';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { readFile, stat } from 'fs/promises';
 import { Logger } from '@nestjs/common';
+import type { MagazineIssue } from '@bookorbit/types';
 
 import { authors, bookAuthors, bookGenres, bookTags, genres, tags } from '../../db/schema';
 import { extractCbzMetadata, type ParsedCbzMetadata } from './lib/cbz-metadata';
@@ -228,7 +229,7 @@ describe('MetadataService', () => {
       };
       embedder?: { embedBook: ReturnType<typeof vi.fn> } | null;
       seriesExpectedCount?: { record: ReturnType<typeof vi.fn> };
-      magazineMetadataRepository?: { upsertDetected: ReturnType<typeof vi.fn> };
+      magazineMetadataRepository?: { upsertDetected: ReturnType<typeof vi.fn>; findManual: ReturnType<typeof vi.fn> };
       coverStore?: {
         mediaFor?: ReturnType<typeof vi.fn>;
         chooseWriteMedium?: ReturnType<typeof vi.fn>;
@@ -294,12 +295,22 @@ describe('MetadataService', () => {
   describe('extractAndSaveMagazineIssue', () => {
     const sources = [{ key: 'cbr', absolutePath: '/magazines/Nintendo Power/Volume 22.cbr', format: 'cbr' }];
 
-    function setUp() {
-      const magazineMetadataRepository = { upsertDetected: vi.fn().mockResolvedValue(true) };
+    function setUp(manual: { issue: MagazineIssue; seriesIndex: string | null } | null = null) {
+      const magazineMetadataRepository = { upsertDetected: vi.fn().mockResolvedValue(true), findManual: vi.fn().mockResolvedValue(manual) };
       const service = makeService({}, undefined, { magazineMetadataRepository });
       const saveWithRegex = vi.spyOn(service, 'extractAndSaveWithRegex').mockResolvedValue(undefined);
       return { service, saveWithRegex, upsertDetected: magazineMetadataRepository.upsertDetected };
     }
+
+    const handEdited: MagazineIssue = {
+      issueDate: '1988-11-01',
+      precision: 'month',
+      issueNumber: null,
+      issueVolume: '3',
+      kind: 'regular',
+      label: 'November 1988 Vol. 3',
+      source: 'manual',
+    };
 
     afterEach(() => vi.restoreAllMocks());
 
@@ -352,6 +363,40 @@ describe('MetadataService', () => {
         ['regex'],
       );
       expect(upsertDetected).toHaveBeenLastCalledWith(7, expect.objectContaining({ label: 'March 1991 Vol. 22' }), 'embedded');
+    });
+
+    it('keeps an issue edited by hand on a scan, in the order its edit gave it, without opening the archive', async () => {
+      const { service, saveWithRegex, upsertDetected } = setUp({ issue: handEdited, seriesIndex: '3' });
+
+      await service.extractAndSaveMagazineIssue(7, sources, parseMagazinePath('Nintendo Power/Volume 03.cbr'));
+
+      expect(mockReadArchivePageFolders).not.toHaveBeenCalled();
+      expect(saveWithRegex).toHaveBeenCalledWith(
+        7,
+        sources,
+        {
+          title: 'Nintendo Power - November 1988 Vol. 3',
+          seriesName: 'Nintendo Power',
+          seriesIndex: '3',
+          publishedYear: 1988,
+          publishedDate: '1988-11-01',
+        },
+        ['regex'],
+      );
+      expect(upsertDetected).not.toHaveBeenCalled();
+    });
+
+    it('keeps an issue edited by hand on a re-read, ordered by date when its edit ordered it so', async () => {
+      const { service, upsertDetected } = setUp({ issue: { ...handEdited, issueVolume: null, label: 'November 1988' }, seriesIndex: '1988.1100' });
+      const applyRules = vi.spyOn(service, 'applyRegexMetadataRules').mockResolvedValueOnce('updated').mockResolvedValueOnce('unchanged');
+
+      await expect(service.applyMagazineIssue(7, sources, parseMagazinePath('Nintendo Power/Volume 03.cbr'))).resolves.toBe('updated');
+      await expect(service.applyMagazineIssue(7, sources, parseMagazinePath('Nintendo Power/Volume 03.cbr'))).resolves.toBe('unchanged');
+
+      expect(applyRules).toHaveBeenCalledWith(7, [], expect.objectContaining({ title: 'Nintendo Power - November 1988', seriesIndex: '1988.1100' }), [
+        'regex',
+      ]);
+      expect(upsertDetected).not.toHaveBeenCalled();
     });
 
     it('never opens the archive when the path already dates the issue', async () => {

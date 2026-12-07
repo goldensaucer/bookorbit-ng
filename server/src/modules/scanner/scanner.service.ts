@@ -2630,6 +2630,24 @@ export class ScannerService implements OnApplicationBootstrap {
   }
 
   /**
+   * Re-reads one book of a magazine library from its path, writing only what the issue decides,
+   * as "Re-read issue details" does for a whole library. For an issue whose hand edit was dropped.
+   */
+  async reapplyMagazineIssue(bookId: number): Promise<LibraryRulesOutcome> {
+    const book = await this.scannerRepo.findBookById(bookId);
+    if (!book) return 'skipped';
+    const settings = await this.scannerRepo.findLibrarySettings(book.libraryId);
+    if (settings?.contentType !== 'magazines') return 'skipped';
+    const files = await this.scannerRepo.findBookFilesByBookId(bookId);
+    const context = createRegexScanContext(settings.regexMetadata, settings.contentType);
+    return this.applyLibraryRulesToBook(book, files, {
+      config: context.config,
+      precedence: settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
+      magazines: true,
+    });
+  }
+
+  /**
    * Re-reads an issue from its path, and for an archive the folder holding its pages. A missing file
    * is reported rather than read as an archive without folders, which would drop a date found before.
    */

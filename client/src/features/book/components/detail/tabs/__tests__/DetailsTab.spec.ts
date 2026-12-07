@@ -35,6 +35,7 @@ vi.mock('@/features/library/composables/useLibraries', () => ({
     libraries: ref([
       { id: 1, accessLevel: 'editor' },
       { id: 2, accessLevel: 'viewer' },
+      { id: 3, accessLevel: 'editor', contentType: 'magazines' },
     ]),
   }),
 }))
@@ -42,6 +43,18 @@ vi.mock('@/features/library/composables/useLibraries', () => ({
 vi.mock('@/features/auth/composables/usePermissions', () => ({
   usePermissions: () => ({ hasPermission: mocks.hasPermission, isSuperuser: { value: false }, isDemoRestrictedAccount: { value: false } }),
 }))
+
+vi.mock('@/features/magazine/components/MagazineIssueEditorDialog.vue', async () => {
+  const { defineComponent } = await import('vue')
+  return {
+    default: defineComponent({
+      name: 'MagazineIssueEditorDialog',
+      props: ['open', 'bookId', 'magazine', 'issue', 'fallbackYear'],
+      emits: ['close', 'saved'],
+      template: '<div data-testid="issue-editor-stub" />',
+    }),
+  }
+})
 
 vi.mock('@/features/auth/composables/useAuth', () => ({
   useAuth: () => ({ user: mocks.user }),
@@ -687,6 +700,54 @@ describe('DetailsTab cover surface', () => {
     const publishedRow = wrapper.findAll('dl > div').find((row) => row.find('dt').text() === 'Published')
     expect(wrapper.get('[data-testid="details-magazine-issue"] dd').text()).toBe(label)
     expect(publishedRow?.get('dd').text()).toBe(published)
+  })
+
+  it('shows the issue row for a magazine file whose name gave no issue, with an edit button for editors only', async () => {
+    const wrapper = mountDetails(makeBook({ libraryId: 3, magazineIssue: null }))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="details-magazine-issue"] dd').text()).toBe('-')
+    expect(wrapper.find('[data-testid="details-magazine-issue-edit"]').exists()).toBe(true)
+
+    mocks.hasPermission.mockReturnValue(false)
+    const reader = mountDetails(makeBook({ libraryId: 3, magazineIssue: null }))
+    await flushPromises()
+    expect(reader.find('[data-testid="details-magazine-issue"]').exists()).toBe(true)
+    expect(reader.find('[data-testid="details-magazine-issue-edit"]').exists()).toBe(false)
+  })
+
+  it('leaves the issue row off a book outside a magazine library', async () => {
+    const wrapper = mountDetails(makeBook())
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="details-magazine-issue"]').exists()).toBe(false)
+  })
+
+  it('opens the issue editor on the issue and passes the book it saved up', async () => {
+    const issue = {
+      issueDate: '2024-03-01',
+      precision: 'month',
+      issueNumber: null,
+      issueVolume: null,
+      kind: 'regular',
+      label: 'March 2024',
+      source: 'path',
+    } as const
+    const book = makeBook({ libraryId: 3, seriesName: 'Wired', publishedYear: 2024, magazineIssue: issue })
+    const wrapper = mountDetails(book)
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'MagazineIssueEditorDialog' }).props('open')).toBe(false)
+
+    await wrapper.get('[data-testid="details-magazine-issue-edit"]').trigger('click')
+    await flushPromises()
+    const editor = wrapper.findComponent({ name: 'MagazineIssueEditorDialog' })
+    expect(editor.props()).toMatchObject({ open: true, bookId: 12, magazine: 'Wired', issue, fallbackYear: 2024 })
+
+    const saved = { ...book, title: 'Wired - June 2024' }
+    editor.vm.$emit('saved', saved)
+    await flushPromises()
+    expect(wrapper.emitted('saved')).toEqual([[saved]])
+    expect(wrapper.findComponent({ name: 'MagazineIssueEditorDialog' }).props('open')).toBe(false)
   })
 
   it('renders community rating badges with score and tooltip per provider', async () => {

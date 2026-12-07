@@ -1,6 +1,7 @@
 import {
   formatMagazineIssueKey,
   formatSeriesIndex,
+  isMagazineIssueOrderedByNumber,
   type MagazineIssue,
   type MetadataSeriesMembership,
   type SeriesUnit,
@@ -102,7 +103,9 @@ export function buildPatternTokens(input: PatternTokenInput): Record<string, str
   if (narrators.length > 0) tokens['narrators'] = narrators.join(', ');
   if (format.toLowerCase() === 'epub' && mediaOverlayAvailable === true) tokens['readaloud'] = 'readaloud';
   if (metadata.magazineIssue) {
-    const issue = formatMagazineIssueKey(metadata.magazineIssue);
+    // The series index says how the issue's run orders it, which an issue edited by hand does not record.
+    const orderedByNumber = metadata.seriesIndex != null ? isMagazineIssueOrderedByNumber(metadata.seriesIndex, metadata.magazineIssue) : undefined;
+    const issue = formatMagazineIssueKey(metadata.magazineIssue, { orderedByNumber });
     if (issue) tokens['issue'] = issue;
     if (metadata.magazineIssue.label) tokens['issueLabel'] = metadata.magazineIssue.label;
   }

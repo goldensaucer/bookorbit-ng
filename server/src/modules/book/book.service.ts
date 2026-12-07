@@ -95,7 +95,7 @@ import type {
   WriteResult,
   EpubMediaOverlayCapability,
 } from '@bookorbit/types';
-import type { BookIsbnCandidates, ContentFilterRules, LinkedBookSummary } from '@bookorbit/types';
+import type { BookIsbnCandidates, ContentFilterRules, LinkedBookSummary, MagazineIssue } from '@bookorbit/types';
 import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { assembleBookCards, assembleCollapsedBookCards } from './utils/assemble-book-cards';
 import type { RequestUser } from '../../common/types/request-user';
@@ -2175,7 +2175,7 @@ export class BookService {
     id: number,
     dto: UpdateBookMetadataDto,
     user: RequestUser,
-    options: { postSaveMode?: PostMetadataSaveMode; chaptersSource?: AudiobookChapterSource } = {},
+    options: { postSaveMode?: PostMetadataSaveMode; chaptersSource?: AudiobookChapterSource; magazineIssue?: MagazineIssue } = {},
   ): Promise<MetadataSaveResult> {
     const event = 'book.update_metadata';
     const startedAt = Date.now();
@@ -2186,6 +2186,7 @@ export class BookService {
       const { detail, scalarFieldCount, write, libraryAutoWriteEnabled } = await this.persistMetadataUpdate(id, dto, user, {
         postSaveMode: options.postSaveMode ?? 'schedule',
         chaptersSource: options.chaptersSource,
+        magazineIssue: options.magazineIssue,
       });
       this.logger.log(
         `[${event}] [end] bookId=${id} durationMs=${Date.now() - startedAt} scalarFields=${scalarFieldCount} authorsUpdated=${dto.authors !== undefined} narratorsUpdated=${dto.audioMetadata?.narrators !== undefined} genresUpdated=${dto.genres !== undefined} tagsUpdated=${dto.tags !== undefined} audioMetadataUpdated=${dto.audioMetadata !== undefined} comicMetadataUpdated=${dto.comicMetadata !== undefined} customMetadataUpdated=${dto.customMetadata !== undefined} - metadata update completed`,
@@ -2255,7 +2256,13 @@ export class BookService {
     id: number,
     dto: UpdateBookMetadataDto,
     user: RequestUser,
-    options: { lockedFields?: readonly string[]; postSaveMode?: PostMetadataSaveMode; chaptersSource?: AudiobookChapterSource } = {},
+    options: {
+      lockedFields?: readonly string[];
+      postSaveMode?: PostMetadataSaveMode;
+      chaptersSource?: AudiobookChapterSource;
+      /** A magazine issue someone edited, stored with the book fields it moves. */
+      magazineIssue?: MagazineIssue;
+    } = {},
   ): Promise<{
     detail: BookDetailDto;
     scalarFieldCount: number;
@@ -2324,8 +2331,12 @@ export class BookService {
     // Scalar edits and series memberships already move updatedAt; these lists replace rows in their own tables.
     const touchesUpdatedAt =
       scalarFieldCount === 0 &&
-      (dto.authors !== undefined || dto.genres !== undefined || dto.tags !== undefined || dto.audioMetadata?.narrators !== undefined);
-    const hasMetadataUpdate = Object.keys(dto).length > 0;
+      (dto.authors !== undefined ||
+        dto.genres !== undefined ||
+        dto.tags !== undefined ||
+        dto.audioMetadata?.narrators !== undefined ||
+        options.magazineIssue !== undefined);
+    const hasMetadataUpdate = Object.keys(dto).length > 0 || options.magazineIssue !== undefined;
     const customMetadataLibraryId = dto.customMetadata !== undefined ? await this.bookRepo.findLibraryIdByBookId(id) : null;
     if (dto.customMetadata !== undefined && customMetadataLibraryId === null) throw new NotFoundException(`Book ${id} not found`);
     let replacedAuthorIds: number[] = [];
@@ -2360,6 +2371,10 @@ export class BookService {
         await this.comicMetadataService.upsert(id, dto.comicMetadata, tx);
       }
       this.throwIfMetadataUpdateFailpoint('afterComicMetadataUpsert');
+
+      if (options.magazineIssue) {
+        await this.magazineMetadata?.upsertManual(id, options.magazineIssue, tx);
+      }
 
       if (dto.authors !== undefined) {
         replacedAuthorIds = await this.metadataService.replaceAuthors(
@@ -2424,6 +2439,7 @@ export class BookService {
       this.embedder?.embedBook(id).catch((err: Error) => this.logger.warn(`Embedding failed for book ${id}: ${err.message}`));
       const hasRenameRelevantField =
         dto.seriesMemberships !== undefined ||
+        options.magazineIssue !== undefined ||
         Array.from(RENAME_RELEVANT_FIELDS).some((field) => (dto as Record<string, unknown>)[field] !== undefined);
       const postSaveMode = options.postSaveMode ?? 'schedule';
       if (postSaveMode === 'sync') {

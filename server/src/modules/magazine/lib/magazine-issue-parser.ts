@@ -1,4 +1,12 @@
-import type { MagazineIssueDatePrecision, MagazineIssueKind, MagazineIssueParse } from '@bookorbit/types';
+import {
+  magazineIssueNumberLabel,
+  magazineIssueSortKey,
+  type MagazineIssueDatePrecision,
+  type MagazineIssueKind,
+  type MagazineIssueParse,
+} from '@bookorbit/types';
+
+export { magazineIssueSortKey };
 
 import { isPublishedYear } from '../../../common/utils/published-date.utils';
 
@@ -319,35 +327,7 @@ function folderFacts(folders: string[]): { name: string | null; year: number | n
 }
 
 function issueLabel(date: DateHit | null, issueNumber: string | null, issueVolume: string | null): string | null {
-  const numberLabel =
-    issueVolume && issueNumber
-      ? `Vol. ${issueVolume} No. ${issueNumber}`
-      : issueNumber
-        ? `#${issueNumber}`
-        : issueVolume
-          ? `Vol. ${issueVolume}`
-          : null;
-  return [date?.label, numberLabel].filter(Boolean).join(' ') || null;
-}
-
-/**
- * Series indexes sort as [whole, fraction] with both parts compared as numbers, so the fraction is
- * always four digits: `2024.0300` (March) sorts before `2024.0318` (a week) and `2024.1100`.
- */
-export function magazineIssueSortKey(issue: Pick<MagazineIssueParse, 'issueDate' | 'precision' | 'issueNumber' | 'issueVolume'>): string | null {
-  if (issue.issueDate && issue.precision) {
-    const [year, month, day] = issue.issueDate.split('-');
-    if (issue.precision === 'year') {
-      const number = Number(issue.issueNumber);
-      const position = Number.isInteger(number) && number >= 1 && number <= 9999 ? String(number).padStart(4, '0') : '0000';
-      return `${year}.${position}`;
-    }
-    return `${year}.${month}${issue.precision === 'day' || issue.precision === 'week' ? day : '00'}`;
-  }
-  const number = issue.issueNumber && /^\d+$/.test(issue.issueNumber) ? issue.issueNumber : null;
-  const volume = issue.issueVolume && /^\d+$/.test(issue.issueVolume) ? issue.issueVolume : null;
-  if (number && volume && number.length <= 4) return `${volume}.${number.padStart(4, '0')}`;
-  return number ?? volume;
+  return [date?.label, magazineIssueNumberLabel(issueNumber, issueVolume)].filter(Boolean).join(' ') || null;
 }
 
 /**

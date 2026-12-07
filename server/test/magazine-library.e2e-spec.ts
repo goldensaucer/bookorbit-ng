@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'fs/promises';
 
 import { eq } from 'drizzle-orm';
 
-import type { BookCard, MagazineIssuePreview, SeriesBooksPage, SeriesPage } from '@bookorbit/types';
+import type { BookCard, MagazineIssueInput, MagazineIssuePreview, SeriesBooksPage, SeriesPage } from '@bookorbit/types';
 
 import { normalizeMetadataTextKey } from '../src/common/utils/metadata-text-normalize.utils';
 import * as schema from '../src/db/schema';
@@ -207,5 +207,29 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
     const reader = await createUserAndLogin(ctx);
     expect((await request(reader.accessToken)).statusCode).toBe(403);
+  });
+
+  it('lets only editors edit an issue, and only in a magazine library', async () => {
+    const magazines = await createLibraryWithFolder(ctx, { name: `magazines-${randomUUID()}` });
+    await ctx.db.update(schema.libraries).set({ contentType: 'magazines' }).where(eq(schema.libraries.id, magazines.libraryId));
+    const books = await createLibraryWithFolder(ctx, { name: `books-${randomUUID()}` });
+    const [issueId] = (await seedSeries(magazines, 'Locked Monthly', ['2025.0100'])).bookIds;
+    const [bookId] = (await seedSeries(books, 'Plain Saga', ['1'])).bookIds;
+    const payload: MagazineIssueInput = {
+      issueDate: '2025-02-01',
+      precision: 'month',
+      issueNumber: null,
+      issueVolume: null,
+      kind: 'regular',
+      label: null,
+    };
+    const edit = (accessToken: string, id: number, body: object = payload) =>
+      ctx.app.inject({ method: 'PUT', url: `/api/v1/books/${id}/magazine-issue`, headers: authHeader(accessToken), payload: body });
+    const reader = await createUserAndLogin(ctx);
+
+    expect((await edit(reader.accessToken, issueId!)).statusCode).toBe(403);
+    expect((await edit(admin.accessToken, bookId!)).statusCode).toBe(400);
+    expect((await edit(admin.accessToken, issueId!, { ...payload, issueDate: '2025-02-14' })).statusCode).toBe(400);
+    expect((await edit(admin.accessToken, issueId!, { ...payload, kind: 'bonus' })).statusCode).toBe(400);
   });
 });

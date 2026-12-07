@@ -32,6 +32,7 @@ import { AudiobookChaptersService } from '../audiobook-chapters/audiobook-chapte
 import { BookEmbedderService } from '../embedding/book-embedder.service';
 import { BookMetadataLockService } from '../book-metadata-lock/book-metadata-lock.service';
 import { magazineIssueMetadataFields } from '../magazine/lib/magazine-issue-metadata';
+import { manualIssueAsParse } from '../magazine/lib/magazine-issue-edit';
 import { withArchiveFolderDate } from '../magazine/lib/magazine-issue-parser';
 import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { ComicMetadataRepository } from './comic-metadata.repository';
@@ -207,6 +208,11 @@ export class MetadataService {
    * series and date, the way a regex rule ranked first does; everything else still comes from the file.
    */
   async extractAndSaveMagazineIssue(bookId: number, sources: MetadataSourceFile[], issue: MagazineIssueParse): Promise<void> {
+    const handEdited = await this.handEditedIssue(bookId, issue);
+    if (handEdited) {
+      await this.extractAndSaveWithRegex(bookId, sources, magazineIssueMetadataFields(handEdited), MAGAZINE_ISSUE_PRECEDENCE);
+      return;
+    }
     const archiveDated = await this.issueWithArchiveDate(issue, sources);
     const detected = archiveDated ?? issue;
     await this.extractAndSaveWithRegex(bookId, sources, magazineIssueMetadataFields(detected), MAGAZINE_ISSUE_PRECEDENCE);
@@ -218,11 +224,22 @@ export class MetadataService {
    * own metadata is not read: a re-read of a whole library lists archive folders at most.
    */
   async applyMagazineIssue(bookId: number, sources: MetadataSourceFile[], issue: MagazineIssueParse): Promise<'updated' | 'unchanged'> {
+    const handEdited = await this.handEditedIssue(bookId, issue);
+    if (handEdited) {
+      const written = await this.applyRegexMetadataRules(bookId, [], magazineIssueMetadataFields(handEdited), MAGAZINE_ISSUE_PRECEDENCE);
+      return written === 'updated' ? 'updated' : 'unchanged';
+    }
     const archiveDated = await this.issueWithArchiveDate(issue, sources);
     const detected = archiveDated ?? issue;
     const written = await this.applyRegexMetadataRules(bookId, [], magazineIssueMetadataFields(detected), MAGAZINE_ISSUE_PRECEDENCE);
     const issueChanged = (await this.magazineMetadataRepository?.upsertDetected(bookId, detected, archiveDated ? 'embedded' : 'path')) ?? false;
     return written === 'updated' || issueChanged ? 'updated' : 'unchanged';
+  }
+
+  /** An issue someone edited decides its book's fields on every later read; the path still names the magazine. */
+  private async handEditedIssue(bookId: number, read: MagazineIssueParse): Promise<MagazineIssueParse | null> {
+    const manual = await this.magazineMetadataRepository?.findManual(bookId);
+    return manual ? manualIssueAsParse(manual.issue, read.magazineName, manual.seriesIndex) : null;
   }
 
   /** Scans numbered by volume often carry their date only in the folder inside the archive. */

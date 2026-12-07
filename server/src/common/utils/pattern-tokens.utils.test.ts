@@ -272,6 +272,27 @@ describe('pattern-tokens.utils', () => {
       );
     });
 
+    it('names an issue edited by hand in the order its series index records', () => {
+      const issue = {
+        issueDate: '1988-11-01',
+        precision: 'month' as const,
+        issueNumber: null,
+        issueVolume: '3',
+        kind: 'regular' as const,
+        label: 'November 1988 Vol. 3',
+        source: 'manual' as const,
+      };
+      const issueKey = (seriesIndex: string) =>
+        buildPatternTokens({
+          metadata: { seriesName: 'Nintendo Power', seriesIndex, magazineIssue: issue },
+          originalStem: 'Volume 03',
+          format: 'cbr',
+        })['issue'];
+
+      expect(issueKey('3')).toBe('Vol. 3');
+      expect(issueKey('1988.1100')).toBe('1988-11 Vol. 3');
+    });
+
     it('leaves the issue tokens out for a book that is not a magazine issue', () => {
       const tokens = buildPatternTokens({ metadata: { title: 'Dune' }, originalStem: 'dune', format: 'epub' });
       expect(tokens['issue']).toBeUndefined();

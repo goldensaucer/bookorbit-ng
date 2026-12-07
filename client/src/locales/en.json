@@ -8337,6 +8337,52 @@
           "annual": "Annual",
           "compilation": "Compilation",
           "supplement": "Supplement"
+        },
+        "issueEditor": {
+          "open": "Edit issue",
+          "title": "Edit issue",
+          "description": "Correct what the file name says about this issue.",
+          "date": "Issue date",
+          "precision": {
+            "none": "No date",
+            "year": "Year",
+            "season": "Season",
+            "quarter": "Quarter",
+            "month": "Month",
+            "week": "Week",
+            "day": "Day"
+          },
+          "day": "Day",
+          "month": "Month",
+          "season": "Season",
+          "quarter": "Quarter",
+          "quarterOption": "Q{quarter}",
+          "week": "Week",
+          "year": "Year",
+          "seasons": {
+            "winterStart": "Winter (from January)",
+            "spring": "Spring",
+            "summer": "Summer",
+            "autumn": "Autumn",
+            "winterEnd": "Winter (from December)"
+          },
+          "dateInvalid": "Enter a four-digit year, and a week that year has.",
+          "number": "Number",
+          "volume": "Volume",
+          "numberInvalid": "Use whole numbers only.",
+          "kind": "Kind",
+          "regularKind": "Regular issue",
+          "label": "Label",
+          "useAutomaticLabel": "Use the automatic label",
+          "noLabel": "No label",
+          "shownAs": "Shown as: {label}",
+          "reset": "Use file name",
+          "resetHint": "Forget this edit and read the issue from its file again",
+          "failed": {
+            "save": "The issue could not be saved.",
+            "reset": "The issue could not be read from its file again.",
+            "fileUnreadable": "The file could not be read, so your edit was kept."
+          }
         }
       },
       "editMetadata": {
