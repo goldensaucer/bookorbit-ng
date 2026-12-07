@@ -289,6 +289,7 @@ const sectionProps = computed(() => ({
     libraryId: editingLibraryId.value,
     organizationMode: form.organizationMode,
     organizationModeLocked: organizationModeLocked.value,
+    magazines: form.contentType === 'magazines',
   },
   scanner: {
     organizationMode: form.organizationMode,

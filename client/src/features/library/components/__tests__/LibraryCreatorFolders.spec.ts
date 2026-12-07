@@ -1,8 +1,27 @@
-import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
-import type { LibraryStats } from '@bookorbit/types'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { LibraryStats, MagazineIssueParse } from '@bookorbit/types'
 import type { FolderCheck } from '../../composables/useLibraryCreator'
 import LibraryCreatorFolders from '../LibraryCreatorFolders.vue'
+
+const mocks = vi.hoisted(() => ({
+  api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<{ ok: boolean; json: () => Promise<unknown> }>>(),
+}))
+vi.mock('@/lib/api', () => ({ api: mocks.api }))
+
+function parsed(overrides: Partial<MagazineIssueParse>): MagazineIssueParse {
+  return {
+    magazineName: null,
+    issueDate: null,
+    precision: null,
+    issueNumber: null,
+    issueVolume: null,
+    kind: 'regular',
+    label: null,
+    sortKey: null,
+    ...overrides,
+  }
+}
 
 describe('LibraryCreatorFolders', () => {
   it('adds a pasted path from the always-visible path field', async () => {
@@ -66,6 +85,46 @@ describe('LibraryCreatorFolders', () => {
     expect(wrapper.text()).toContain('455 books')
     expect(wrapper.text()).toContain('EPUB')
   })
+
+  describe('magazine issue preview', () => {
+    afterEach(() => {
+      vi.useRealTimers()
+      mocks.api.mockReset()
+    })
+
+    it('shows how a few files from the folders will read as issues', async () => {
+      vi.useFakeTimers()
+      mocks.api.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          samples: [
+            {
+              folder: '/magazines',
+              relativePath: 'Wired/Wired 2024-03.pdf',
+              issue: parsed({ magazineName: 'Wired', issueDate: '2024-03-01', label: 'March 2024' }),
+            },
+          ],
+        }),
+      })
+
+      const wrapper = mountFolders({ folders: ['/magazines'], magazines: true })
+      await vi.advanceTimersByTimeAsync(300)
+      await flushPromises()
+
+      expect(mocks.api).toHaveBeenCalledWith('/api/v1/libraries/magazine-issues/preview', expect.objectContaining({ method: 'POST' }))
+      expect(JSON.parse(mocks.api.mock.calls[0]![1]!.body as string)).toEqual({ paths: ['/magazines'] })
+      expect(wrapper.get('[data-testid="magazine-issue-preview-row"]').text()).toContain('Wired·March 2024')
+    })
+
+    it('leaves the preview out of a books library', async () => {
+      vi.useFakeTimers()
+      const wrapper = mountFolders({ folders: ['/books'] })
+      await vi.advanceTimersByTimeAsync(300)
+
+      expect(wrapper.find('[data-testid="magazine-issue-preview"]').exists()).toBe(false)
+      expect(mocks.api).not.toHaveBeenCalled()
+    })
+  })
 })
 
 function mountFolders(
@@ -73,6 +132,7 @@ function mountFolders(
     folders?: string[]
     checks?: Record<string, FolderCheck>
     stats?: LibraryStats | null
+    magazines?: boolean
   } = {},
 ) {
   return mount(LibraryCreatorFolders, {
@@ -80,6 +140,7 @@ function mountFolders(
       folders: props.folders ?? [],
       checks: props.checks ?? {},
       stats: props.stats ?? null,
+      magazines: props.magazines ?? false,
     },
     global: {
       stubs: {

@@ -13,6 +13,8 @@ import type {
   AccessLevel,
   LibraryFileSyncProgressEvent,
   LibraryOverviewEntry,
+  MagazineIssuePreview,
+  MagazineIssuePreviewSample,
   OrganizationMode,
   RegexMetadataConfig,
   WriteResult,
@@ -26,11 +28,13 @@ import type { LibraryFolder } from '../../db/schema/libraries';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
 import { FileWriteService } from '../file-write/file-write.service';
 import { canonicalizeWithExistingAncestor, PathPolicyService } from '../path/path-policy.service';
+import { parseMagazinePath } from '../magazine/lib/magazine-issue-parser';
 import { isPrimaryFormat } from '../scanner/lib/classify';
 import { FileWatcherService } from '../scanner/file-watcher.service';
 import { ScannerService } from '../scanner/scanner.service';
 import { CreateLibraryDto } from './dto/create-library.dto';
 import { GrantLibraryAccessDto } from './dto/grant-library-access.dto';
+import { MagazineIssuePreviewDto } from './dto/magazine-issue-preview.dto';
 import { PrescanLibraryDto } from './dto/prescan-library.dto';
 import { ReorderLibrariesDto } from './dto/reorder-libraries.dto';
 import { UpdateLibraryDto } from './dto/update-library.dto';
@@ -42,6 +46,7 @@ import {
   MAGAZINE_LIBRARY_COVER_ASPECT_RATIO,
   LIBRARY_METADATA_PRECEDENCE_DEFAULT,
 } from './library.constants';
+import { sampleLibraryFiles } from './library-file-sample';
 import { LibraryLifecycleService } from './library-lifecycle.service';
 import { LibraryRepository } from './library.repository';
 import { LibraryScanSchedulerService } from './library-scan-scheduler.service';
@@ -58,6 +63,11 @@ interface LibraryMetadataWriteSummary {
   skipped: number;
   cancelled: boolean;
 }
+
+/** Files the magazine library creator shows as examples of how issues will read. */
+const MAGAZINE_PREVIEW_SAMPLE_LIMIT = 8;
+/** Directory entries read per folder for the preview, so a vast archive answers as fast as a small one. */
+const MAGAZINE_PREVIEW_ENTRY_BUDGET = 5_000;
 
 @Injectable()
 export class LibraryService {
@@ -166,6 +176,41 @@ export class LibraryService {
   async previewRegexMetadata(dto: RegexMetadataPreviewDto) {
     await this.assertRegexMetadataLibrary(dto.libraryId);
     return this.regexMetadata.preview(dto.config, dto.relativePath);
+  }
+
+  /**
+   * A few real files from the chosen folders, named the way a magazine library's scan would name
+   * them. Folders outside the browse root or not readable are left out rather than failing the rest.
+   */
+  async previewMagazineIssues(dto: MagazineIssuePreviewDto): Promise<MagazineIssuePreview> {
+    const event = 'library.magazine_issue_preview';
+    const startedAt = Date.now();
+    const samples: MagazineIssuePreviewSample[] = [];
+    let unreadable = 0;
+    const inputPaths = [...new Set(dto.paths)];
+    for (const [index, inputPath] of inputPaths.entries()) {
+      const remaining = MAGAZINE_PREVIEW_SAMPLE_LIMIT - samples.length;
+      if (remaining <= 0) break;
+      const folder = await this.pathPolicy.resolveBrowsePath(inputPath).catch(() => null);
+      // An even share of what is left, so every folder shows something and a sparse one leaves its share to the rest.
+      const relativePaths = folder
+        ? await sampleLibraryFiles(folder, {
+            limit: Math.ceil(remaining / (inputPaths.length - index)),
+            maxEntries: MAGAZINE_PREVIEW_ENTRY_BUDGET,
+          }).catch(() => null)
+        : null;
+      if (!folder || !relativePaths) {
+        unreadable++;
+        continue;
+      }
+      for (const relativePath of relativePaths) {
+        samples.push({ folder, relativePath, issue: parseMagazinePath(relativePath) });
+      }
+    }
+    this.logger.log(
+      `[${event}] [end] folders=${dto.paths.length} unreadable=${unreadable} durationMs=${Date.now() - startedAt} samples=${samples.length} - magazine issue preview read`,
+    );
+    return { samples };
   }
 
   async create(dto: CreateLibraryDto) {

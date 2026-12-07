@@ -13,6 +13,10 @@ vi.mock('../scanner/lib/classify', () => ({
   isPrimaryFormat: vi.fn(),
 }));
 
+vi.mock('./library-file-sample', () => ({
+  sampleLibraryFiles: vi.fn(),
+}));
+
 import { BadRequestException, ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { EMPTY_CONTENT_FILTER_RULES, FOLDER_SERIES_REGEX_METADATA } from '@bookorbit/types';
 import { readdir, rm, stat } from 'fs/promises';
@@ -21,6 +25,7 @@ import { ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achiev
 import { isPrimaryFormat } from '../scanner/lib/classify';
 import { LibraryOperationGate } from '../../common/services/library-operation-gate.service';
 import { LibraryScopeService } from '../../common/library-scope/library-scope.service';
+import { sampleLibraryFiles } from './library-file-sample';
 import { LibraryService } from './library.service';
 import { LibraryLifecycleService } from './library-lifecycle.service';
 
@@ -906,6 +911,51 @@ describe('LibraryService', () => {
     const result = await service.prescan({ paths: ['/books/audiobooks'], libraryId: 10 });
 
     expect(result.paths[0]).toEqual(expect.objectContaining({ overlapLibrary: 'All Books' }));
+  });
+
+  describe('magazine issue preview', () => {
+    const mockSample = vi.mocked(sampleLibraryFiles);
+
+    it('reads sample files from each folder the way a magazine scan names them', async () => {
+      mockSample.mockResolvedValueOnce(['Wired/Wired 2024-03.pdf', 'Wired/scan0001.pdf']);
+
+      const result = await service.previewMagazineIssues({ paths: ['/magazines'] });
+
+      expect(result.samples).toEqual([
+        expect.objectContaining({
+          folder: '/magazines',
+          relativePath: 'Wired/Wired 2024-03.pdf',
+          issue: expect.objectContaining({ magazineName: 'Wired', issueDate: '2024-03-01', label: 'March 2024' }),
+        }),
+        expect.objectContaining({ relativePath: 'Wired/scan0001.pdf', issue: expect.objectContaining({ magazineName: 'Wired', label: null }) }),
+      ]);
+      expect(mockSample).toHaveBeenCalledWith('/magazines', { limit: 8, maxEntries: 5_000 });
+    });
+
+    it('shares eight samples among the folders it can read, a sparse folder leaving its share to the rest', async () => {
+      pathPolicy.resolveBrowsePath.mockImplementation((path: string) =>
+        path === '/outside' ? Promise.reject(new ForbiddenException('outside root')) : Promise.resolve(path),
+      );
+      mockSample
+        .mockRejectedValueOnce(Object.assign(new Error('denied'), { code: 'EACCES' }))
+        .mockResolvedValueOnce(['Byte/Byte 1985-01.pdf'])
+        .mockImplementationOnce((_folder, { limit }) =>
+          Promise.resolve(Array.from({ length: limit }, (_, index) => `Wired/Wired 2024-0${index + 1}.pdf`)),
+        )
+        .mockImplementationOnce((_folder, { limit }) =>
+          Promise.resolve(Array.from({ length: limit }, (_, index) => `Mad/Mad 1970-0${index + 1}.pdf`)),
+        );
+
+      const result = await service.previewMagazineIssues({ paths: ['/outside', '/locked', '/byte', '/wired', '/mad'] });
+
+      expect(mockSample.mock.calls.map(([folder, options]) => [folder, options.limit])).toEqual([
+        ['/locked', 2],
+        ['/byte', 3],
+        ['/wired', 4],
+        ['/mad', 3],
+      ]);
+      expect(result.samples.map((sample) => sample.folder)).toEqual(['/byte', ...Array(4).fill('/wired'), ...Array(3).fill('/mad')]);
+    });
   });
 
   it('prescan reports paths outside the configured browse root without touching the filesystem', async () => {

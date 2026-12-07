@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { CircleCheck, CircleX, FolderOpen, FolderPlus, FolderSearch, Info, Loader2, Plus, RefreshCw, Trash2, TriangleAlert } from '@lucide/vue'
 import type { LibraryStats, OrganizationMode } from '@bookorbit/types'
 import { formatBytes } from '@/lib/formatting'
+import MagazineIssuePreviewList from '@/features/magazine/components/MagazineIssuePreviewList.vue'
+import { useMagazineIssuePreview } from '@/features/magazine/composables/useMagazineIssuePreview'
 import LibraryFormatBar from '@/features/settings/libraries/components/LibraryFormatBar.vue'
 import type { FolderCheck } from '../composables/useLibraryCreator'
 import { useLibraryFolderSelection } from '../composables/useLibraryFolderSelection'
@@ -22,6 +24,8 @@ const props = withDefaults(
     libraryId?: number | null
     organizationMode?: OrganizationMode
     organizationModeLocked?: boolean
+    /** A magazine library, which previews how its files will read as issues. */
+    magazines?: boolean
   }>(),
   {
     checks: () => ({}),
@@ -31,6 +35,7 @@ const props = withDefaults(
     libraryId: null,
     organizationMode: 'book_per_folder',
     organizationModeLocked: false,
+    magazines: false,
   },
 )
 
@@ -55,6 +60,16 @@ const {
   folders: () => props.folders,
   updateFolders: (folders) => emit('update:folders', folders),
   updatePickerOpen: (open) => emit('update:pickerOpen', open),
+})
+
+const {
+  samples: issueSamples,
+  loading: readingIssues,
+  failed: issuePreviewFailed,
+  refresh: refreshIssuePreview,
+} = useMagazineIssuePreview({
+  folders: () => props.folders,
+  enabled: () => props.magazines,
 })
 
 const checkedFolders = computed(() => props.folders.map((folder) => props.checks[folder]).filter((check) => check?.state === 'checked'))
@@ -249,6 +264,28 @@ function handleOrganizationMode(value: OrganizationMode) {
           {{ t('library.creator.folders.browse') }}
         </button>
       </form>
+    </LibraryCreatorCard>
+
+    <LibraryCreatorCard
+      v-if="magazines && folders.length > 0"
+      flush
+      label-id="library-magazine-preview-title"
+      :label="t('library.creator.folders.magazinePreview.title')"
+    >
+      <template #meta>
+        <button
+          type="button"
+          class="flex size-7 items-center justify-center rounded-md text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+          :aria-label="t('library.creator.folders.magazinePreview.readAgain')"
+          :title="t('library.creator.folders.magazinePreview.readAgain')"
+          :disabled="readingIssues"
+          @click="refreshIssuePreview"
+        >
+          <RefreshCw :size="13" :class="readingIssues ? 'motion-safe:animate-spin' : ''" aria-hidden="true" />
+        </button>
+      </template>
+      <MagazineIssuePreviewList :samples="issueSamples" :loading="readingIssues" :failed="issuePreviewFailed" />
+      <p class="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">{{ t('library.creator.folders.magazinePreview.hint') }}</p>
     </LibraryCreatorCard>
 
     <p class="flex items-start gap-1.5 text-xs text-muted-foreground">

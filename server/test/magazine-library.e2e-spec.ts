@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
+import { mkdir, writeFile } from 'fs/promises';
 
 import { eq } from 'drizzle-orm';
 
-import type { BookCard, SeriesBooksPage, SeriesPage } from '@bookorbit/types';
+import type { BookCard, MagazineIssuePreview, SeriesBooksPage, SeriesPage } from '@bookorbit/types';
 
 import { normalizeMetadataTextKey } from '../src/common/utils/metadata-text-normalize.utils';
 import * as schema from '../src/db/schema';
@@ -176,5 +177,32 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       [2025, 1, 3],
       [2024, 4, 2],
     ]);
+  });
+
+  it('previews how files in a chosen folder will read as issues, for library managers only', async () => {
+    const folder = `${ctx.fixture.booksPath}/magazines-preview-${randomUUID()}`;
+    await mkdir(`${folder}/Harvard Business Review`, { recursive: true });
+    await writeFile(`${folder}/Harvard Business Review/Harvard_Business_Review_-_NovemberDecember_2026.pdf`, '');
+    await writeFile(`${folder}/Harvard Business Review/notes.txt`, '');
+    const request = (accessToken: string) =>
+      ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/libraries/magazine-issues/preview',
+        headers: authHeader(accessToken),
+        payload: { paths: [folder] },
+      });
+
+    const response = await request(admin.accessToken);
+
+    expect(response.statusCode, response.body).toBe(200);
+    expect((response.json() as MagazineIssuePreview).samples).toEqual([
+      expect.objectContaining({
+        relativePath: 'Harvard Business Review/Harvard_Business_Review_-_NovemberDecember_2026.pdf',
+        issue: expect.objectContaining({ magazineName: 'Harvard Business Review', label: 'November-December 2026', sortKey: '2026.1100' }),
+      }),
+    ]);
+
+    const reader = await createUserAndLogin(ctx);
+    expect((await request(reader.accessToken)).statusCode).toBe(403);
   });
 });

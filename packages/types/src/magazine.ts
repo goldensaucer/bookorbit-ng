@@ -135,3 +135,16 @@ export function issueYearRuns(years: readonly (number | null)[]): IssueYearRun[]
   });
   return runs;
 }
+
+/** A real file from a folder chosen for a magazine library, read the way a scan would read it. */
+export interface MagazineIssuePreviewSample {
+  /** The chosen folder the file sits in. */
+  folder: string;
+  /** The file's path below that folder, which is all the parser reads. */
+  relativePath: string;
+  issue: MagazineIssueParse;
+}
+
+export interface MagazineIssuePreview {
+  samples: MagazineIssuePreviewSample[];
+}

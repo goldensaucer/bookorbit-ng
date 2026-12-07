@@ -14477,6 +14477,16 @@
         "emptyHint": "Paste a server path below, or browse for one.",
         "pastePlaceholder": "Paste a server path, e.g. /books/Sci-Fi",
         "browse": "Browse...",
+        "magazinePreview": {
+          "title": "How issues will read",
+          "readAgain": "Read the folders again",
+          "reading": "Reading a few files...",
+          "failed": "Could not read these folders for a preview.",
+          "empty": "No issue files found in these folders yet.",
+          "unnamed": "No magazine name",
+          "noDate": "No date or number found, sorts last",
+          "hint": "A few files from the folders above, named from their folder and file names the way a scan will name them."
+        },
         "status": {
           "checking": "Checking",
           "failed": "Check failed",

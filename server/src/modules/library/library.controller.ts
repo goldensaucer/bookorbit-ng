@@ -16,6 +16,7 @@ import { BulkRenameExecuteDto } from './dto/bulk-rename-execute.dto';
 import { BulkRenamePreviewQueryDto } from './dto/bulk-rename-preview-query.dto';
 import { CreateLibraryDto } from './dto/create-library.dto';
 import { GrantLibraryAccessDto } from './dto/grant-library-access.dto';
+import { MagazineIssuePreviewDto } from './dto/magazine-issue-preview.dto';
 import { PrescanLibraryDto } from './dto/prescan-library.dto';
 import { ReorderLibrariesDto } from './dto/reorder-libraries.dto';
 import { UpdateLibraryAccessDto } from './dto/update-library-access.dto';
@@ -63,6 +64,13 @@ export class LibraryController {
   @RequirePermission(Permission.ManageLibraries)
   previewRegexMetadata(@Body() dto: RegexMetadataPreviewDto) {
     return this.libraryService.previewRegexMetadata(dto);
+  }
+
+  @Post('magazine-issues/preview')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(Permission.ManageLibraries)
+  previewMagazineIssues(@Body() dto: MagazineIssuePreviewDto) {
+    return this.libraryService.previewMagazineIssues(dto);
   }
 
   @Get(':id')
