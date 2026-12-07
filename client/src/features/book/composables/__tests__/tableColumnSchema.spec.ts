@@ -194,6 +194,23 @@ describe('tableColumnSchema', () => {
     expect(def.accessor!(book)).toBe('2')
   })
 
+  it('seriesIndex accessor shows a magazine issue by its label, not its date sort key', () => {
+    const book = makeBook({
+      seriesIndex: '2026.1100',
+      magazineIssue: {
+        issueDate: '2026-11-01',
+        precision: 'month',
+        issueNumber: null,
+        issueVolume: null,
+        kind: 'regular',
+        label: 'November-December 2026',
+        source: 'path',
+      },
+    })
+    const def = COLUMN_DEFS.find((c) => c.id === 'seriesIndex')!
+    expect(def.accessor!(book)).toBe('Nov-Dec 2026')
+  })
+
   it('publishedDate column uses the published year lock and full date sort field', () => {
     const book = makeBook({ publishedDate: '1965-08-01', publishedYear: 1965 })
     const def = COLUMN_DEFS.find((c) => c.id === 'publishedDate')!

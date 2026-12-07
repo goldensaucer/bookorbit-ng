@@ -331,6 +331,7 @@ export class SeriesService {
         seriesIndex: row.seriesIndex,
         seriesUnit: row.seriesUnit ?? null,
         seriesVolumeIndex: seriesRunOf(row.seriesUnit, row.seriesVolumeIndex),
+        issueLabel: row.issueLabel ?? null,
       },
     };
   }

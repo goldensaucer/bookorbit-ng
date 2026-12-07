@@ -34,6 +34,12 @@ describe('NextIssueCard', () => {
     expect(wrapper.get('button').attributes('aria-label')).toBe('Read next: Night Warden #12')
   })
 
+  it('shows a magazine issue by its title, not its date sort key', () => {
+    expect(label(mountCard({ seriesIndex: '1991.0300', seriesUnit: 'issue', title: 'Nintendo Power - March 1991', issueLabel: 'March 1991' }))).toBe(
+      'Nintendo Power - March 1991',
+    )
+  })
+
   it('shows only the title without a position', () => {
     expect(label(mountCard({ seriesIndex: null, seriesUnit: 'chapter' }))).toBe('Embers')
   })

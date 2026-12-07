@@ -143,6 +143,7 @@ function makeBook(id: number, format = 'epub') {
     isbn: '9780306406157',
     seriesName: 'Series',
     seriesIndex: 2,
+    issueLabel: null,
     fileFormat: format,
     fileSizeBytes: 1234,
     fileHash: `hash-${id}`,
@@ -383,6 +384,18 @@ describe('KoboSyncService', () => {
         DrmType: 'None',
       },
     ]);
+  });
+
+  it('shows a magazine issue by its label on the device and keeps it in date order', () => {
+    const service = makeService(makeDb());
+
+    const metadata = (service as any).buildBookMetadata(
+      { ...makeBook(12), seriesName: 'Wired', seriesIndex: '2026.1100', issueLabel: 'November-December 2026' },
+      'tok',
+      'https://base',
+    );
+
+    expect(metadata.Series).toMatchObject({ Name: 'Wired', Number: 'November-December 2026', NumberFloat: 2026.11 });
   });
 
   it('omits ISBN from Kobo metadata when the book has no valid ISBN', () => {
@@ -1622,6 +1635,26 @@ describe('KoboSyncService', () => {
     expect((service as any).buildMetadataHash({ ...params, isbn: '9780441172719' })).not.toBe(hash);
     expect(hash).not.toBe(legacyHash);
     expect(hash).toHaveLength(16);
+  });
+
+  it('buildMetadataHash changes for a magazine issue label and leaves other books as they were synced', () => {
+    const service = makeService(makeDb());
+    const params = {
+      title: 'Wired',
+      authors: [],
+      seriesName: 'Wired',
+      seriesIndex: '2026.1100',
+      metadataUpdatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      entitlementId: 'entitlement-1',
+      coverImageId: 'cover-1',
+      language: 'en',
+      isbn: null,
+    };
+
+    const hash = (service as any).buildMetadataHash(params);
+
+    expect((service as any).buildMetadataHash({ ...params, issueLabel: null })).toBe(hash);
+    expect((service as any).buildMetadataHash({ ...params, issueLabel: 'November-December 2026' })).not.toBe(hash);
   });
 
   it('maps settings and file metadata into the actual Kobo delivery format', () => {

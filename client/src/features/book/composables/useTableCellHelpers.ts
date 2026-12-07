@@ -31,6 +31,8 @@ export function useTableCellHelpers(
     if (!col.isEditable) return true
     if (canEditBookMetadata && !PERSONAL_STATE_COLUMN_IDS.has(col.id) && !canEditBookMetadata(book)) return true
     if (col.id === 'narrators' && !isBookAudio(book)) return true
+    // The cell shows an issue's label, and its sort key follows the issue date.
+    if (col.id === 'seriesIndex' && book.magazineIssue) return true
     if (isCellLocked(book, col.id)) return true
     // Custom fields: block editing when the book has no entry for this field.
     // An entry (even value=null) means the field is enabled for the book's library.

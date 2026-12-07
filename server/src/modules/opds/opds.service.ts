@@ -186,9 +186,9 @@ export class OpdsService {
     if (book.seriesName) {
       const seriesHref =
         book.seriesId != null ? `${BASE}/catalog?seriesId=${book.seriesId}` : `${BASE}/catalog?series=${encodeURIComponent(book.seriesName)}`;
-      lines.push(
-        `  <link rel="http://opds-spec.org/sort/series" href="${esc(seriesHref)}" title="${esc(book.seriesName)}${book.seriesIndex != null ? ` #${book.seriesIndex}` : ''}"/>`,
-      );
+      // An issue's series index is a date sort key, so an issue is named by its label instead.
+      const position = book.issueLabel ? ` · ${book.issueLabel}` : book.seriesIndex != null ? ` #${book.seriesIndex}` : '';
+      lines.push(`  <link rel="http://opds-spec.org/sort/series" href="${esc(seriesHref)}" title="${esc(book.seriesName)}${esc(position)}"/>`);
     }
 
     if (book.language) {

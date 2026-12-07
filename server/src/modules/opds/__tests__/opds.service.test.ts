@@ -20,6 +20,7 @@ function sampleBook(overrides?: Partial<OpdsBookEntry>): OpdsBookEntry {
     seriesId: 1,
     seriesName: 'Mistborn',
     seriesIndex: '1',
+    issueLabel: null,
     language: 'en',
     publisher: 'Tor Books',
     isbn13: '9780765311788',
@@ -255,6 +256,29 @@ describe('OpdsService', () => {
 
       expect(xml).toContain('Mistborn #1');
       expect(xml).toContain(`${BASE}/catalog?seriesId=1`);
+    });
+
+    it("names a magazine issue's series link by its label, never its date sort key", () => {
+      const service = makeService();
+      const book = sampleBook({
+        title: 'Wired - November 2026',
+        seriesName: 'Wired',
+        seriesIndex: '2026.1100',
+        issueLabel: 'November-December 2026',
+      });
+      const xml = service.generateAcquisitionFeed(
+        'Catalog',
+        'urn:bookorbit:catalog',
+        [book],
+        1,
+        1,
+        50,
+        `${BASE}/catalog?page=1&size=50`,
+        'test-token',
+      );
+
+      expect(xml).toContain('title="Wired · November-December 2026"');
+      expect(xml).not.toContain('2026.1100');
     });
 
     it('omits series link when seriesName is null', () => {

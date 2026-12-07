@@ -32,8 +32,9 @@ watch(
 
 const title = computed(() => props.nextBook.title ?? t('reader.cbz.nextIssue.untitled'))
 const label = computed(() => {
-  const { seriesIndex, seriesUnit, seriesVolumeIndex } = props.nextBook
-  if (!seriesIndex) return title.value
+  const { seriesIndex, seriesUnit, seriesVolumeIndex, issueLabel } = props.nextBook
+  // A magazine issue's index is a date sort key, and its title names the issue.
+  if (!seriesIndex || issueLabel) return title.value
   if (!seriesUnit) return t('reader.cbz.nextIssue.numbered', { index: seriesIndex, title: title.value })
   const position = seriesPositionToken(t, seriesIndex, seriesUnit, seriesVolumeIndex)
   if (titleContainsPositionToken(title.value, position)) return title.value

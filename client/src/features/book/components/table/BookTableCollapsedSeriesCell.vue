@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronRight, LibraryBig } from '@lucide/vue'
+import { ChevronRight, LibraryBig, Newspaper } from '@lucide/vue'
 import { FORMAT_TO_GROUP, isComicFormat, type BookCard } from '@bookorbit/types'
 import BookCoverSurface from '../BookCoverSurface.vue'
 import BookTableChipsCell from './BookTableChipsCell.vue'
@@ -24,6 +24,10 @@ const collapsed = computed(() => props.book.collapsedSeries!)
 const seriesName = computed(() => props.book.seriesName ?? '')
 const readCount = computed(() => collapsed.value.readCount)
 const bookCount = computed(() => collapsed.value.bookCount)
+const isMagazine = computed(() => props.book.magazineIssue != null)
+const rowIcon = computed(() => (isMagazine.value ? Newspaper : LibraryBig))
+const rowLabel = computed(() => t(isMagazine.value ? 'book.table.series.magazineRow' : 'book.table.series.seriesRow'))
+const countLabel = computed(() => t(isMagazine.value ? 'book.table.series.issueCount' : 'book.table.series.bookCount', { count: bookCount.value }))
 const coverIds = computed(() => collapsed.value.coverBookIds.filter((id) => id > 0).slice(0, 4))
 const primaryFile = computed(() => props.book.files.find((file) => file.role === 'primary') ?? props.book.files[0] ?? null)
 const isAudiobook = computed(() => primaryFile.value?.format != null && FORMAT_TO_GROUP[primaryFile.value.format] === 'audio')
@@ -44,11 +48,11 @@ function handleOpenSeries() {
   <div v-if="colId === 'lockRow'" class="flex h-6 w-6 items-center justify-center">
     <Tooltip>
       <TooltipTrigger as-child>
-        <span role="img" tabindex="0" :aria-label="t('book.table.series.seriesRow')" class="rounded-sm focus-visible:ring-2 focus-visible:ring-ring">
-          <LibraryBig :size="13" class="text-muted-foreground" aria-hidden="true" />
+        <span role="img" tabindex="0" :aria-label="rowLabel" class="rounded-sm focus-visible:ring-2 focus-visible:ring-ring">
+          <component :is="rowIcon" :size="13" class="text-muted-foreground" aria-hidden="true" />
         </span>
       </TooltipTrigger>
-      <TooltipContent>{{ t('book.table.series.seriesRow') }}</TooltipContent>
+      <TooltipContent>{{ rowLabel }}</TooltipContent>
     </Tooltip>
   </div>
 
@@ -91,7 +95,7 @@ function handleOpenSeries() {
 
   <div v-else-if="colId === 'title'" class="flex items-center gap-2 min-w-0 h-full px-1">
     <span class="font-medium text-sm truncate block">{{ seriesName }}</span>
-    <span class="text-xs text-muted-foreground shrink-0 mt-0.5">{{ t('book.table.series.bookCount', { count: bookCount }) }}</span>
+    <span class="text-xs text-muted-foreground shrink-0 mt-0.5">{{ countLabel }}</span>
     <span v-if="readCount > 0" class="text-xs text-muted-foreground shrink-0 mt-0.5"
       >&middot; {{ t('book.table.series.readOfCount', { read: readCount, total: bookCount }) }}</span
     >

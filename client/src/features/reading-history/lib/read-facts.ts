@@ -4,12 +4,20 @@ import {
   type ReadingHistoryItem,
   type ReadingSessionSourceBucket,
 } from '@bookorbit/types'
+import { magazineNameWithIssue } from '@/features/magazine/lib/issue-label'
 import { SOURCE_BUCKET_COLOR_TOKENS } from '@/features/statistics/lib/source-bucket-colors'
 
 export interface SourceBadge {
   bucket: ReadingSessionSourceBucket
   label: string
   color: string
+}
+
+/** "Dune #2", or a magazine with its issue: an issue's series index is a date sort key. */
+export function historySeriesLine(item: Pick<ReadingHistoryItem, 'seriesName' | 'seriesIndex' | 'issueLabel'>): string {
+  if (!item.seriesName) return ''
+  if (item.issueLabel) return magazineNameWithIssue(item.seriesName, { label: item.issueLabel })
+  return item.seriesIndex ? `${item.seriesName} #${item.seriesIndex}` : item.seriesName
 }
 
 /** Where a read happened, one entry per app or device, in the order the charts list them. */

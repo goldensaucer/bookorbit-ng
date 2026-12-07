@@ -10526,7 +10526,9 @@
       },
       "series": {
         "seriesRow": "Series row",
+        "magazineRow": "Magazine row",
         "bookCount": "{count, plural, =0 {(no books)} one {(# book)} other {(# books)}}",
+        "issueCount": "{count, plural, =0 {(no issues)} one {(# issue)} other {(# issues)}}",
         "readOfCount": "{read} of {total} read"
       },
       "text": {
@@ -13197,6 +13199,8 @@
       "facts": {
         "books": "{count, plural, one {# book} other {# books}}",
         "booksOf": "{matching} of {total, plural, one {# book} other {# books}}",
+        "issues": "{count, plural, one {# issue} other {# issues}}",
+        "issuesOf": "{matching} of {total, plural, one {# issue} other {# issues}}",
         "editions": "{count, plural, one {# edition} other {# editions}}",
         "authors": "{count, plural, one {# author} other {# authors}}",
         "series": "{count, plural, one {# series} other {# series}}",

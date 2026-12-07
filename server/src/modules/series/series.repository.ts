@@ -12,7 +12,18 @@ import { workKeySql } from '../../db/book-work-key';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
 import { seriesHasGapsSql } from '../../db/series-gaps-sql';
 import * as schema from '../../db/schema';
-import { authors, bookAuthors, bookFiles, bookMetadata, books, bookSeries, bookSeriesMemberships, libraries, userBookStatus } from '../../db/schema';
+import {
+  authors,
+  bookAuthors,
+  bookFiles,
+  bookMetadata,
+  books,
+  bookSeries,
+  bookSeriesMemberships,
+  libraries,
+  magazineMetadata,
+  userBookStatus,
+} from '../../db/schema';
 import type { SeriesListSort, SortDirection } from './dto/list-series.dto';
 import type { SeriesBookSort } from './dto/list-series-books.dto';
 
@@ -82,6 +93,7 @@ export type SeriesNextBookRow = {
   seriesVolumeIndex: string | null;
   fileId: number;
   format: string | null;
+  issueLabel: string | null;
 };
 
 type SeriesDetailRow = {
@@ -526,10 +538,12 @@ export class SeriesRepository {
         seriesVolumeIndex: bookSeriesMemberships.seriesVolumeIndex,
         fileId: bookFiles.id,
         format: bookFiles.format,
+        issueLabel: magazineMetadata.issueLabel,
       })
       .from(books)
       .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
       .innerJoin(
         bookFiles,
         and(eq(bookFiles.bookId, books.id), eq(bookFiles.role, 'content'), inArray(sql`lower(${bookFiles.format})`, params.formats))!,

@@ -1,6 +1,7 @@
 import type { BookCard, BookMetadataLockField, CustomMetadataFieldSummary, CustomMetadataFieldType, SortField } from '@bookorbit/types'
 import { customSortField } from '@bookorbit/types'
 import { readingDateToDateKey } from '@/features/book/lib/reading-date'
+import { shortIssueLabel } from '@/features/magazine/lib/issue-label'
 import { formatBytes } from '@/lib/formatting'
 
 function getPrimaryFile(book: BookCard) {
@@ -186,7 +187,8 @@ export const COLUMN_DEFS: ColumnDef[] = [
     minWidth: 48,
     defaultVisible: true,
     pinned: null,
-    accessor: (book) => book.seriesIndex,
+    // An issue's index is a date sort key such as 2026.1100; its label names the issue.
+    accessor: (book) => shortIssueLabel(book.magazineIssue) ?? book.seriesIndex,
     lockField: 'seriesIndex',
   },
   {

@@ -19,6 +19,7 @@ import {
   collectionBooks,
   smartScopes,
   libraries,
+  magazineMetadata,
   readingProgress,
   userBookStatus,
 } from '../../db/schema';
@@ -257,6 +258,8 @@ export interface OpdsBookEntry {
   seriesId: number | null;
   seriesName: string | null;
   seriesIndex: string | null;
+  /** A magazine issue's label; its series index is a date sort key. */
+  issueLabel: string | null;
   language: string | null;
   publisher: string | null;
   isbn13: string | null;
@@ -1535,10 +1538,12 @@ export class OpdsBookService {
           coverSource: bookMetadata.coverSource,
           primaryFileId: books.primaryFileId,
           formatPriority: libraries.formatPriority,
+          issueLabel: magazineMetadata.issueLabel,
         })
         .from(books)
         .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
         .leftJoin(libraries, eq(libraries.id, books.libraryId))
+        .leftJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
         .where(inArray(books.id, bookIds)),
       this.db
         .select({ bookId: bookAuthors.bookId, name: authors.name })
@@ -1609,6 +1614,7 @@ export class OpdsBookService {
           seriesId: contextSeries?.seriesId ?? row.seriesId,
           seriesName: contextSeries?.seriesName ?? row.seriesName,
           seriesIndex: contextSeries?.seriesIndex ?? row.seriesIndex,
+          issueLabel: row.issueLabel ?? null,
           language: row.language,
           publisher: row.publisher,
           isbn13: row.isbn13,

@@ -141,6 +141,8 @@ export interface KoboBookEntry {
   isbn: string | null;
   seriesName: string | null;
   seriesIndex: string | null;
+  /** A magazine issue's label; its series index is a date sort key. */
+  issueLabel: string | null;
   fileFormat: string;
   fileSizeBytes: number | null;
   fileHash: string | null;
@@ -1094,7 +1096,8 @@ export class KoboSyncService {
       ? {
           Id: `series_${book.seriesName}`,
           Name: book.seriesName,
-          Number: book.seriesIndex ?? '1',
+          // The device shows Number and sorts by NumberFloat, so an issue shows its label and keeps date order.
+          Number: book.issueLabel ?? book.seriesIndex ?? '1',
           NumberFloat: book.seriesIndex != null ? Number(book.seriesIndex) : 1.0,
         }
       : { Id: '', Name: '', Number: '', NumberFloat: 0.0 };
@@ -1148,6 +1151,7 @@ export class KoboSyncService {
     authors: string[];
     seriesName: string | null;
     seriesIndex: string | null;
+    issueLabel?: string | null;
     metadataUpdatedAt: Date | null;
     entitlementId: string;
     coverImageId: string;
@@ -1165,6 +1169,8 @@ export class KoboSyncService {
       params.coverImageId,
       params.language,
       params.isbn ?? '',
+      // Only issues have a label, so every other book keeps the hash it was synced with.
+      ...(params.issueLabel ? [params.issueLabel] : []),
     ].join('|');
     return createHash('sha256').update(metaStr).digest('hex').slice(0, 16);
   }
@@ -1369,6 +1375,7 @@ export class KoboSyncService {
         language: schema.bookMetadata.language,
         seriesName: schema.bookMetadata.seriesName,
         seriesIndex: schema.bookMetadata.seriesIndex,
+        issueLabel: schema.magazineMetadata.issueLabel,
         metadataUpdatedAt: schema.bookMetadata.updatedAt,
         coverUpdatedAt: schema.bookMetadata.coverUpdatedAt,
         fileFormat: schema.bookFiles.format,
@@ -1383,6 +1390,7 @@ export class KoboSyncService {
       .from(schema.books)
       .innerJoin(schema.bookFiles, eq(schema.bookFiles.id, schema.books.primaryFileId))
       .leftJoin(schema.bookMetadata, eq(schema.bookMetadata.bookId, schema.books.id))
+      .leftJoin(schema.magazineMetadata, eq(schema.magazineMetadata.bookId, schema.books.id))
       .leftJoin(schema.bookAuthors, eq(schema.bookAuthors.bookId, schema.books.id))
       .leftJoin(schema.authors, eq(schema.authors.id, schema.bookAuthors.authorId))
       .where(whereClause)
@@ -1394,6 +1402,7 @@ export class KoboSyncService {
         schema.bookMetadata.language,
         schema.bookMetadata.seriesName,
         schema.bookMetadata.seriesIndex,
+        schema.magazineMetadata.issueLabel,
         schema.bookMetadata.updatedAt,
         schema.bookMetadata.coverUpdatedAt,
         schema.bookFiles.format,
@@ -1429,6 +1438,7 @@ export class KoboSyncService {
           authors: row.authorNamesCsv ? row.authorNamesCsv.split(',').filter((name) => name.length > 0) : [],
           seriesName: row.seriesName,
           seriesIndex: row.seriesIndex,
+          issueLabel: row.issueLabel,
           metadataUpdatedAt: row.metadataUpdatedAt,
           entitlementId: identity?.entitlementId ?? String(row.bookId),
           coverImageId,
@@ -1466,6 +1476,7 @@ export class KoboSyncService {
         isbn13: schema.bookMetadata.isbn13,
         seriesName: schema.bookMetadata.seriesName,
         seriesIndex: schema.bookMetadata.seriesIndex,
+        issueLabel: schema.magazineMetadata.issueLabel,
         fileFormat: schema.bookFiles.format,
         fileSizeBytes: schema.bookFiles.sizeBytes,
         fileMediaOverlayAvailable: schema.bookFiles.mediaOverlayAvailable,
@@ -1479,6 +1490,7 @@ export class KoboSyncService {
       .from(schema.books)
       .innerJoin(schema.bookFiles, eq(schema.bookFiles.id, schema.books.primaryFileId))
       .leftJoin(schema.bookMetadata, eq(schema.bookMetadata.bookId, schema.books.id))
+      .leftJoin(schema.magazineMetadata, eq(schema.magazineMetadata.bookId, schema.books.id))
       .where(and(whereClause, inArray(schema.books.id, uniqueBookIds)));
 
     if (rows.length === 0) return new Map();
@@ -1543,6 +1555,7 @@ export class KoboSyncService {
         isbn,
         seriesName: row.seriesName,
         seriesIndex: row.seriesIndex,
+        issueLabel: row.issueLabel ?? null,
         fileFormat: row.fileFormat ?? 'epub',
         fileSizeBytes: row.fileSizeBytes,
         fileHash: row.fileHash,
@@ -1552,6 +1565,7 @@ export class KoboSyncService {
           authors,
           seriesName: row.seriesName,
           seriesIndex: row.seriesIndex,
+          issueLabel: row.issueLabel,
           metadataUpdatedAt: row.metadataUpdatedAt,
           entitlementId: identity.entitlementId,
           coverImageId,

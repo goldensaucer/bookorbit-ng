@@ -127,6 +127,25 @@ describe('useTableCellHelpers', () => {
       expect(helpers.isCellReadOnly(book, { id: 'narrators', isEditable: true })).toBe(false)
     })
 
+    it('returns true for the series number of a magazine issue, which follows the issue date', () => {
+      locks = makeMockLocks({ isLocked: vi.fn<(bookId: number, field: BookMetadataLockField) => boolean>(() => false) })
+      helpers = useTableCellHelpers(locks, () => false)
+      const issue = makeBook({
+        seriesIndex: '2026.1100',
+        magazineIssue: {
+          issueDate: '2026-11-01',
+          precision: 'month',
+          issueNumber: null,
+          issueVolume: null,
+          kind: 'regular',
+          label: 'November-December 2026',
+          source: 'path',
+        },
+      })
+      expect(helpers.isCellReadOnly(issue, { id: 'seriesIndex', isEditable: true })).toBe(true)
+      expect(helpers.isCellReadOnly(makeBook({ seriesIndex: '2' }), { id: 'seriesIndex', isEditable: true })).toBe(false)
+    })
+
     it('returns true when the cell is locked', () => {
       locks = makeMockLocks({ isLocked: vi.fn<(bookId: number, field: BookMetadataLockField) => boolean>(() => true) })
       helpers = useTableCellHelpers(locks, () => false)

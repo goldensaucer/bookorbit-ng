@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import type { SeriesSummary } from '@bookorbit/types'
 import { ArrowLeft, ArrowRight, FileText, LibraryBig, PackageOpen, Loader2, Search, X } from '@lucide/vue'
 import PaginationNav from '@/components/PaginationNav.vue'
 import BookDockStatusBadge from '@/features/book-dock/components/BookDockStatusBadge.vue'
@@ -20,6 +21,7 @@ import { useCommandPalette } from '../composables/useCommandPalette'
 import { useCommandPaletteResults, type PaletteItem, type PaletteTab } from '../composables/useCommandPaletteResults'
 import { highlightSegments } from '../lib/highlight'
 import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
+import { magazineNameWithIssue } from '@/features/magazine/lib/issue-label'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -226,9 +228,20 @@ function seriesCoverVersion(item: PaletteItem) {
 
 function seriesLabel(item: PaletteItem) {
   if (item.kind !== 'book' || !item.book.seriesName) return ''
+  if (item.book.magazineIssue) return magazineNameWithIssue(item.book.seriesName, item.book.magazineIssue)
   return item.book.seriesIndex
     ? seriesNameWithPosition(t, item.book.seriesName, item.book.seriesIndex, item.book.seriesUnit, item.book.seriesVolumeIndex)
     : item.book.seriesName
+}
+
+function seriesCountLabel(series: SeriesSummary) {
+  return series.isMagazine
+    ? t('series.card.issueCount', { count: series.bookCount })
+    : t('components.appHeader.bookCount', { count: series.bookCount })
+}
+
+function seriesKindLabel(series: SeriesSummary) {
+  return series.isMagazine ? t('book.collapsedSeries.magazineLabel') : t('commandPalette.kinds.series')
 }
 
 /** A result that stands for several editions says so; its format chips show only the edition it opens. */
@@ -474,10 +487,10 @@ const highlightClass = 'rounded-[2px] bg-(--shell-accent-tint) font-semibold tex
                   </span>
                   <span class="mt-0.5 block truncate text-[13px] text-muted-foreground">
                     <template v-if="item.series.authors.length">{{ item.series.authors.join(', ') }} · </template>
-                    {{ t('components.appHeader.bookCount', { count: item.series.bookCount }) }}
+                    {{ seriesCountLabel(item.series) }}
                   </span>
                 </span>
-                <span class="shrink-0 text-xs text-muted-foreground">{{ t('commandPalette.kinds.series') }}</span>
+                <span class="shrink-0 text-xs text-muted-foreground">{{ seriesKindLabel(item.series) }}</span>
               </template>
 
               <template v-else-if="item.kind === 'place'">

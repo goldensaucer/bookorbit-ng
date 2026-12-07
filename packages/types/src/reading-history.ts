@@ -19,6 +19,8 @@ export type ReadingHistoryItem = {
   authors: string[];
   seriesName: string | null;
   seriesIndex: string | null;
+  /** A magazine issue's label, such as "November-December 2026"; its series index is a date sort key. */
+  issueLabel?: string | null;
   format: string | null;
   pageCount: number | null;
   coverVersion: string | null;

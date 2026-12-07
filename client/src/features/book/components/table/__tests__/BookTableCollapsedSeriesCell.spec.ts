@@ -112,6 +112,26 @@ describe('BookTableCollapsedSeriesCell comic flag', () => {
     expect(wrapper.get('[data-testid="tooltip-content"]').text()).toBe('Series row')
   })
 
+  it('counts books for a series and issues for a magazine', () => {
+    expect(mountCell('epub', 'title').text()).toContain('(3 books)')
+
+    const magazine = {
+      overrides: {
+        magazineIssue: {
+          issueDate: '2026-11-01',
+          precision: 'month',
+          issueNumber: null,
+          issueVolume: null,
+          kind: 'regular',
+          label: 'November 2026',
+          source: 'path',
+        },
+      },
+    }
+    expect(mountCell('pdf', 'title', magazine).text()).toContain('(3 issues)')
+    expect(mountCell('pdf', 'lockRow', magazine).get('[role="img"]').attributes('aria-label')).toBe('Magazine row')
+  })
+
   it('offers a labeled button to open the series', async () => {
     const wrapper = mountCell('epub', 'actions')
     const button = wrapper.get('button')

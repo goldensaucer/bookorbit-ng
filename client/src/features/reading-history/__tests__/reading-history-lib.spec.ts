@@ -3,6 +3,7 @@ import type { ReadingHistoryItem } from '@bookorbit/types'
 import { filtersFromQuery, queryFromFilters } from '../composables/useReadingHistoryFilters'
 import { canvasToBlob, exportFileName, toCsv, toMarkdown } from '../lib/history-export'
 import { readSpanDays } from '../lib/history-format'
+import { historySeriesLine } from '../lib/read-facts'
 import { historyRouteForChartClick } from '../lib/chart-month-link'
 import { fitTiles, withAlpha } from '../lib/share-poster'
 
@@ -134,6 +135,20 @@ describe('reading history export', () => {
 
     await expect(canvasToBlob(null, 'image/png')).rejects.toThrow('Canvas is unavailable')
     await expect(canvasToBlob(canvas, 'image/png')).rejects.toThrow('Canvas export returned no data')
+  })
+})
+
+describe('historySeriesLine', () => {
+  it('numbers a book in its series', () => {
+    expect(historySeriesLine({ seriesName: 'Dune', seriesIndex: '2' })).toBe('Dune #2')
+    expect(historySeriesLine({ seriesName: 'Dune', seriesIndex: null })).toBe('Dune')
+    expect(historySeriesLine({ seriesName: null, seriesIndex: '2' })).toBe('')
+  })
+
+  it('names a magazine issue by its label, never its date sort key', () => {
+    expect(historySeriesLine({ seriesName: 'Wired', seriesIndex: '2026.1100', issueLabel: 'November-December 2026' })).toBe(
+      'Wired · November-December 2026',
+    )
   })
 })
 

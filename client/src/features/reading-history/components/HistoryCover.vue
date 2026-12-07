@@ -5,8 +5,14 @@ import BookCoverPlaceholder from '@/features/book/components/BookCoverPlaceholde
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 
 const props = defineProps<{
-  item: Pick<ReadingHistoryItem, 'id' | 'bookId' | 'title' | 'authors' | 'coverVersion' | 'format' | 'removedAt' | 'seriesName' | 'seriesIndex'>
+  item: Pick<
+    ReadingHistoryItem,
+    'id' | 'bookId' | 'title' | 'authors' | 'coverVersion' | 'format' | 'removedAt' | 'seriesName' | 'seriesIndex' | 'issueLabel'
+  >
 }>()
+
+// An issue's index is a date sort key; the generated cover's title already names the issue.
+const placeholderSeriesIndex = computed(() => (props.item.issueLabel ? null : props.item.seriesIndex))
 
 const { coverUrl } = useCoverVersions()
 const failed = ref(false)
@@ -40,7 +46,7 @@ function handleError() {
       :title="item.title"
       :authors="item.authors"
       :series-name="item.seriesName"
-      :series-index="item.seriesIndex"
+      :series-index="placeholderSeriesIndex"
       :is-audio="isAudio"
       :seed="seed"
     />

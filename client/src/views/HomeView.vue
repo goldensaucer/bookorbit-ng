@@ -424,7 +424,7 @@ const libraryCounts = computed<CountableEntity | undefined>(() =>
 const narrowedCount = computed(() => (isNarrowed.value ? (facets.value?.workTotal ?? null) : null))
 
 const headerFacts = computed<BrowseHeaderFact[]>(() => {
-  const facts = bookCountFacts(libraryCounts.value, narrowedCount.value)
+  const facts = bookCountFacts(libraryCounts.value, narrowedCount.value, isMagazineLibrary.value ? 'issues' : 'books')
   if (sizeBytes.value !== null && sizeBytes.value > 0) facts.push({ key: 'size', text: formatBytes(sizeBytes.value) })
   const progress = libraryId.value !== null ? getProgress(libraryId.value) : undefined
   if (libraryScanning.value && progress && !canManageLibraries.value) {

@@ -174,6 +174,8 @@ export type SeriesNextBook = {
   seriesUnit?: SeriesUnit | null;
   /** The run of a chapter or issue. Absent from servers without `series-runs`. */
   seriesVolumeIndex?: SeriesIndex | null;
+  /** A magazine issue's label, such as "November-December 2026"; its series index is a date sort key. */
+  issueLabel?: string | null;
 };
 
 export type SeriesNextBookResponse = {

@@ -925,8 +925,25 @@ describe('SeriesService', () => {
       seriesRepo.findNextReadableBook.mockResolvedValue(row);
 
       await expect(service.findNextBook(reqUser(), 42, 90, { formatGroup: 'cbx' })).resolves.toEqual({
-        next: { bookId: 91, fileId: 501, format: 'cbr', title: 'Issue 10', seriesIndex: '10', seriesUnit: null, seriesVolumeIndex: null },
+        next: {
+          bookId: 91,
+          fileId: 501,
+          format: 'cbr',
+          title: 'Issue 10',
+          seriesIndex: '10',
+          seriesUnit: null,
+          seriesVolumeIndex: null,
+          issueLabel: null,
+        },
       });
+    });
+
+    it("passes on a magazine issue's label, since its series index is a date sort key", async () => {
+      seriesRepo.findNextReadableBook.mockResolvedValue({ ...row, seriesIndex: '1991.0300', issueLabel: 'March 1991' });
+
+      const { next } = await service.findNextBook(reqUser(), 42, 90, { formatGroup: 'cbx' });
+
+      expect(next).toMatchObject({ seriesIndex: '1991.0300', issueLabel: 'March 1991' });
     });
 
     it('limits candidates to the formats the requesting reader can open', async () => {
