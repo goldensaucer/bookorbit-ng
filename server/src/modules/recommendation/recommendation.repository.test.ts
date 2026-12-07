@@ -1,3 +1,6 @@
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+
 import { RecommendationRepository } from './recommendation.repository';
 
 type SelectStep = {
@@ -40,12 +43,19 @@ function makeDb(steps: SelectStep[]) {
     return chain;
   });
 
+  const execute = vi.fn().mockResolvedValue(undefined);
+  const transaction = vi.fn(async (run: (tx: unknown) => Promise<unknown>) => run({ select, execute }));
+
   return {
-    db: { select } as never,
+    db: { select, transaction } as never,
     select,
+    execute,
+    transaction,
     chains,
   };
 }
+
+const renderSql = (query: unknown) => new PgDialect().sqlToQuery(query as SQL);
 
 describe('RecommendationRepository', () => {
   it('returns null target data when metadata does not exist', async () => {
@@ -60,7 +70,7 @@ describe('RecommendationRepository', () => {
 
   it('combines metadata, authors, genres, and tags for target book data', async () => {
     const { db, select } = makeDb([
-      { terminal: 'limit', result: [{ embedding: [0.1, 0.2], seriesId: 42, seriesName: 'Saga', rating: 4.5 }] },
+      { terminal: 'limit', result: [{ embedding: [0.1, 0.2], seriesId: 42, seriesName: 'Saga', rating: 4.5, contentType: 'books' }] },
       {
         terminal: 'where',
         result: [
@@ -89,7 +99,20 @@ describe('RecommendationRepository', () => {
       rating: 4.5,
       authorNames: ['Author A', 'Author B'],
       genreTagNames: ['Fantasy', 'Epic', 'Classic'],
+      magazine: false,
     });
+  });
+
+  it('marks a book in a magazine library as an issue', async () => {
+    const { db } = makeDb([
+      { terminal: 'limit', result: [{ embedding: [0.1], seriesId: 8, seriesName: 'Nintendo Power', rating: null, contentType: 'magazines' }] },
+      { terminal: 'where', result: [] },
+      { terminal: 'where', result: [] },
+      { terminal: 'where', result: [] },
+    ]);
+    const repo = new RecommendationRepository(db);
+
+    await expect(repo.getTargetBookData(47)).resolves.toMatchObject({ seriesId: 8, magazine: true });
   });
 
   it('returns empty ANN candidates when libraryIds is empty', async () => {
@@ -123,10 +146,27 @@ describe('RecommendationRepository', () => {
     expect(result).toEqual(rows);
     expect(select).toHaveBeenCalledTimes(1);
     expect(chains[0].from).toHaveBeenCalledTimes(1);
-    expect(chains[0].innerJoin).toHaveBeenCalledTimes(1);
+    expect(chains[0].innerJoin).toHaveBeenCalledTimes(2);
     expect(chains[0].where).toHaveBeenCalledTimes(1);
     expect(chains[0].orderBy).toHaveBeenCalledTimes(1);
     expect(chains[0].limit).toHaveBeenCalledWith(100);
+    const where = renderSql(chains[0].where.mock.calls[0][0]).sql;
+    expect(where).toContain('"libraries"."content_type" = (');
+    expect(where).not.toContain('IS DISTINCT FROM');
+  });
+
+  it("leaves out an excluded series, scanning the index past that series' own rows", async () => {
+    const rows = [{ bookId: 1, cosineSim: 0.6, seriesId: 3, seriesName: 'Harvard Business Review', rating: null }];
+    const { db, transaction, execute, chains } = makeDb([{ terminal: 'limit', result: rows }]);
+    const repo = new RecommendationRepository(db);
+
+    await expect(repo.findAnnCandidates([0.15, 0.45], 47, [1], undefined, 8)).resolves.toEqual(rows);
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(renderSql(execute.mock.calls[0][0]).sql).toBe('SET LOCAL hnsw.iterative_scan = relaxed_order');
+    const where = renderSql(chains[0].where.mock.calls[0][0]);
+    expect(where.sql).toContain('"book_metadata"."series_id" IS DISTINCT FROM');
+    expect(where.params).toContain(8);
   });
 
   it('returns empty metadata quickly when no book ids are requested', async () => {

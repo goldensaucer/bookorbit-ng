@@ -69,12 +69,15 @@ export class RecommendationService {
       }
 
       const accessibleLibraryIds = await this.libraryService.findAccessibleLibraryIds(user);
+      // An issue's own magazine has its own shelf, so its similar list names other magazines, once each.
+      const otherMagazines = target.magazine && target.seriesId != null;
 
       const candidates = await this.recRepo.findAnnCandidates(
         embedding,
         bookId,
         accessibleLibraryIds,
         user.isSuperuser ? undefined : user.contentFilters,
+        otherMagazines ? target.seriesId : null,
       );
       if (candidates.length === 0) {
         this.logger.log(
@@ -86,18 +89,18 @@ export class RecommendationService {
       const candidateMetadata = await this.recRepo.getCandidateMetadata(candidates.map((c) => c.bookId));
       const metaMap = new Map(candidateMetadata.map((m) => [m.bookId, m]));
 
-      const seenWorks = new Set<string>();
+      const shown = new Set<string>();
       const rescored = candidates
         .map((candidate) => ({
           bookId: candidate.bookId,
-          workKey: candidate.workKey,
+          shownAs: otherMagazines && candidate.seriesId != null ? `series:${candidate.seriesId}` : candidate.workKey,
           score: this.rescore(candidate, target, metaMap.get(candidate.bookId) ?? null),
         }))
         .sort((a, b) => b.score - a.score)
         .filter((candidate) => {
-          if (!candidate.workKey) return true;
-          if (seenWorks.has(candidate.workKey)) return false;
-          seenWorks.add(candidate.workKey);
+          if (!candidate.shownAs) return true;
+          if (shown.has(candidate.shownAs)) return false;
+          shown.add(candidate.shownAs);
           return true;
         })
         .slice(0, MAX_RECOMMENDATIONS);
@@ -267,6 +270,7 @@ export class RecommendationService {
       rating: null,
       authorNames: [],
       genreTagNames: [],
+      magazine: false,
     };
   }
 

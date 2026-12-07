@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   hasPermission: vi.fn<(permission: string) => boolean>(),
   api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(),
   onDeleted: null as ((id: number) => void) | null,
-  libraries: null as unknown as { value: { id: number; accessLevel: string }[] },
+  libraries: null as unknown as { value: { id: number; accessLevel: string; contentType?: string }[] },
 }))
 
 vi.mock('vue-router', async (importOriginal) => {
@@ -456,5 +456,17 @@ describe('linking from the detail page', () => {
   it('tells the delete dialog that linked books stay', () => {
     expect(mountTab(linked).findComponent({ name: 'DeleteBookDialog' }).props('linked')).toBe(true)
     expect(mountTab().findComponent({ name: 'DeleteBookDialog' }).props('linked')).toBe(false)
+  })
+})
+
+describe('the discovery shelf', () => {
+  it('names its tabs for magazines when the book sits in a magazine library', () => {
+    mocks.libraries.value = [{ id: 3, accessLevel: 'editor', contentType: 'magazines' }]
+    expect(mountTab().findComponent({ name: 'DiscoverRow' }).props('magazine')).toBe(true)
+  })
+
+  it('names its tabs for books in a book library', () => {
+    mocks.libraries.value = [{ id: 3, accessLevel: 'editor', contentType: 'books' }]
+    expect(mountTab().findComponent({ name: 'DiscoverRow' }).props('magazine')).toBe(false)
   })
 })

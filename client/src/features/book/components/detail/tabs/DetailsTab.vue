@@ -69,6 +69,7 @@ import { api } from '@/lib/api'
 import { clearReadingProgress, fetchBookProgress } from '@/lib/reading-progress'
 import { useAuth } from '@/features/auth/composables/useAuth'
 import { usePermissions } from '@/features/auth/composables/usePermissions'
+import { useLibraries } from '@/features/library/composables/useLibraries'
 import { useLibraryPermissions } from '@/features/library/composables/useLibraryPermissions'
 import { useDeleteBook } from '@/features/book/composables/useDeleteBook'
 import { useMetadataLocks } from '@/features/book/composables/useMetadataLocks'
@@ -1118,6 +1119,11 @@ const seriesLinks = computed<SeriesDisplayLink[]>(() => {
 })
 
 const magazineIssue = computed(() => props.book.magazineIssue ?? null)
+const { libraries } = useLibraries()
+// A file in a magazine library is an issue even when its name gave no issue details.
+const isMagazine = computed(
+  () => magazineIssue.value !== null || libraries.value.find((library) => library.id === props.book.libraryId)?.contentType === 'magazines',
+)
 const magazineIssueKindLabel = computed(() =>
   magazineIssue.value && magazineIssue.value.kind !== 'regular' ? t(`book.detail.details.issueKinds.${magazineIssue.value.kind}`) : null,
 )
@@ -2589,6 +2595,7 @@ watch(
         :can-make-main-edition="canChangeMainEdition"
         :removable-edition-ids="removableEditionIds"
         :editions-pending="linkActions.pending.value"
+        :magazine="isMagazine"
         @add-edition="handleLinkFromMenu"
         @make-main-edition="handleMakeMainEdition"
         @remove-edition="handleRemoveEdition"

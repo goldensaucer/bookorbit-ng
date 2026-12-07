@@ -28,6 +28,8 @@ const props = withDefaults(
     canMakeMainEdition?: boolean
     removableEditionIds?: number[]
     editionsPending?: boolean
+    /** An issue of a magazine: its series is the magazine, and the similar list names other magazines. */
+    magazine?: boolean
   }>(),
   {
     size: 'md',
@@ -37,6 +39,7 @@ const props = withDefaults(
     canMakeMainEdition: false,
     removableEditionIds: () => [],
     editionsPending: false,
+    magazine: false,
   },
 )
 
@@ -97,9 +100,9 @@ const availablePills = computed<Section[]>(() => {
 
 const pillLabels = computed<Record<Section, string>>(() => ({
   editions: t('book.detail.discover.editions'),
-  series: t('book.detail.discover.moreInSeries'),
+  series: props.magazine ? t('book.detail.discover.moreIssues') : t('book.detail.discover.moreInSeries'),
   author: t('book.detail.discover.byAuthor'),
-  similar: t('book.detail.discover.similarBooks'),
+  similar: props.magazine ? t('book.detail.discover.similarMagazines') : t('book.detail.discover.similarBooks'),
 }))
 
 const pillIcons: Record<Section, typeof BookOpen> = {
@@ -292,7 +295,7 @@ const editionCount = computed(() => formatNumber(props.editions.length))
           :books="booksForSection('series')"
           :loading="loading.series"
           :current-book-id="bookId"
-          :show-series-index="true"
+          :show-series-index="!magazine"
           :show-header="false"
         />
         <BookCarousel

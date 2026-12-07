@@ -38,7 +38,7 @@ function mountRow(props: Record<string, unknown> = {}) {
     props: { bookId: 7, seriesName: null, authorCount: 0, ...props },
     global: {
       stubs: {
-        BookCarousel: { props: ['books'], template: '<div data-testid="carousel">{{ books.length }}</div>' },
+        BookCarousel: { name: 'BookCarousel', props: ['books', 'showSeriesIndex'], template: '<div data-testid="carousel">{{ books.length }}</div>' },
         EditionsTable: {
           name: 'EditionsTable',
           props: ['editions', 'canMakeMain', 'removableBookIds', 'pending'],
@@ -113,5 +113,39 @@ describe('DiscoverRow', () => {
     await wrapper.setProps({ editions: [] })
     expect(wrapper.find('[data-testid="discover-pill-editions"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="carousel"]').text()).toBe('1')
+  })
+
+  describe('tab names', () => {
+    beforeEach(() => {
+      mocks.api.mockImplementation(async (url) =>
+        response(
+          url.endsWith('/recommendations')
+            ? [{ id: 99, title: 'Similar' }]
+            : url.endsWith('/series-books')
+              ? [{ id: 2, seriesIndex: '2026.1100' }]
+              : [],
+        ),
+      )
+    })
+
+    function tabs(wrapper: ReturnType<typeof mountRow>) {
+      return wrapper.findAll('[data-testid^="discover-pill-"]').map((pill) => pill.text())
+    }
+
+    it("calls an issue's shelves More Issues and Similar Magazines, with no sort key on the covers", async () => {
+      const wrapper = mountRow({ seriesName: 'Harvard Business Review', magazine: true })
+      await flushPromises()
+
+      expect(tabs(wrapper)).toEqual(['More Issues', 'Similar Magazines'])
+      expect(wrapper.findComponent({ name: 'BookCarousel' }).props('showSeriesIndex')).toBe(false)
+    })
+
+    it('keeps the book names and series numbers for a book', async () => {
+      const wrapper = mountRow({ seriesName: 'Dune' })
+      await flushPromises()
+
+      expect(tabs(wrapper)).toEqual(['More in Series', 'Similar Books'])
+      expect(wrapper.findComponent({ name: 'BookCarousel' }).props('showSeriesIndex')).toBe(true)
+    })
   })
 })

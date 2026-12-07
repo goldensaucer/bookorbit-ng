@@ -113,7 +113,7 @@ describe('RecommendationService', () => {
       },
     ]);
     expect(embedder.embedBook).toHaveBeenCalledWith(55);
-    expect(recRepo.findAnnCandidates).toHaveBeenCalledWith([0.4, 0.6], 55, [7, 9], EMPTY_CONTENT_FILTER_RULES);
+    expect(recRepo.findAnnCandidates).toHaveBeenCalledWith([0.4, 0.6], 55, [7, 9], EMPTY_CONTENT_FILTER_RULES, null);
   });
 
   it('returns empty recommendations when fallback embedding is invalid', async () => {
@@ -307,6 +307,60 @@ describe('RecommendationService', () => {
     await service.getRecommendations(2, makeUser());
 
     expect(bookRepo.findRecommendationTitlesByBookIds).toHaveBeenCalledWith([10, 12]);
+  });
+
+  it('offers an issue other magazines, each once as its closest issue', async () => {
+    const { service, recRepo, bookRepo } = makeService();
+
+    bookRepo.findLibraryIdByBookId.mockResolvedValue(1);
+    recRepo.getTargetBookData.mockResolvedValue({
+      embedding: [0.2],
+      seriesId: 8,
+      seriesName: 'Nintendo Power',
+      rating: null,
+      authorNames: [],
+      genreTagNames: [],
+      magazine: true,
+    });
+    recRepo.findAnnCandidates.mockResolvedValue([
+      { bookId: 10, workKey: 'b10', cosineSim: 0.7, seriesId: 3, seriesName: 'Game Informer', rating: null },
+      { bookId: 11, workKey: 'b11', cosineSim: 0.9, seriesId: 3, seriesName: 'Game Informer', rating: null },
+      { bookId: 12, workKey: 'b12', cosineSim: 0.5, seriesId: 4, seriesName: 'Harvard Business Review', rating: null },
+      { bookId: 13, workKey: 'b13', cosineSim: 0.4, seriesId: null, seriesName: null, rating: null },
+    ]);
+    recRepo.getCandidateMetadata.mockResolvedValue([]);
+    bookRepo.findRecommendationTitlesByBookIds.mockResolvedValue([]);
+
+    await service.getRecommendations(47, makeUser());
+
+    expect(recRepo.findAnnCandidates).toHaveBeenCalledWith([0.2], 47, [7], EMPTY_CONTENT_FILTER_RULES, 8);
+    expect(bookRepo.findRecommendationTitlesByBookIds).toHaveBeenCalledWith([11, 12, 13]);
+  });
+
+  it('keeps every book of a series in the similar list of a book', async () => {
+    const { service, recRepo, bookRepo } = makeService();
+
+    bookRepo.findLibraryIdByBookId.mockResolvedValue(2);
+    recRepo.getTargetBookData.mockResolvedValue({
+      embedding: [0.2],
+      seriesId: 5,
+      seriesName: 'Saga',
+      rating: null,
+      authorNames: [],
+      genreTagNames: [],
+      magazine: false,
+    });
+    recRepo.findAnnCandidates.mockResolvedValue([
+      { bookId: 20, workKey: 'b20', cosineSim: 0.9, seriesId: 6, seriesName: 'Other', rating: null },
+      { bookId: 21, workKey: 'b21', cosineSim: 0.8, seriesId: 6, seriesName: 'Other', rating: null },
+    ]);
+    recRepo.getCandidateMetadata.mockResolvedValue([]);
+    bookRepo.findRecommendationTitlesByBookIds.mockResolvedValue([]);
+
+    await service.getRecommendations(2, makeUser());
+
+    expect(recRepo.findAnnCandidates).toHaveBeenCalledWith([0.2], 2, [7], EMPTY_CONTENT_FILTER_RULES, null);
+    expect(bookRepo.findRecommendationTitlesByBookIds).toHaveBeenCalledWith([20, 21]);
   });
 
   it('returns empty recommendations when user has no accessible libraries with ANN candidates', async () => {
@@ -631,7 +685,7 @@ describe('RecommendationService', () => {
 
       await service.getRecommendations(1, user);
 
-      expect(recRepo.findAnnCandidates).toHaveBeenCalledWith([0.5], 1, [7], filters);
+      expect(recRepo.findAnnCandidates).toHaveBeenCalledWith([0.5], 1, [7], filters, null);
     });
 
     it('passes undefined to findAnnCandidates for superuser (bypasses filters)', async () => {
@@ -653,7 +707,7 @@ describe('RecommendationService', () => {
 
       await service.getRecommendations(1, user);
 
-      expect(recRepo.findAnnCandidates).toHaveBeenCalledWith([0.5], 1, [7], undefined);
+      expect(recRepo.findAnnCandidates).toHaveBeenCalledWith([0.5], 1, [7], undefined, null);
     });
 
     it('passes contentFilters to findSeriesBooks for non-superuser', async () => {

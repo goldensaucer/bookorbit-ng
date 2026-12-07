@@ -7974,8 +7974,10 @@
       "discover": {
         "editions": "Editions",
         "moreInSeries": "More in Series",
+        "moreIssues": "More Issues",
         "byAuthor": "By Author",
-        "similarBooks": "Similar Books"
+        "similarBooks": "Similar Books",
+        "similarMagazines": "Similar Magazines"
       },
       "recommended": {
         "moreLikeThis": "More Like This"

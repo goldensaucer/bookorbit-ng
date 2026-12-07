@@ -14,6 +14,7 @@ import { seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
 import { foldWorks, WORK_FOLD_OVERFETCH } from './recommendation-work-fold';
 
 type Db = NodePgDatabase<typeof schema>;
+type QueryRunner = Pick<Db, 'select'>;
 
 /** The reader whose last-read edition a folded shelf shows, and the book the shelf sits on. */
 export interface ShelfViewer {
@@ -70,6 +71,8 @@ export interface TargetBookData {
   rating: number | null;
   authorNames: string[];
   genreTagNames: string[];
+  /** An issue in a magazine library: its similar list names other magazines. */
+  magazine: boolean;
 }
 
 export interface SeriesIdentity {
@@ -88,8 +91,11 @@ export class RecommendationRepository {
         seriesId: bookMetadata.seriesId,
         seriesName: bookMetadata.seriesName,
         rating: bookMetadata.rating,
+        contentType: libraries.contentType,
       })
       .from(bookMetadata)
+      .innerJoin(books, eq(books.id, bookMetadata.bookId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .where(eq(bookMetadata.bookId, bookId))
       .limit(1);
 
@@ -104,6 +110,7 @@ export class RecommendationRepository {
       rating: meta.rating,
       authorNames: candidateMetadata?.authorNames ?? [],
       genreTagNames: candidateMetadata?.genreTagNames ?? [],
+      magazine: meta.contentType === 'magazines',
     };
   }
 
@@ -123,38 +130,56 @@ export class RecommendationRepository {
     targetBookId: number,
     libraryIds: number[],
     contentFilters?: ContentFilterRules,
+    excludeSeriesId: number | null = null,
   ): Promise<AnnCandidate[]> {
     if (libraryIds.length === 0 || embedding.length === 0 || embedding.some((v) => !Number.isFinite(v))) return [];
 
     const vecStr = `[${embedding.join(',')}]`;
     const filterClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
 
-    return this.db
-      .select({
-        bookId: bookMetadata.bookId,
-        workKey: sql<string>`${workKeySql(books.id)}`,
-        cosineSim: sql<number>`(1 - (${bookMetadata.embedding} <=> ${vecStr}::vector))::float`,
-        seriesId: bookMetadata.seriesId,
-        seriesName: bookMetadata.seriesName,
-        rating: bookMetadata.rating,
-      })
-      .from(bookMetadata)
-      .innerJoin(books, eq(books.id, bookMetadata.bookId))
-      .where(
-        and(
-          inArray(books.libraryId, libraryIds),
-          ne(bookMetadata.bookId, targetBookId),
-          sql`NOT EXISTS (
-            SELECT 1 FROM book_links target_link
-            INNER JOIN book_links sibling ON sibling.group_id = target_link.group_id
-            WHERE target_link.book_id = ${targetBookId} AND sibling.book_id = ${books.id}
-          )`,
-          isNotNull(bookMetadata.embedding),
-          ...filterClauses,
-        ),
-      )
-      .orderBy(sql`${bookMetadata.embedding} <=> ${vecStr}::vector`)
-      .limit(ANN_CANDIDATE_FETCH_LIMIT);
+    const query = (db: QueryRunner) =>
+      db
+        .select({
+          bookId: bookMetadata.bookId,
+          workKey: sql<string>`${workKeySql(books.id)}`,
+          cosineSim: sql<number>`(1 - (${bookMetadata.embedding} <=> ${vecStr}::vector))::float`,
+          seriesId: bookMetadata.seriesId,
+          seriesName: bookMetadata.seriesName,
+          rating: bookMetadata.rating,
+        })
+        .from(bookMetadata)
+        .innerJoin(books, eq(books.id, bookMetadata.bookId))
+        .innerJoin(libraries, eq(libraries.id, books.libraryId))
+        .where(
+          and(
+            inArray(books.libraryId, libraryIds),
+            ne(bookMetadata.bookId, targetBookId),
+            sql`NOT EXISTS (
+              SELECT 1 FROM book_links target_link
+              INNER JOIN book_links sibling ON sibling.group_id = target_link.group_id
+              WHERE target_link.book_id = ${targetBookId} AND sibling.book_id = ${books.id}
+            )`,
+            // A book is never offered as like a magazine issue, nor an issue as like a book.
+            sql`${libraries.contentType} = (
+              SELECT target_library.content_type FROM books target_book
+              INNER JOIN libraries target_library ON target_library.id = target_book.library_id
+              WHERE target_book.id = ${targetBookId}
+            )`,
+            excludeSeriesId === null ? undefined : sql`${bookMetadata.seriesId} IS DISTINCT FROM ${excludeSeriesId}`,
+            isNotNull(bookMetadata.embedding),
+            ...filterClauses,
+          ),
+        )
+        .orderBy(sql`${bookMetadata.embedding} <=> ${vecStr}::vector`)
+        .limit(ANN_CANDIDATE_FETCH_LIMIT);
+
+    if (excludeSeriesId === null) return query(this.db);
+    // The nearest rows are mostly the excluded series. An HNSW scan stops after hnsw.ef_search rows,
+    // which that filter could empty; an iterative scan keeps going until the limit is met.
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL hnsw.iterative_scan = relaxed_order`);
+      return query(tx);
+    });
   }
 
   async getCandidateMetadata(bookIds: number[]): Promise<CandidateMetadata[]> {
