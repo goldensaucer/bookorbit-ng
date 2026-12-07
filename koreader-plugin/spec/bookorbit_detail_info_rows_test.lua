@@ -98,6 +98,8 @@ assertEqual(CatalogDetail.detailSeriesText({ seriesName = "Discworld", seriesInd
     "the series text pairs name and index")
 assertEqual(CatalogDetail.detailSeriesText({ seriesName = "Discworld" }), "Discworld",
     "a series with no index shows just the name")
+assertEqual(CatalogDetail.detailSeriesText({ seriesName = "Wired", seriesIndex = "1991.0300", issueLabel = "March 1991" }),
+    "Wired · March 1991", "an issue shows its label, not its date sort key")
 assertEqual(CatalogDetail.detailSeriesText({ seriesIndex = 3 }), nil, "an index without a name is not a series line")
 
 -- Series navigation params

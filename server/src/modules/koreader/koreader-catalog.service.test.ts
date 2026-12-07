@@ -1199,6 +1199,50 @@ describe('KoreaderCatalogService', () => {
     expect(JSON.stringify(detail)).not.toContain('/books/dune.epub');
   });
 
+  it('names a magazine issue by its label in lists, its detail, its series path and the issues around it', async () => {
+    const { service, opdsBookService, bookService, recommendationService } = makeService();
+    const issueEntry = (id: number, seriesIndex: string, issueLabel: string | null) => ({
+      id,
+      title: `Wired ${id}`,
+      folderPath: `/magazines/wired/${id}`,
+      addedAt: new Date('2026-01-01T00:00:00.000Z'),
+      updatedAt: new Date('2026-02-01T00:00:00.000Z'),
+      description: null,
+      seriesId: 42,
+      seriesName: 'Wired',
+      seriesIndex,
+      issueLabel,
+      language: 'en',
+      publisher: null,
+      isbn13: null,
+      hasCover: false,
+      authors: [],
+      files: [{ id: id * 10, format: 'pdf' }],
+    });
+    opdsBookService.getBooksPage.mockResolvedValueOnce({
+      total: 2,
+      entries: [issueEntry(10, '1991.0300', 'March 1991'), issueEntry(20, '7', null)],
+    });
+    bookService.getDetail.mockResolvedValueOnce(
+      makeDetail({ seriesName: 'Wired', seriesIndex: '1991.0300', magazineIssue: { label: 'March 1991', kind: 'regular' } }),
+    );
+    recommendationService.getSeriesBooks.mockResolvedValueOnce([
+      { id: 10, title: 'Wired 10', updatedAt: null, seriesIndex: '1991.0300', issueLabel: 'March 1991', hasCover: false, authors: [] },
+      { id: 11, title: 'Wired 11', updatedAt: null, seriesIndex: '1991.0400', issueLabel: 'April 1991', hasCover: false, authors: [] },
+    ]);
+
+    const page = await service.getBooksPage(makeUser(), Object.assign(new KoreaderCatalogBooksQueryDto(), { seriesId: 42 }));
+    const detail = await service.getBookDetail(makeUser(), 10);
+
+    expect(page.items.map((item) => item.issueLabel)).toEqual(['March 1991', undefined]);
+    expect(page.items[1]).not.toHaveProperty('issueLabel');
+    expect(detail.issueLabel).toBe('March 1991');
+    expect(detail.seriesMembers?.map((member) => member.issueLabel)).toEqual(['March 1991', 'April 1991']);
+    expect(detail.relatedSections?.find((section) => section.id === 'series')?.books).toEqual([
+      expect.objectContaining({ id: 11, seriesIndex: '1991.0400', issueLabel: 'April 1991' }),
+    ]);
+  });
+
   it('normalizes catalog extensions once for format, placeholders, basename stripping, and fallback names', async () => {
     const { service, bookService } = makeService({
       fileNamingPattern: '{originalFilename}.{extension}',

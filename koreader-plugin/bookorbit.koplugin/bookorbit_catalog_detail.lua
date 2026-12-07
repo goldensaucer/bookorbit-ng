@@ -64,6 +64,8 @@ end
 function CatalogDetail.detailSeriesText(detail)
     local name = detail and cleanInlineText(detail.seriesName)
     if not name then return nil end
+    local issue = CatalogUtil.issueLabel(detail)
+    if issue then return name .. " · " .. issue end
     local index = CatalogDetail.formatSeriesIndex(detail.seriesIndex)
     if not index then return name end
     return T(_("%1 #%2"), name, index)
@@ -849,7 +851,7 @@ local function mockBook(b)
     if type(b) ~= "table" then return nil end
     local BoardUI = require("bookorbit_board_ui")
     return {
-        id = b.id, title = b.title, authors = b.authors, seriesName = b.seriesName, seriesIndex = b.seriesIndex,
+        id = b.id, title = b.title, authors = b.authors, seriesName = b.seriesName, seriesIndex = b.seriesIndex, issueLabel = b.issueLabel,
         coverPath = b.cover_path, coverAspect = b.cover_path and BoardUI.nativeAspect(b.cover_path) or nil,
     }
 end
@@ -886,7 +888,7 @@ function CatalogDetail:detailDump(d, context)
     local model = {
         title = d.title, subtitle = d.subtitle, authors = d.authors, authorLines = d.author_lines,
         book = mockBook({ id = detail.id, title = detail.title, authors = detail.authors, seriesName = detail.seriesName,
-            seriesIndex = detail.seriesIndex, cover_path = d.cover_path }),
+            seriesIndex = detail.seriesIndex, issueLabel = detail.issueLabel, cover_path = d.cover_path }),
         status = d.status, statusLabel = d.status_label, rating = d.rating, pct = d.pct, pages = d.pages,
         kicker = d.kicker,
         progress = p and { pct = p.pct, label = p.label, page = p.page, pageShort = p.page_short, left = p.left, leftShort = p.left_short,

@@ -172,6 +172,7 @@ export class RecommendationService {
           coverAspectRatio: normalizeCoverAspectRatio(r.coverAspectRatio),
           updatedAt: r.updatedAt?.toISOString() ?? null,
           seriesIndex: r.seriesIndex,
+          ...(r.issueLabel ? { issueLabel: r.issueLabel } : {}),
           hasCover: r.coverSource !== null,
           authors: r.authorNames,
           isAudiobook: r.isAudiobook,

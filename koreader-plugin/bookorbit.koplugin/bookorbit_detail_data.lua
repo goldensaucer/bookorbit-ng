@@ -277,6 +277,9 @@ end
 -- index; the next one is the first after this one not yet read.
 function DetailData.series(detail)
     if not trim(detail.seriesName) then return nil end
+    -- A magazine's issues make no reading path: their indexes are date sort
+    -- keys, and the issues around this one are on its shelf.
+    if CatalogUtil.issueLabel(detail) then return nil end
     local books = {}
     -- The full list when the server sends it; the capped related shelf
     -- otherwise (older servers).
@@ -326,6 +329,8 @@ end
 function DetailData.kicker(detail, series)
     local name = trim(detail.seriesName)
     if not name then return nil end
+    local issue = CatalogUtil.issueLabel(detail)
+    if issue then return issue .. " · " .. name end
     local index = DetailData.seriesIndexText(detail.seriesIndex)
     if not index then return name end
     if series and series.complete then

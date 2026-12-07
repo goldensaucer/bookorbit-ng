@@ -1233,7 +1233,7 @@ msgid "Picks from your library"
 msgstr ""
 
 #: bookorbit_board_widgets.lua bookorbit_detail_data.lua
-#: bookorbit_download_sheet.lua
+#: bookorbit_download_sheet.lua bookorbit_list_pages.lua
 msgid "Start reading"
 msgstr ""
 

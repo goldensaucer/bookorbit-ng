@@ -9,6 +9,7 @@ local _ = require("bookorbit_gettext")
 
 local BoardMetrics = require("bookorbit_board_metrics")
 local BoardUI = require("bookorbit_board_ui")
+local CatalogUtil = require("bookorbit_catalog_util")
 local ListData = require("bookorbit_list_data")
 local ListView = require("bookorbit_list_view")
 local MenuUI = require("bookorbit_menu_ui")
@@ -224,11 +225,16 @@ function Pages.seriesBody(m, f)
             space(nil, px(8)), ruler, space(nil, level > 0 and px(12) or (px(8) + px(4) + px(8))),
         }
         if next_book then
-            table.insert(summary, text(next_book.seriesIndex and T(_("Up next · Book %1"), tostring(next_book.seriesIndex)) or _("Up next"), { s = 12, b = true, col = INK.g4, w = tw }))
+            local next_issue = CatalogUtil.issueLabel(next_book)
+            local up_next = next_issue and (_("Up next") .. " · " .. next_issue)
+                or next_book.seriesIndex and T(_("Up next · Book %1"), tostring(next_book.seriesIndex)) or _("Up next")
+            table.insert(summary, text(up_next, { s = 12, b = true, col = INK.g4, w = tw }))
             table.insert(summary, space(nil, px(level > 0 and 4 or 8)))
             table.insert(summary, text(next_book.title or "", { s = 16, b = true, lines = level == 0 and 2 or nil, w = tw, data = true }))
             table.insert(summary, space(nil, px(8)))
-            local pill = ListView.pill(ListData.stateOf(next_book) == "reading" and _("Continue") or (next_book.seriesIndex and T(_("Start book %1"), tostring(next_book.seriesIndex)) or _("Start book")), { icon = "book-open", h = 40, s = 14, pad_x = 18 })
+            local start = next_issue and _("Start reading")
+                or next_book.seriesIndex and T(_("Start book %1"), tostring(next_book.seriesIndex)) or _("Start book")
+            local pill = ListView.pill(ListData.stateOf(next_book) == "reading" and _("Continue") or start, { icon = "book-open", h = 40, s = 14, pad_x = 18 })
             local cont = live and region(pill, { kind = "open-book", book = next_book }, "series-hero", "continue") or pill
             local right = nil
             if ListData.stateOf(next_book) == "reading" then
@@ -266,7 +272,8 @@ function Pages.seriesBody(m, f)
             return ListView.bookCell(g, b, {
                 select = m.select,
                 selected = m.selected and m.selected(b),
-                title = function(x) return x.seriesIndex and (tostring(x.seriesIndex) .. ". " .. (short[x.id] or x.title or "")) or (short[x.id] or x.title or "") end,
+                -- An issue's title names it; its index is a date sort key.
+                title = function(x) return (x.seriesIndex and not CatalogUtil.issueLabel(x)) and (tostring(x.seriesIndex) .. ". " .. (short[x.id] or x.title or "")) or (short[x.id] or x.title or "") end,
                 meta = function(x)
                     local st = ListData.stateOf(x)
                     if st == "reading" then
@@ -282,7 +289,10 @@ function Pages.seriesBody(m, f)
         local rows = ListData.fillRows(list_h, px(56))
         content = ListView.indexList(list_w, list_h, {
             entries = books, rows_per_col = rows.n, row_h = rows.rh, cols = 1, gutter = 34, rail = false,
-            groupOf = function(b) return "#" .. tostring(b.seriesIndex or "") end, group_rules = false,
+            groupOf = function(b)
+                if CatalogUtil.issueLabel(b) then return CatalogUtil.issueYear(b) or "" end
+                return "#" .. tostring(b.seriesIndex or "")
+            end, group_rules = false,
             row = function(w, hh, b) return ListView.bookRow(w, hh, b, {
                 select = m.select,
                 selected = m.selected and m.selected(b),
@@ -562,7 +572,7 @@ function Pages.authorBody(m, f)
             local g = layout.g
             table.insert(kids, ListView.cellsGrid(book_w, g, blk.books, function(b)
                 return ListView.bookCell(g, b, {
-                    title = function(x) return (x.seriesIndex and not gr.standalone) and (tostring(x.seriesIndex) .. ". " .. (short[x.id] or x.title or "")) or (x.title or "") end,
+                    title = function(x) return (x.seriesIndex and not gr.standalone and not CatalogUtil.issueLabel(x)) and (tostring(x.seriesIndex) .. ". " .. (short[x.id] or x.title or "")) or (x.title or "") end,
                     author = false,
                 })
             end, m.action))

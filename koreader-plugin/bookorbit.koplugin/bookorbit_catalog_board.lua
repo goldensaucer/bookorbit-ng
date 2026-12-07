@@ -1142,7 +1142,7 @@ end
 local function mockBook(b)
     if type(b) ~= "table" then return nil end
     return {
-        id = b.id, title = b.title, authors = b.authors, seriesName = b.seriesName, seriesIndex = b.seriesIndex,
+        id = b.id, title = b.title, authors = b.authors, seriesName = b.seriesName, seriesIndex = b.seriesIndex, issueLabel = b.issueLabel,
         progressPercentage = b.progressPercentage, lastReadAt = b.lastReadAt, readStatus = b.readStatus,
         onDevice = b.on_device == true, minutesLeft = b.minutes_left and math.floor(b.minutes_left + 0.5) or nil,
         lastRead = b.last_read, coverPath = b.cover_path,

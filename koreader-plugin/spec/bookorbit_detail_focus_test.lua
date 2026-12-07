@@ -75,6 +75,15 @@ assertEqual(DetailData.kicker(alone, nil), "Book 1 · The Poppy War", "but still
 assertEqual(DetailData.kicker({ seriesName = "Discworld" }, nil), "Discworld", "no index, just the name")
 assertEqual(DetailData.kicker({}, nil), nil, "no series, no kicker")
 
+-- A magazine issue's index is a date sort key: it makes no reading path,
+-- and the kicker names the issue by its label.
+local issue = {
+    id = 900, seriesName = "Wired", seriesIndex = "1991.0300", issueLabel = "March 1991",
+    seriesMembers = members({ { 899, "1991.0200" }, { 900, "1991.0300" }, { 901, "1991.0400" } }),
+}
+assertEqual(DetailData.series(issue), nil, "an issue gets no reading path")
+assertEqual(DetailData.kicker(issue, nil), "March 1991 · Wired", "an issue's kicker shows its label")
+
 -- ---------------------------------------------------------------- files
 
 local function opens(fmt) return fmt == "epub" or fmt == "mobi" or fmt == "cbz" end

@@ -285,7 +285,15 @@ describe('RecommendationRepository', () => {
   it('queries series books with expected shape when input is valid', async () => {
     const rows = [
       { bookId: 1, title: 'Book 1', coverAspectRatio: '2/3', seriesIndex: '1', coverSource: 'extracted', primaryFormat: 'm4b' },
-      { bookId: 2, title: 'Book 2', coverAspectRatio: '1/1', seriesIndex: '2', coverSource: null, primaryFormat: 'epub' },
+      {
+        bookId: 2,
+        title: 'Book 2',
+        coverAspectRatio: '1/1',
+        seriesIndex: '1991.0300',
+        issueLabel: 'March 1991',
+        coverSource: null,
+        primaryFormat: 'epub',
+      },
     ];
     const authorRows = [{ bookId: 1, name: 'Frank Herbert' }];
     const { db, select, chains } = makeDb([
@@ -303,6 +311,7 @@ describe('RecommendationRepository', () => {
         coverAspectRatio: '2/3',
         updatedAt: null,
         seriesIndex: '1',
+        issueLabel: null,
         coverSource: 'extracted',
         authorNames: ['Frank Herbert'],
         isAudiobook: true,
@@ -313,7 +322,8 @@ describe('RecommendationRepository', () => {
         title: 'Book 2',
         coverAspectRatio: '1/1',
         updatedAt: null,
-        seriesIndex: '2',
+        seriesIndex: '1991.0300',
+        issueLabel: 'March 1991',
         coverSource: null,
         authorNames: [],
         isAudiobook: false,
@@ -323,7 +333,7 @@ describe('RecommendationRepository', () => {
     expect(select).toHaveBeenCalledTimes(2);
     expect(chains[0].from).toHaveBeenCalledTimes(1);
     expect(chains[0].innerJoin).toHaveBeenCalledTimes(1);
-    expect(chains[0].leftJoin).toHaveBeenCalledTimes(2);
+    expect(chains[0].leftJoin).toHaveBeenCalledTimes(3);
     expect(chains[0].where).toHaveBeenCalledTimes(1);
     expect(chains[0].orderBy).toHaveBeenCalledTimes(1);
     expect(chains[0].limit).toHaveBeenCalledWith(50);
@@ -346,6 +356,7 @@ describe('RecommendationRepository', () => {
         coverAspectRatio: '2/3',
         updatedAt: null,
         seriesIndex: null,
+        issueLabel: null,
         coverSource: null,
         authorNames: [],
         isAudiobook: false,
@@ -590,6 +601,7 @@ describe('RecommendationRepository', () => {
         coverAspectRatio: '1/1',
         updatedAt: null,
         seriesIndex: '3',
+        issueLabel: null,
         coverSource: 'extracted',
         authorNames: [],
         isAudiobook: false,

@@ -1385,7 +1385,8 @@ function CatalogLists:listBody(kind, context)
         for i, b in ipairs(books) do
             local st = ListData.stateOf(b)
             states[i] = st == "finished" and "finished" or st == "reading" and "reading" or "unread"
-            indexes[i] = b.seriesIndex or i
+            -- An issue's index is a date sort key, so the ruler numbers issues by place.
+            indexes[i] = (not CatalogUtil.issueLabel(b) and b.seriesIndex) or i
         end
         for i, b in ipairs(books) do if states[i] == "reading" then next_book, cur = b, i; break end end
         if not next_book then for i, b in ipairs(books) do if states[i] ~= "finished" then next_book, cur = b, i; break end end end

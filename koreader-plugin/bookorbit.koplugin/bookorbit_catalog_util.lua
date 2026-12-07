@@ -343,8 +343,25 @@ function CatalogUtil.cleanDescriptionText(text)
     return text ~= "" and text or nil
 end
 
+-- A magazine issue goes by its label, such as "March 1991": its series
+-- index is a date sort key, not a number to show.
+function CatalogUtil.issueLabel(book)
+    local label = type(book) == "table" and book.issueLabel or nil
+    if type(label) ~= "string" then return nil end
+    label = label:gsub("^%s+", ""):gsub("%s+$", "")
+    return label ~= "" and label or nil
+end
+
+-- The year an issue's label names, to group a run of issues by.
+function CatalogUtil.issueYear(book)
+    local label = CatalogUtil.issueLabel(book)
+    return label and (" " .. label .. " "):match("%D(%d%d%d%d)%D") or nil
+end
+
 function CatalogUtil.formatSeries(book)
     if not book.seriesName then return nil end
+    local issue = CatalogUtil.issueLabel(book)
+    if issue then return book.seriesName .. " · " .. issue end
     if book.seriesIndex then
         return book.seriesName .. " #" .. tostring(book.seriesIndex)
     end

@@ -31,6 +31,7 @@ local _ = require("bookorbit_gettext")
 
 local BoardMetrics = require("bookorbit_board_metrics")
 local BoardUI = require("bookorbit_board_ui")
+local CatalogUtil = require("bookorbit_catalog_util")
 local CatalogWidgets = require("bookorbit_catalog_widgets")
 local ListData = require("bookorbit_list_data")
 local MenuUI = require("bookorbit_menu_ui")
@@ -630,7 +631,7 @@ function ListView.bookRow(w, hh, b, o)
     local mark_w = px(17) + px(10)
     local sw = statusWidth(w)
     local tw = w - VW() - px(12) - sel_w - sw - px(10) - mark_w
-    local series = b.seriesName and (b.seriesIndex and (b.seriesName .. " #" .. tostring(b.seriesIndex)) or b.seriesName) or nil
+    local series = CatalogUtil.formatSeries(b)
     local second
     if o.context == "series" then second = nil
     elseif o.context == "author" then second = series

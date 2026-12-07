@@ -9,7 +9,19 @@ import { DB } from '../../db';
 import { bookLastReadSql } from '../../db/book-last-read';
 import { workKeySql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
-import { authors, bookAuthors, bookFiles, bookGenres, bookMetadata, bookTags, books, genres, libraries, tags } from '../../db/schema';
+import {
+  authors,
+  bookAuthors,
+  bookFiles,
+  bookGenres,
+  bookMetadata,
+  bookTags,
+  books,
+  genres,
+  libraries,
+  magazineMetadata,
+  tags,
+} from '../../db/schema';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
 import { foldWorks, WORK_FOLD_OVERFETCH } from './recommendation-work-fold';
@@ -45,6 +57,8 @@ export interface SeriesBookRow {
   coverAspectRatio: string;
   updatedAt: Date | null;
   seriesIndex: string | null;
+  /** A magazine issue's label; its series index is a date sort key. */
+  issueLabel: string | null;
   coverSource: string | null;
   authorNames: string[];
   isAudiobook: boolean;
@@ -296,6 +310,7 @@ export class RecommendationRepository {
         coverAspectRatio: libraries.coverAspectRatio,
         updatedAt: books.updatedAt,
         seriesIndex: bookMetadata.seriesIndex,
+        issueLabel: magazineMetadata.issueLabel,
         coverSource: bookMetadata.coverSource,
         primaryFormat: bookFiles.format,
         ...this.workFoldFields(viewer),
@@ -303,6 +318,7 @@ export class RecommendationRepository {
       .from(books)
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
       .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId));
 
     let rows;
@@ -337,6 +353,7 @@ export class RecommendationRepository {
       coverAspectRatio: r.coverAspectRatio,
       updatedAt: r.updatedAt ?? null,
       seriesIndex: r.seriesIndex,
+      issueLabel: r.issueLabel ?? null,
       coverSource: r.coverSource,
       authorNames: authorsByBook.get(r.bookId) ?? [],
       isAudiobook: r.primaryFormat != null ? isAudioFormat(r.primaryFormat) : false,

@@ -451,6 +451,23 @@ describe('RecommendationService', () => {
       expect(recRepo.findSeriesBooks).not.toHaveBeenCalled();
     });
 
+    it("passes on a magazine issue's label, and leaves it off books", async () => {
+      const { service, bookRepo, recRepo, libraryService } = makeService();
+      bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 42, name: 'Wired', magazine: true });
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([5]);
+      const row = { coverAspectRatio: '2/3', updatedAt: null, coverSource: null, authorNames: [], isAudiobook: false };
+      recRepo.findSeriesBooks.mockResolvedValue([
+        { ...row, bookId: 1, title: 'Wired 1', seriesIndex: '1991.0300', issueLabel: 'March 1991' },
+        { ...row, bookId: 2, title: 'Wired 2', seriesIndex: '1991.0400', issueLabel: null },
+      ]);
+
+      const [issue, unlabelled] = await service.getSeriesBooks(1, makeUser());
+
+      expect(issue).toMatchObject({ id: 1, seriesIndex: '1991.0300', issueLabel: 'March 1991' });
+      expect(unlabelled).not.toHaveProperty('issueLabel');
+    });
+
     it('returns series books ordered by index when book has a series', async () => {
       const { service, bookRepo, recRepo, libraryService } = makeService();
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);

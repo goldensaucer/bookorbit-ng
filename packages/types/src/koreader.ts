@@ -328,6 +328,8 @@ export interface KoreaderCatalogBookListItem {
   seriesId: number | null;
   seriesName: string | null;
   seriesIndex: SeriesIndex | null;
+  /** A magazine issue's label, such as "March 1991", to show in place of its date sort key. Absent for books and from older servers. */
+  issueLabel?: string;
   progressPercentage: number | null;
   /** When reading progress was last recorded, so the plugin can show recency. */
   lastReadAt: string | null;
@@ -349,6 +351,8 @@ export interface KoreaderCatalogRelatedBook {
   title: string | null;
   authors: string[];
   seriesIndex: SeriesIndex | null;
+  /** A magazine issue's label, to show in place of its date sort key. Absent for books and from older servers. */
+  issueLabel?: string;
   hasCover: boolean;
   thumbnailUrl: string | null;
   detailUrl: string;
@@ -362,6 +366,8 @@ export interface KoreaderCatalogSeriesMember {
   id: number;
   title: string | null;
   seriesIndex: SeriesIndex | null;
+  /** A magazine issue's label, to show in place of its date sort key. Absent for books and from older servers. */
+  issueLabel?: string;
   readStatus: string | null;
 }
 

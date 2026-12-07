@@ -1183,6 +1183,7 @@ export class KoreaderCatalogService {
       seriesId: entry.seriesId ?? null,
       seriesName: entry.seriesName,
       seriesIndex: entry.seriesIndex,
+      ...(entry.issueLabel ? { issueLabel: entry.issueLabel } : {}),
       progressPercentage: progress?.percentage ?? null,
       lastReadAt: progress?.lastReadAt ?? null,
       readStatus,
@@ -1267,6 +1268,7 @@ export class KoreaderCatalogService {
       seriesId: detail.seriesId,
       seriesName: detail.seriesName,
       seriesIndex: detail.seriesIndex,
+      ...(detail.magazineIssue?.label ? { issueLabel: detail.magazineIssue.label } : {}),
       progressPercentage: progress?.percentage ?? null,
       lastReadAt: progress?.lastReadAt ?? null,
       readStatus: detail.readStatus?.status ?? null,
@@ -1370,6 +1372,7 @@ export class KoreaderCatalogService {
       id: book.id,
       title: book.title,
       seriesIndex: book.seriesIndex ?? null,
+      ...(book.issueLabel ? { issueLabel: book.issueLabel } : {}),
       readStatus: book.readStatus?.status ?? null,
     }));
     const excludedFromSimilar = new Set<number>([bookId]);
@@ -1418,6 +1421,7 @@ export class KoreaderCatalogService {
     title: string | null;
     authors: string[];
     seriesIndex?: string | null;
+    issueLabel?: string | null;
     hasCover: boolean;
     updatedAt: string | null;
     isAudiobook?: boolean;
@@ -1428,6 +1432,7 @@ export class KoreaderCatalogService {
       title: book.title,
       authors: book.authors,
       seriesIndex: book.seriesIndex ?? null,
+      ...(book.issueLabel ? { issueLabel: book.issueLabel } : {}),
       hasCover: book.hasCover,
       thumbnailUrl: book.hasCover ? `${CATALOG_BASE}/books/${book.id}/thumbnail` : null,
       detailUrl: `${CATALOG_BASE}/books/${book.id}`,

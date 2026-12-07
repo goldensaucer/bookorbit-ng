@@ -574,6 +574,8 @@ export type SeriesBookRecommendation = {
   /** The book card's cover cache key. Absent from servers that predate it, where `updatedAt` serves. */
   coverVersion?: string;
   seriesIndex: SeriesIndex | null;
+  /** A magazine issue's label, such as "March 1991"; its series index is a date sort key. Absent for books. */
+  issueLabel?: string | null;
   hasCover: boolean;
   authors: string[];
   readStatus: UserBookStatus | null;
