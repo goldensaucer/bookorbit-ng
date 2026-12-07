@@ -117,6 +117,31 @@ describe('seriesCoverSlots', () => {
     const slots = seriesCoverSlots(summary({ volumes: [], coverBookIds: [7, 8] }))
     expect(slots.map((s) => s.bookId)).toEqual([7, 8])
   })
+
+  it("leads a magazine with the server's newest covers, past the end of a capped ladder", () => {
+    const slots = seriesCoverSlots(
+      summary({
+        isMagazine: true,
+        coverBookIds: [40, 3, 1],
+        volumes: [
+          slot({ index: 1, bookId: 1, title: 'Jan' }),
+          slot({ index: 2, bookId: null, status: 'missing' }),
+          slot({ index: 3, bookId: 3, title: 'Mar' }),
+        ],
+      }),
+    )
+
+    expect(slots.map((s) => [s.bookId, s.title])).toEqual([
+      [40, null],
+      [3, 'Mar'],
+      [1, 'Jan'],
+    ])
+  })
+
+  it('reverses a magazine ladder when no issue has a cover', () => {
+    const slots = seriesCoverSlots(summary({ isMagazine: true, volumes: [slot({ index: 1, bookId: 1 }), slot({ index: 2, bookId: 2 })] }))
+    expect(slots.map((s) => s.bookId)).toEqual([2, 1])
+  })
 })
 
 describe('seriesAuthorLine', () => {

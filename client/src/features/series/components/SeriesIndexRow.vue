@@ -26,7 +26,7 @@ const facts = computed(() => seriesRowFacts(props.series))
 const authorLine = computed(() => seriesAuthorLine(props.series))
 const extraAuthors = computed(() => seriesExtraAuthorCount(props.series))
 const isMagazine = computed(() => props.series.isMagazine === true)
-const covers = computed(() => (isMagazine.value ? [...seriesCoverSlots(props.series)].reverse() : seriesCoverSlots(props.series)).slice(0, 3))
+const covers = computed(() => seriesCoverSlots(props.series).slice(0, 3))
 
 const gapPreview = computed(() =>
   gapListPreview(

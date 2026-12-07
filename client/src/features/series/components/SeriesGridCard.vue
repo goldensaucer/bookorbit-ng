@@ -29,7 +29,7 @@ const extraAuthors = computed(() => seriesExtraAuthorCount(props.series))
 
 const isMagazine = computed(() => props.series.isMagazine === true)
 // A magazine's newest issue takes the middle of the fan, where a series puts its first volume.
-const allSlots = computed(() => (isMagazine.value ? [...seriesCoverSlots(props.series)].reverse() : seriesCoverSlots(props.series)))
+const allSlots = computed(() => seriesCoverSlots(props.series))
 
 function ownedCountLabel(count: number): string {
   return t(isMagazine.value ? 'series.card.issueCount' : 'series.card.volumeCount', { count })

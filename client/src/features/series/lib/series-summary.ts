@@ -105,12 +105,21 @@ export function chapterGapTotal(series: Pick<SeriesSummary, 'chapterGapCount' | 
   return series.chapterGapPositionCount ?? series.chapterGapCount ?? 0
 }
 
-/** Volumes that have a cover to show, in series order. Missing rungs hold no book. */
+/** Volumes that have a cover to show, in series order, or a magazine's newest issues first. Missing rungs hold no book. */
 export function seriesCoverSlots(series: SeriesSummary): SeriesVolumeSlot[] {
+  if (series.isMagazine === true && series.coverBookIds.length > 0) {
+    // The server picks a magazine's newest covers; the ladder of a long run stops before them.
+    const slotByBookId = new Map(series.volumes.map((slot) => [slot.bookId, slot]))
+    return series.coverBookIds.map((bookId) => slotByBookId.get(bookId) ?? coverOnlySlot(bookId))
+  }
   const present = series.volumes.filter((slot) => slot.bookId !== null)
-  if (present.length > 0) return present
+  if (present.length > 0) return series.isMagazine === true ? present.reverse() : present
   // A ladder we could not build still has covers worth showing.
-  return series.coverBookIds.map((bookId) => ({ index: null, bookId, title: null, status: 'unread' as const }))
+  return series.coverBookIds.map(coverOnlySlot)
+}
+
+function coverOnlySlot(bookId: number): SeriesVolumeSlot {
+  return { index: null, bookId, title: null, status: 'unread' }
 }
 
 export function seriesAuthorLine(series: SeriesSummary): string | null {

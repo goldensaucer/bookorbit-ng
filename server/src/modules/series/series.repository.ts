@@ -69,6 +69,7 @@ export type SeriesFacetRow = {
  * because naming a volume missing needs every sibling in hand.
  */
 const SERIES_MEMBER_SCAN_LIMIT = 400;
+const SERIES_COVER_ID_LIMIT = 9;
 
 /** `isUnplacedInSeries` over the memberships. */
 const unplacedInSeries = and(isNull(bookSeriesMemberships.seriesUnit), isNull(bookSeriesMemberships.seriesIndex))!;
@@ -580,15 +581,32 @@ export class SeriesRepository {
     if (seriesIds.length === 0) return new Map();
 
     const filterClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
-    const rows = await this.db
+    const orderInSeries = (direction: 'ASC' | 'DESC') =>
+      sql.join(
+        [
+          ...seriesIndexOrderBy(
+            bookSeriesMemberships.seriesIndex,
+            bookSeriesMemberships.seriesUnit,
+            bookSeriesMemberships.seriesVolumeIndex,
+            direction,
+          ),
+          sql`${books.addedAt} ${sql.raw(direction)}`,
+        ],
+        sql`, `,
+      );
+    // A magazine's card shows its newest issues; a series' shows its first books.
+    const ranked = this.db
       .select({
         seriesId: bookSeriesMemberships.seriesId,
         bookId: books.id,
-        seriesIndex: bookSeriesMemberships.seriesIndex,
+        rank: sql<number>`CASE WHEN ${libraries.contentType} = 'magazines'
+          THEN row_number() OVER (PARTITION BY ${bookSeriesMemberships.seriesId} ORDER BY ${orderInSeries('DESC')})
+          ELSE row_number() OVER (PARTITION BY ${bookSeriesMemberships.seriesId} ORDER BY ${orderInSeries('ASC')}) END`.as('rank'),
       })
       .from(books)
       .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .where(
         and(
           inArray(bookSeriesMemberships.seriesId, seriesIds),
@@ -597,19 +615,18 @@ export class SeriesRepository {
           isNotNull(bookMetadata.coverSource),
         ),
       )
-      .orderBy(
-        bookSeriesMemberships.seriesId,
-        ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, 'ASC'),
-        asc(books.addedAt),
-      );
+      .as('ranked_covers');
+    const rows = await this.db
+      .select()
+      .from(ranked)
+      .where(sql`${ranked.rank} <= ${SERIES_COVER_ID_LIMIT}`)
+      .orderBy(ranked.seriesId, ranked.rank);
 
     const result = new Map<number, number[]>();
     for (const row of rows) {
       if (row.seriesId == null) continue;
       const list = result.get(row.seriesId) ?? [];
-      if (list.length < 9) {
-        list.push(row.bookId);
-      }
+      list.push(row.bookId);
       result.set(row.seriesId, list);
     }
     return result;

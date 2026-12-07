@@ -199,7 +199,7 @@ describe('SeriesGridCard', () => {
       authors: [],
       isMagazine: true,
       readVolumeCount: 0,
-      coverBookIds: [10, 12],
+      coverBookIds: [12, 10],
       volumes: [
         { index: 2026.01, bookId: 10, title: 'Wired - January 2026', status: 'unread' },
         { index: 2026.02, bookId: 12, title: 'Wired - February 2026', status: 'unread' },
