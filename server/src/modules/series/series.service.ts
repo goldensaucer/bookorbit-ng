@@ -1,7 +1,16 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 
-import type { BooksPage, SeriesBooksPage, SeriesDetail, SeriesNextBookResponse, SeriesPage, SeriesSummary, SeriesUnitCounts } from '@bookorbit/types';
+import type {
+  BooksPage,
+  MagazineIssueGapsResponse,
+  SeriesBooksPage,
+  SeriesDetail,
+  SeriesNextBookResponse,
+  SeriesPage,
+  SeriesSummary,
+  SeriesUnitCounts,
+} from '@bookorbit/types';
 import {
   READER_OPENABLE_FORMATS,
   SERIES_COVER_PREVIEW_LIMIT,
@@ -22,13 +31,15 @@ import { BookReadService } from '../book/book-read.service';
 import { BookCoverStore, pickCoverVersions } from '../book-cover-store/book-cover-store.service';
 import { LibraryService } from '../library/library.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
+import { possibleIssueGaps } from '../magazine/lib/magazine-issue-gaps';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
+import { ListSeriesIssueGapsDto } from './dto/list-series-issue-gaps.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
 import { SeriesRepository, type SeriesBookListing, type SeriesVolumeMember } from './series.repository';
 import { computeSeriesClassGaps, computeSeriesGaps } from './utils/series-gaps.utils';
 import { buildVolumeLadder, countSeriesVolumes } from './utils/series-ladder.utils';
 
-/** Past this many issues the year bar is left out rather than read a whole archive for it. */
+/** Past this many issues the year bar and the possible gaps are left out rather than read a whole archive for them. */
 const ISSUE_YEAR_LISTING_LIMIT = 20_000;
 
 @Injectable()
@@ -359,6 +370,33 @@ export class SeriesService {
   private async resolveSeriesPageLibraryIds(user: RequestUser, scopedLibraryId?: number): Promise<number[]> {
     const libraryIds = await this.resolveLibraryIds(user, scopedLibraryId);
     return scopedLibraryId ? libraryIds : withoutHiddenLibraries(libraryIds, user, 'series');
+  }
+
+  /**
+   * Issues a magazine may be missing, worked out from the issues this user can see in the libraries
+   * its page lists (see `possibleIssueGaps`). Asked for only while the page shows them, since it
+   * reads every issue of the run; null for a series that is not a magazine or has too many issues.
+   */
+  async findIssueGaps(user: RequestUser, seriesId: number, dto: ListSeriesIssueGapsDto): Promise<MagazineIssueGapsResponse> {
+    const [accessibleLibraryIds, magazineSeriesIds] = await Promise.all([
+      this.resolveLibraryIds(user, dto.libraryId),
+      this.magazineMetadata?.findMagazineSeriesIds([seriesId]),
+    ]);
+    if (accessibleLibraryIds.length === 0) throw new NotFoundException('Series not found');
+    if (!magazineSeriesIds?.has(seriesId)) return { issueGaps: null };
+
+    const contentFilters = user.isSuperuser ? undefined : user.contentFilters;
+    const shownLibraryIds = dto.libraryId ? accessibleLibraryIds : withoutHiddenLibraries(accessibleLibraryIds, user, 'series');
+    const narrowed = shownLibraryIds.length > 0 && shownLibraryIds.length < accessibleLibraryIds.length;
+    let issues = await this.seriesRepo.findIssueFacts(
+      { seriesId, libraryIds: narrowed ? shownLibraryIds : accessibleLibraryIds, contentFilters },
+      ISSUE_YEAR_LISTING_LIMIT,
+    );
+    // Like the listing: a magazine kept entirely in hidden libraries still opens with all its issues.
+    if (narrowed && issues?.length === 0) {
+      issues = await this.seriesRepo.findIssueFacts({ seriesId, libraryIds: accessibleLibraryIds, contentFilters }, ISSUE_YEAR_LISTING_LIMIT);
+    }
+    return { issueGaps: issues ? possibleIssueGaps(issues) : null };
   }
 
   private async resolveLibraryIds(user: RequestUser, scopedLibraryId?: number): Promise<number[]> {

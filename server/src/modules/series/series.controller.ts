@@ -4,6 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
+import { ListSeriesIssueGapsDto } from './dto/list-series-issue-gaps.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
 import { SeriesService } from './series.service';
 
@@ -19,6 +20,11 @@ export class SeriesController {
   @Get(':seriesId/books')
   findBooks(@CurrentUser() user: RequestUser, @Param('seriesId', ParseIntPipe) seriesId: number, @Query() dto: ListSeriesBooksDto) {
     return this.seriesService.findBooks(user, seriesId, dto);
+  }
+
+  @Get(':seriesId/issue-gaps')
+  findIssueGaps(@CurrentUser() user: RequestUser, @Param('seriesId', ParseIntPipe) seriesId: number, @Query() dto: ListSeriesIssueGapsDto) {
+    return this.seriesService.findIssueGaps(user, seriesId, dto);
   }
 
   @Get(':seriesId/books/:bookId/next')

@@ -10,7 +10,9 @@ import type { BookCard, BookDetail, SeriesIndex, SeriesUnit, SeriesUnitClass } f
 import VirtualBookGrid from '@/features/book/components/VirtualBookGrid.vue'
 import IssueYearJumpBar from '@/features/magazine/components/IssueYearJumpBar.vue'
 import IssueYearSections from '@/features/magazine/components/IssueYearSections.vue'
+import MagazineIssueGapPanel from '@/features/magazine/components/MagazineIssueGapPanel.vue'
 import { useIssueYearJump } from '@/features/magazine/composables/useIssueYearJump'
+import { useMagazineIssueGaps } from '@/features/magazine/composables/useMagazineIssueGaps'
 import { withoutIssueAt } from '@/features/magazine/lib/issue-years'
 import SingleSortControl from '@/features/book/components/sort-filter/SingleSortControl.vue'
 import LibraryMenuButton from '@/components/browse-header/LibraryMenuButton.vue'
@@ -186,6 +188,7 @@ const hiddenLeadGenres = computed(() => {
 })
 const SERIES_SQUARE_COVER_SCALE = 1.25
 const GROUP_BY_MEDIA_STORAGE_KEY = 'bookorbit:series-detail:group-by-media'
+const ISSUE_GAPS_STORAGE_KEY = 'bookorbit:series-detail:issue-gaps'
 const seriesBooksCoverSize = computed(() => Math.max(125, portraitCoverSize.value - 20))
 const leadMetaItems = computed(() => {
   if (!leadBook.value) return []
@@ -227,6 +230,34 @@ function saveGroupByMediaPreference(value: boolean) {
 }
 
 const groupByMedia = ref(loadGroupByMediaPreference())
+
+// Gaps are guesses from the issues at hand, so they show only for those who ask.
+function loadIssueGapsPreference(): boolean {
+  try {
+    return localStorage.getItem(ISSUE_GAPS_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function saveIssueGapsPreference(value: boolean) {
+  try {
+    localStorage.setItem(ISSUE_GAPS_STORAGE_KEY, String(value))
+  } catch {
+    return
+  }
+}
+
+const showIssueGaps = ref(loadIssueGapsPreference())
+const {
+  gaps: issueGaps,
+  state: issueGapsState,
+  reload: reloadIssueGaps,
+} = useMagazineIssueGaps({
+  seriesId,
+  libraryId,
+  enabled: computed(() => isMagazine.value && showIssueGaps.value),
+})
 const booksToolbarJustify = computed(() => (groupByMedia.value && !hasUnitTabs.value ? 'md:justify-end' : 'md:justify-between'))
 const nonEmptyMediaGroups = computed(() =>
   groupSeriesBooksByMedia(books.value, { printAsOne: isMagazine.value })
@@ -236,13 +267,16 @@ const nonEmptyMediaGroups = computed(() =>
 // Issue order is date order, so a magazine in that order reads by year.
 const showsIssueYears = computed(() => isMagazine.value && sort.value === 'seriesIndex')
 const seriesBookGrid = computed(() => (showsIssueYears.value ? IssueYearSections : VirtualBookGrid))
-// The runs index the whole listing, so they hold only where one grid shows every loaded issue.
-const issueYearRunsForGrid = computed(() => {
+// The runs and gaps cover the whole series, so they hold only where one grid shows every loaded issue.
+const issueYearsInOneGrid = computed(() => {
   const groups = nonEmptyMediaGroups.value
-  const oneGrid = !groupByMedia.value || (groups.length === 1 && groups[0]!.books.length === books.value.length)
-  return showsIssueYears.value && oneGrid ? issueYears.value : null
+  return showsIssueYears.value && (!groupByMedia.value || (groups.length === 1 && groups[0]!.books.length === books.value.length))
 })
-const issueYearGridProps = computed(() => (showsIssueYears.value ? { runs: issueYearRunsForGrid.value } : {}))
+const issueYearRunsForGrid = computed(() => (issueYearsInOneGrid.value ? issueYears.value : null))
+const issueYearGridProps = computed(() => {
+  if (!showsIssueYears.value) return {}
+  return { runs: issueYearRunsForGrid.value, gaps: issueYearsInOneGrid.value ? issueGaps.value?.gaps : null }
+})
 const {
   years: jumpYears,
   activeYear,
@@ -274,6 +308,7 @@ const {
   const index = books.value.findIndex((b) => b.id === id)
   books.value = books.value.filter((b) => b.id !== id)
   if (index !== -1 && issueYears.value) issueYears.value = withoutIssueAt(issueYears.value, index)
+  if (issueGapsState.value !== 'idle') void reloadIssueGaps()
 })
 
 function handleBookAction(book: BookCard, action: BookActionType) {
@@ -310,6 +345,11 @@ function handleBookUpdate(updated: BookCard) {
 function handleGroupByMediaUpdate(value: boolean) {
   groupByMedia.value = value
   saveGroupByMediaPreference(value)
+}
+
+function handleIssueGapsUpdate(value: boolean) {
+  showIssueGaps.value = value
+  saveIssueGapsPreference(value)
 }
 
 function goBack() {
@@ -813,6 +853,20 @@ defineOptions({ name: 'SeriesDetailView' })
                     @update:model-value="handleGroupByMediaUpdate"
                   />
                 </div>
+
+                <div
+                  v-if="isMagazine"
+                  class="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input px-2.5 text-sm sm:w-auto"
+                  :title="t('series.issueGaps.toggleHint')"
+                >
+                  <span class="whitespace-nowrap text-muted-foreground">{{ t('series.issueGaps.toggle') }}</span>
+                  <ToggleSwitch
+                    :model-value="showIssueGaps"
+                    :aria-label="t('series.issueGaps.toggle')"
+                    data-testid="series-issue-gaps-toggle"
+                    @update:model-value="handleIssueGapsUpdate"
+                  />
+                </div>
               </div>
             </div>
             <IssueYearJumpBar
@@ -824,6 +878,8 @@ defineOptions({ name: 'SeriesDetailView' })
               @jump="handleYearJump"
             />
           </div>
+
+          <MagazineIssueGapPanel v-if="isMagazine && books.length > 0" :gaps="issueGaps" :state="issueGapsState" />
 
           <div v-if="!loadingBooks && books.length === 0" class="flex flex-col items-center justify-center gap-2 py-16 text-center">
             <p class="text-sm font-medium text-foreground">{{ noBooksFoundLabel }}</p>

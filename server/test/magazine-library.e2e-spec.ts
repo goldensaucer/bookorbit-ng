@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'fs/promises';
 
 import { eq } from 'drizzle-orm';
 
-import type { BookCard, MagazineIssueInput, MagazineIssuePreview, SeriesBooksPage, SeriesPage } from '@bookorbit/types';
+import type { BookCard, MagazineIssueGapsResponse, MagazineIssueInput, MagazineIssuePreview, SeriesBooksPage, SeriesPage } from '@bookorbit/types';
 
 import { normalizeMetadataTextKey } from '../src/common/utils/metadata-text-normalize.utils';
 import * as schema from '../src/db/schema';
@@ -231,5 +231,34 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     expect((await edit(admin.accessToken, bookId!)).statusCode).toBe(400);
     expect((await edit(admin.accessToken, issueId!, { ...payload, issueDate: '2025-02-14' })).statusCode).toBe(400);
     expect((await edit(admin.accessToken, issueId!, { ...payload, kind: 'bonus' })).statusCode).toBe(400);
+  });
+
+  it("names a magazine's possible gaps when asked, leaving specials out, and nothing for a book series", async () => {
+    const magazines = await createLibraryWithFolder(ctx, { name: `magazines-${randomUUID()}` });
+    await ctx.db.update(schema.libraries).set({ contentType: 'magazines' }).where(eq(schema.libraries.id, magazines.libraryId));
+    const months = ['01', '02', '04', '05', '06', '07'];
+    const keys = [...months.map((month) => `2025.${month}00`), '2025.0300'];
+    const { seriesId, bookIds } = await seedSeries(magazines, 'Byte', keys);
+    // March is a special: it neither fills the hole nor is named in it.
+    await ctx.db.insert(schema.magazineMetadata).values(
+      keys.map((key, index) => ({
+        bookId: bookIds[index]!,
+        issueDate: `2025-${key.slice(5, 7)}-01`,
+        issueDatePrecision: 'month' as const,
+        issueKind: index === 6 ? ('special' as const) : ('regular' as const),
+        issueLabel: index === 6 ? 'March 2025 Special' : null,
+      })),
+    );
+    const books = await createLibraryWithFolder(ctx, { name: `books-${randomUUID()}` });
+    const series = await seedSeries(books, 'Foundation', ['1', '2', '4']);
+    const gaps = async (id: number, token = admin.accessToken) =>
+      ctx.app.inject({ method: 'GET', url: `/api/v1/series/${id}/issue-gaps`, headers: authHeader(token) });
+
+    const response = await gaps(seriesId);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toEqual({ issueGaps: { count: 1, gaps: [{ year: 2025, count: 1, firstLabel: 'March 2025', lastLabel: 'March 2025' }] } });
+    expect(((await gaps(series.seriesId)).json() as MagazineIssueGapsResponse).issueGaps).toBeNull();
+    const stranger = await createUserAndLogin(ctx);
+    expect((await gaps(seriesId, stranger.accessToken)).statusCode).toBe(404);
   });
 });

@@ -16599,6 +16599,21 @@
       "missingList": "Missing {list}",
       "previewMore": "{shown} +{count}"
     },
+    "issueGaps": {
+      "toggle": "Possible gaps",
+      "toggleHint": "Show issues this magazine may be missing, worked out from the issues you have",
+      "loading": "Looking for gaps...",
+      "failed": "The gaps could not be worked out. Try again later.",
+      "noRhythm": "There are too few dated or numbered issues to work out any gaps.",
+      "none": "No gaps between your first and latest issue.",
+      "heading": "{count, plural, one {# issue may be missing} other {# issues may be missing}}",
+      "hedge": "Worked out from the numbers and dates of the issues you have. A magazine can skip, merge or renumber issues, so treat these as leads to check, not a definitive list.",
+      "stretch": "{first} to {last}",
+      "more": "{count, plural, one {and # more issue} other {and # more issues}}",
+      "showAll": "Show all",
+      "showFewer": "Show fewer",
+      "yearCount": "{count, plural, one {# possibly missing} other {# possibly missing}}"
+    },
     "filters": {
       "title": "Series Filters",
       "clearAll": "Clear all",
@@ -16660,6 +16675,7 @@
       "booksHeading": "Books",
       "issuesHeading": "Issues",
       "undatedIssues": "Undated",
+      "issueExtras": "Specials and extras",
       "jumpToYear": "Jump to year",
       "allLibraries": "All Libraries",
       "groupByMedia": "Group by media",

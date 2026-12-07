@@ -24,6 +24,7 @@ import {
   magazineMetadata,
   userBookStatus,
 } from '../../db/schema';
+import type { RunIssue } from '../magazine/lib/magazine-issue-gaps';
 import type { SeriesListSort, SortDirection } from './dto/list-series.dto';
 import type { SeriesBookSort } from './dto/list-series-books.dto';
 
@@ -496,7 +497,32 @@ export class SeriesRepository {
     return years.map((value) => (value === null ? null : Number(value)));
   }
 
-  private plainListingWhere(listing: SeriesBookListing, filterClauses: SQL[]): SQL {
+  /**
+   * What the gap rules read about every issue of a magazine in the listing's libraries, or null past
+   * `limit` issues. Linked editions of one issue each come back; the rules count an issue once.
+   */
+  async findIssueFacts(listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'>, limit: number): Promise<RunIssue[] | null> {
+    const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
+    const rows = await this.db
+      .select({
+        seriesIndex: bookSeriesMemberships.seriesIndex,
+        issueDate: magazineMetadata.issueDate,
+        precision: magazineMetadata.issueDatePrecision,
+        issueNumber: magazineMetadata.issueNumber,
+        issueVolume: magazineMetadata.issueVolume,
+        kind: magazineMetadata.issueKind,
+        label: magazineMetadata.issueLabel,
+      })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+      .where(this.plainListingWhere(listing, filterClauses))
+      .limit(limit + 1);
+    return rows.length > limit ? null : rows;
+  }
+
+  private plainListingWhere(listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'unitClass'>, filterClauses: SQL[]): SQL {
     const unitFilter = listing.unitClass ? seriesUnitClassFilter(bookSeriesMemberships.seriesUnit, listing.unitClass) : undefined;
     return and(eq(bookSeriesMemberships.seriesId, listing.seriesId), unitFilter, this.buildLibraryFilter(listing.libraryIds), ...filterClauses)!;
   }

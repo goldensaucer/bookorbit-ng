@@ -796,6 +796,27 @@ describe('SeriesDetailView', () => {
       expect(twoMedia.find('[data-testid="issue-year-jump-bar"]').exists()).toBe(true)
     })
 
+    it('shows possible gaps only once switched on, and notes them by year', async () => {
+      const issueGaps = { count: 2, gaps: [{ year: 1997, count: 2, firstLabel: 'February 1997', lastLabel: 'March 1997' }] }
+      mocks.api.mockImplementation(async (url: unknown) =>
+        String(url).includes('/issue-gaps') ? { ok: true, json: async () => ({ issueGaps }) } : { ok: false },
+      )
+      const wrapper = mountView()
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="magazine-issue-gaps"]').exists()).toBe(false)
+      expect(mocks.api.mock.calls.some(([url]) => String(url).includes('/issue-gaps'))).toBe(false)
+
+      await wrapper.get('[data-testid="series-issue-gaps-toggle"]').trigger('click')
+      await flushPromises()
+
+      expect(localStorage.getItem('bookorbit:series-detail:issue-gaps')).toBe('true')
+      expect(mocks.api).toHaveBeenCalledWith('/api/v1/series/42/issue-gaps')
+      expect(wrapper.get('[data-testid="magazine-issue-gaps"]').text()).toContain('2 issues may be missing')
+      const [, year1997] = wrapper.findAll('[data-testid="issue-year-section"]')
+      expect(year1997!.get('[data-testid="issue-year-missing"]').text()).toBe('2 possibly missing')
+    })
+
     it('passes grid actions on from a year section', async () => {
       const wrapper = mountView()
       await nextTick()
@@ -805,6 +826,13 @@ describe('SeriesDetailView', () => {
 
       expect(wrapper.findComponent({ name: 'BookQuickView' }).props('bookId')).toBe(8)
     })
+  })
+
+  it('offers possible gaps for magazines only', async () => {
+    const wrapper = mountView()
+    await nextTick()
+
+    expect(wrapper.find('[data-testid="series-issue-gaps-toggle"]').exists()).toBe(false)
   })
 
   it('loads the stored group by media preference', async () => {

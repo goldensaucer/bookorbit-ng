@@ -274,6 +274,46 @@ export function issueYearRuns(years: readonly (number | null)[]): IssueYearRun[]
   return runs;
 }
 
+/** How many months an issue's label covers: 2 for "September-October 1988", else 1. */
+export function magazineIssueMonthSpan(label: string | null): number {
+  const range = label?.match(/^([A-Z][a-z]+)-([A-Z][a-z]+) \d{4}\b/);
+  const names: readonly string[] = MONTH_NAMES;
+  const from = range ? names.indexOf(range[1]!) : -1;
+  const to = range ? names.indexOf(range[2]!) : -1;
+  return from === -1 || to === -1 || from === to ? 1 : ((to - from + 12) % 12) + 1;
+}
+
+/** The most stretches of possible gaps one magazine reports; `count` still covers them all. */
+export const MAGAZINE_ISSUE_GAP_LIMIT = 100;
+
+/** A stretch of issues a magazine may be missing, between two issues the library has. */
+export interface MagazineIssueGap {
+  /** The year a dated stretch falls in (a stretch never crosses one); null on a run counted by number. */
+  year: number | null;
+  /** How many issues the stretch may hold. */
+  count: number;
+  /** Its first and last issue, labelled the way issues are ("April 1997", "Vol. 100"); the same for one issue. */
+  firstLabel: string;
+  lastLabel: string;
+}
+
+/**
+ * Issues a magazine may be missing, worked out from the issues the library has: holes in its
+ * numbering, or in the rhythm its dates keep. Never a definitive list, since a magazine can skip,
+ * merge or renumber issues.
+ */
+export interface MagazineIssueGaps {
+  /** Every issue the stretches may hold, including stretches past the listed ones. */
+  count: number;
+  /** In issue order, at most `MAGAZINE_ISSUE_GAP_LIMIT`. */
+  gaps: MagazineIssueGap[];
+}
+
+export interface MagazineIssueGapsResponse {
+  /** Null when the series is not a magazine, or its issues do not show a numbering or rhythm to go by. */
+  issueGaps: MagazineIssueGaps | null;
+}
+
 /** A real file from a folder chosen for a magazine library, read the way a scan would read it. */
 export interface MagazineIssuePreviewSample {
   /** The chosen folder the file sits in. */
