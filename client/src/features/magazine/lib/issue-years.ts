@@ -1,9 +1,11 @@
-import type { BookCard } from '@bookorbit/types'
+import { issueYearRuns, type BookCard, type IssueYearRun } from '@bookorbit/types'
 
 export type IssueYearSection = {
   key: string
   /** Null for issues that name no date. */
   year: number | null
+  /** Position of the section's first issue in the list it came from. */
+  start: number
   books: BookCard[]
 }
 
@@ -15,31 +17,48 @@ export function issueYear(book: Pick<BookCard, 'magazineIssue' | 'publishedYear'
   return book.publishedYear ?? null
 }
 
-/**
- * Splits issues, in the order given, into runs that share a year, so either sort direction keeps
- * its order. An undated issue between two issues of one year belongs to that year; anywhere else
- * it stays undated rather than be filed under a guess.
- */
+/** Splits issues, in the order given, into runs that share a year (see `issueYearRuns`). */
 export function issueYearSections(books: readonly BookCard[]): IssueYearSection[] {
-  const years = books.map(issueYear)
-  const nextDated: (number | null)[] = []
-  for (let index = years.length - 1, next: number | null = null; index >= 0; index--) {
-    nextDated[index] = next
-    next = years[index] ?? next
-  }
+  return issueYearRuns(books.map(issueYear)).map((run, index) => ({
+    key: `${run.year ?? 'undated'}-${index}`,
+    year: run.year,
+    start: run.start,
+    books: books.slice(run.start, run.start + run.count),
+  }))
+}
 
-  const sections: IssueYearSection[] = []
-  let previousDated: number | null = null
-  books.forEach((book, index) => {
-    const ownYear = years[index] ?? null
-    const year = ownYear ?? (previousDated !== null && previousDated === nextDated[index] ? previousDated : null)
-    previousDated = ownYear ?? previousDated
-    const current = sections.at(-1)
-    if (current && current.year === year) {
-      current.books.push(book)
-    } else {
-      sections.push({ key: `${year ?? 'undated'}-${sections.length}`, year, books: [book] })
-    }
-  })
-  return sections
+/**
+ * Sections for loaded issues cut from the server's runs, which cover the whole listing: each keeps
+ * its full count, and the last one shows only the issues loaded so far.
+ */
+export function issueYearSectionsFromRuns(books: readonly BookCard[], runs: readonly IssueYearRun[]): IssueYearSection[] {
+  return runs
+    .filter((run) => run.start < books.length)
+    .map((run, index) => ({
+      key: `${run.year ?? 'undated'}-${index}`,
+      year: run.year,
+      start: run.start,
+      books: books.slice(run.start, run.start + run.count),
+    }))
+}
+
+/** The years worth a jump bar: each dated year once, in listing order, when there are enough to pick from. */
+export function issueJumpYears(runs: readonly IssueYearRun[] | null, minimum = 3): number[] {
+  const years = [...new Set((runs ?? []).flatMap((run) => (run.year === null ? [] : [run.year])))]
+  return years.length >= minimum ? years : []
+}
+
+/** The runs once the issue at `index` has left the listing, such as after a delete. */
+export function withoutIssueAt(runs: readonly IssueYearRun[], index: number): IssueYearRun[] {
+  const merged: IssueYearRun[] = []
+  for (const run of runs) {
+    const end = run.start + run.count
+    const shifted =
+      index >= end ? run : index < run.start ? { ...run, start: run.start - 1 } : run.count > 1 ? { ...run, count: run.count - 1 } : null
+    if (!shifted) continue
+    const previous = merged.at(-1)
+    if (previous && previous.year === shifted.year) merged[merged.length - 1] = { ...previous, count: previous.count + shifted.count }
+    else merged.push(shifted)
+  }
+  return merged
 }

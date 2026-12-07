@@ -48,6 +48,7 @@ describe('SeriesService', () => {
     findPage: vi.fn(),
     findDetail: vi.fn(),
     findBookIds: vi.fn(),
+    findIssueYears: vi.fn(),
     findNextReadableBook: vi.fn(),
     countSeries: vi.fn(),
   };
@@ -790,6 +791,66 @@ describe('SeriesService', () => {
       expect(result.seriesInfo.name).toBe('Dune');
       expect(seriesRepo.findDetail).toHaveBeenLastCalledWith(expect.objectContaining({ libraryIds: [1, 2] }));
       expect(seriesRepo.findBookIds).toHaveBeenLastCalledWith(expect.objectContaining({ libraryIds: [1, 2] }));
+    });
+  });
+
+  describe('findBooks - magazine issue years', () => {
+    const wired = { id: 8, name: 'Wired', bookCount: 4, readCount: 0, authors: [], indices: [] };
+    const magazineService = () =>
+      new SeriesService(
+        seriesRepo as any,
+        bookReadService as any,
+        libraryService as any,
+        coverStore as any,
+        {
+          findMagazineSeriesIds: vi.fn().mockResolvedValue(new Set([8])),
+        } as any,
+      );
+
+    beforeEach(() => {
+      seriesRepo.findDetail.mockResolvedValue(wired);
+      seriesRepo.findBookIds.mockResolvedValue({ bookIds: [], total: 4 });
+      seriesRepo.findIssueYears.mockResolvedValue([2026, 2026, null, 2025]);
+    });
+
+    it('sends year runs over the whole listing with the first page of issues', async () => {
+      const result = await magazineService().findBooks(reqUser(), 8, { collapseLinked: true });
+
+      expect(result.issueYears).toEqual([
+        { year: 2026, start: 0, count: 2 },
+        { year: null, start: 2, count: 1 },
+        { year: 2025, start: 3, count: 1 },
+      ]);
+      expect(seriesRepo.findIssueYears).toHaveBeenCalledWith(
+        expect.objectContaining({ seriesId: 8, sort: 'seriesIndex', order: 'asc', libraryIds: [1, 2], collapseLinked: { userId: 7 } }),
+        20_000,
+      );
+    });
+
+    it('reads the years from the libraries the page listed', async () => {
+      const hidingUser = { ...reqUser(), settings: { libraryVisibility: { hidden: { series: [2] } } } };
+      seriesRepo.findDetail.mockResolvedValueOnce(null).mockResolvedValueOnce(wired);
+
+      await magazineService().findBooks(hidingUser as any, 8, {});
+
+      expect(seriesRepo.findIssueYears).toHaveBeenCalledWith(expect.objectContaining({ libraryIds: [1, 2] }), 20_000);
+    });
+
+    it('leaves the years out of later pages, other sorts and book series', async () => {
+      const later = await magazineService().findBooks(reqUser(), 8, { page: 1 });
+      const byTitle = await magazineService().findBooks(reqUser(), 8, { sort: 'title' });
+      const books = await service.findBooks(reqUser(), 8, {});
+
+      expect([later.issueYears, byTitle.issueYears, books.issueYears]).toEqual([undefined, undefined, undefined]);
+      expect(seriesRepo.findIssueYears).not.toHaveBeenCalled();
+    });
+
+    it('leaves the years out of a listing too long to read whole', async () => {
+      seriesRepo.findIssueYears.mockResolvedValue(null);
+
+      const result = await magazineService().findBooks(reqUser(), 8, {});
+
+      expect(result).not.toHaveProperty('issueYears');
     });
   });
 

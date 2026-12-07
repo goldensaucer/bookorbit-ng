@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 
 import { eq } from 'drizzle-orm';
 
-import type { BookCard, SeriesPage } from '@bookorbit/types';
+import type { BookCard, SeriesBooksPage, SeriesPage } from '@bookorbit/types';
 
 import { normalizeMetadataTextKey } from '../src/common/utils/metadata-text-normalize.utils';
 import * as schema from '../src/db/schema';
@@ -26,7 +26,7 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
   let admin!: TestUserSession;
   let inoSequence = 980_000;
 
-  async function seedSeries(target: CreatedLibrary, baseName: string): Promise<{ seriesId: number; bookIds: number[] }> {
+  async function seedSeries(target: CreatedLibrary, baseName: string, keys = ISSUE_KEYS): Promise<{ seriesId: number; bookIds: number[] }> {
     // Series names are unique across the database, so each run names its own.
     const name = `${baseName} ${randomUUID().slice(0, 8)}`;
     const [series] = await ctx.db
@@ -36,7 +36,7 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     const seriesId = series!.id;
     const bookIds: number[] = [];
     // Added newest first, so added order cannot stand in for issue order.
-    for (const seriesIndex of [...ISSUE_KEYS].reverse()) {
+    for (const seriesIndex of [...keys].reverse()) {
       const fileName = `${name} ${seriesIndex}.pdf`;
       const [book] = await ctx.db
         .insert(schema.books)
@@ -97,6 +97,16 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     return series!.coverBookIds;
   }
 
+  async function seriesBooks(seriesId: number, query: string): Promise<SeriesBooksPage> {
+    const response = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/series/${seriesId}/books?${query}`,
+      headers: authHeader(admin.accessToken),
+    });
+    expect(response.statusCode, response.body).toBeLessThan(300);
+    return response.json() as SeriesBooksPage;
+  }
+
   beforeAll(async () => {
     ctx = await createAuthorizationMatrixE2EContext();
     admin = await createUserAndLogin(ctx, { isSuperuser: true });
@@ -136,5 +146,35 @@ describe('Magazine library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
     expect(await browseCoverIds(magazines.libraryId, magazine.seriesId)).toEqual([...magazine.bookIds].reverse());
     expect(await browseCoverIds(books.libraryId, series.seriesId)).toEqual(series.bookIds);
+  });
+
+  it("sends a magazine's year runs over every issue with its first page, in the page's order", async () => {
+    const library = await createLibraryWithFolder(ctx, { name: `magazines-${randomUUID()}` });
+    await ctx.db.update(schema.libraries).set({ contentType: 'magazines' }).where(eq(schema.libraries.id, library.libraryId));
+    const keys = ['2024.1100', '2024.1200', '2025.0100', '2025.0150', '2025.0200', '2026.0100'];
+    const { seriesId, bookIds } = await seedSeries(library, 'Byte', keys);
+    const issueDates = ['2024-11-01', '2024-12-01', '2025-01-01', null, '2025-02-01'];
+    await ctx.db.insert(schema.magazineMetadata).values(issueDates.map((issueDate, index) => ({ bookId: bookIds[index]!, issueDate })));
+    // The last issue has no magazine row, only a published year.
+    await ctx.db.update(schema.bookMetadata).set({ publishedYear: 2026 }).where(eq(schema.bookMetadata.bookId, bookIds[5]!));
+
+    for (const collapse of ['&collapseLinked=true', '']) {
+      const first = await seriesBooks(seriesId, `page=0&size=2${collapse}`);
+      expect(first.items.map((item) => item.id)).toEqual(bookIds.slice(0, 2));
+      expect(first.issueYears).toEqual([
+        { year: 2024, start: 0, count: 2 },
+        { year: 2025, start: 2, count: 3 },
+        { year: 2026, start: 5, count: 1 },
+      ]);
+      expect((await seriesBooks(seriesId, `page=1&size=2${collapse}`)).issueYears).toBeUndefined();
+    }
+
+    const newestFirst = await seriesBooks(seriesId, 'page=0&size=2&order=desc&collapseLinked=true');
+    expect(newestFirst.items.map((item) => item.id)).toEqual([bookIds[5], bookIds[4]]);
+    expect(newestFirst.issueYears?.map((run) => [run.year, run.start, run.count])).toEqual([
+      [2026, 0, 1],
+      [2025, 1, 3],
+      [2024, 4, 2],
+    ]);
   });
 });

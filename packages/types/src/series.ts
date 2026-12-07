@@ -1,6 +1,7 @@
 import type { BooksPage } from "./book";
 import type { SeriesIndex } from "./series-index";
 import type { SeriesUnit, SeriesUnitCounts } from "./series-unit";
+import type { IssueYearRun } from "./magazine";
 
 export type SeriesVolumeStatus = "read" | "reading" | "unread" | "missing";
 
@@ -161,6 +162,12 @@ export type SeriesDetail = {
 
 export type SeriesBooksPage = BooksPage & {
   seriesInfo: SeriesDetail;
+  /**
+   * A magazine's issues as year runs over the whole listing, sent with the first page of the issue
+   * order so the page can jump to a year before its issues load. Absent for book series, other sorts
+   * and listings too long to summarize.
+   */
+  issueYears?: IssueYearRun[];
 };
 
 /** A series book the reader can open next, already resolved down to the file it should open. */

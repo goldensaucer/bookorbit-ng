@@ -85,6 +85,19 @@ const SERIES_COVER_ID_LIMIT = 9;
 /** `isUnplacedInSeries` over the memberships. */
 const unplacedInSeries = and(isNull(bookSeriesMemberships.seriesUnit), isNull(bookSeriesMemberships.seriesIndex))!;
 
+/** One series' books as the series page lists them, before paging. */
+export type SeriesBookListing = {
+  seriesId: number;
+  sort: SeriesBookSort;
+  order: SortDirection;
+  libraryIds: number[];
+  contentFilters?: ContentFilterRules;
+  /** Fold linked editions into the one this user read last, else the main one. */
+  collapseLinked?: { userId: number };
+  /** Only volumes (with unclassified books) or only chapters and issues; omitted lists all. */
+  unitClass?: SeriesUnitClass;
+};
+
 export type SeriesNextBookRow = {
   bookId: number;
   title: string | null;
@@ -367,27 +380,13 @@ export class SeriesRepository {
     return and(this.buildLibraryFilter(libraryIds), ...filterClauses)!;
   }
 
-  async findBookIds(params: {
-    seriesId: number;
-    page: number;
-    size: number;
-    sort: SeriesBookSort;
-    order: SortDirection;
-    libraryIds: number[];
-    contentFilters?: ContentFilterRules;
-    /** Fold linked editions into the one this user read last, else the main one. */
-    collapseLinked?: { userId: number };
-    /** Only volumes (with unclassified books) or only chapters and issues; omitted lists all. */
-    unitClass?: SeriesUnitClass;
-  }): Promise<{ bookIds: number[]; total: number; bookTotal: number }> {
-    const libraryFilter = this.buildLibraryFilter(params.libraryIds);
+  async findBookIds(params: SeriesBookListing & { page: number; size: number }): Promise<{ bookIds: number[]; total: number; bookTotal: number }> {
     const filterClauses = params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : [];
     const orderBy = this.buildBookSortExpression(params.sort, params.order);
     if (params.collapseLinked) {
       return this.findBookIdsLinkCollapsed({ ...params, userId: params.collapseLinked.userId, filterClauses, orderBy });
     }
-    const unitFilter = params.unitClass ? seriesUnitClassFilter(bookSeriesMemberships.seriesUnit, params.unitClass) : undefined;
-    const where = and(eq(bookSeriesMemberships.seriesId, params.seriesId), unitFilter, libraryFilter, ...filterClauses)!;
+    const where = this.plainListingWhere(params, filterClauses);
 
     const [dataRows, [{ total }]] = await Promise.all([
       this.db
@@ -411,9 +410,8 @@ export class SeriesRepository {
   }
 
   /**
-   * {@link findBookIds} with linked editions folded. Membership moves into an `IN` subquery so the
-   * same predicate can feed `linkMembersCte`, which reads only books and their metadata; only
-   * editions in this series compete, and the card keeps its representative's series position.
+   * {@link findBookIds} with linked editions folded. Only editions in this series compete, and the
+   * card keeps its representative's series position.
    */
   private async findBookIdsLinkCollapsed(params: {
     seriesId: number;
@@ -425,10 +423,7 @@ export class SeriesRepository {
     orderBy: SQL[];
     unitClass?: SeriesUnitClass;
   }): Promise<{ bookIds: number[]; total: number; bookTotal: number }> {
-    const unitFilter = params.unitClass ? sql` AND ${seriesUnitClassFilter(sql.raw('bsm.series_unit'), params.unitClass)}` : sql``;
-    const inSeries = sql`${books.id} IN (SELECT bsm.book_id FROM book_series_memberships bsm WHERE bsm.series_id = ${params.seriesId}${unitFilter})`;
-    const visibleWhere = and(inSeries, this.buildLibraryFilter(params.libraryIds), ...params.filterClauses)!;
-    const members = linkMembersCte(visibleWhere, params.userId);
+    const { visibleWhere, members } = this.linkCollapsedScope(params, params.userId, params.filterClauses);
     const [page, counts] = await Promise.all([
       this.db.execute<{ id: number }>(sql`
         WITH ${members}
@@ -457,6 +452,68 @@ export class SeriesRepository {
     const bookTotal = Number(counts.rows[0]?.book_total ?? 0);
     const total = bookTotal - Number(counts.rows[0]?.folded_count ?? 0);
     return { bookIds: page.rows.map((row) => Number(row.id)), total, bookTotal };
+  }
+
+  /**
+   * The year of every issue {@link findBookIds} lists, in its order across all pages: the issue's
+   * own date, else the book's published year. Null when the listing holds more than `limit` books.
+   */
+  async findIssueYears(listing: SeriesBookListing, limit: number): Promise<(number | null)[] | null> {
+    const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
+    const orderBy = this.buildBookSortExpression(listing.sort, listing.order);
+    const year = sql<number | null>`coalesce(extract(year from ${magazineMetadata.issueDate})::int, ${bookMetadata.publishedYear})`;
+    let years: (number | null)[];
+    if (listing.collapseLinked) {
+      const { visibleWhere, members } = this.linkCollapsedScope(listing, listing.collapseLinked.userId, filterClauses);
+      const result = await this.db.execute<{ year: number | null }>(sql`
+        WITH ${members}
+        listed AS (
+          SELECT ${year} AS year
+          FROM ${books}
+          INNER JOIN ${bookSeriesMemberships} ON ${bookSeriesMemberships.bookId} = ${books.id} AND ${bookSeriesMemberships.seriesId} = ${listing.seriesId}
+          LEFT JOIN ${bookMetadata} ON ${bookMetadata.bookId} = ${books.id}
+          LEFT JOIN ${magazineMetadata} ON ${magazineMetadata.bookId} = ${books.id}
+          WHERE ${visibleWhere} AND ${LINK_FOLDED_BY_PREFERENCE_SQL}
+          ORDER BY ${sql.join(orderBy, sql`, `)}
+          LIMIT ${limit + 1}
+        )
+        SELECT year FROM listed
+      `);
+      years = result.rows.map((row) => row.year);
+    } else {
+      const rows = await this.db
+        .select({ year })
+        .from(books)
+        .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+        .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+        .leftJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+        .where(this.plainListingWhere(listing, filterClauses))
+        .orderBy(...orderBy)
+        .limit(limit + 1);
+      years = rows.map((row) => row.year);
+    }
+    if (years.length > limit) return null;
+    return years.map((value) => (value === null ? null : Number(value)));
+  }
+
+  private plainListingWhere(listing: SeriesBookListing, filterClauses: SQL[]): SQL {
+    const unitFilter = listing.unitClass ? seriesUnitClassFilter(bookSeriesMemberships.seriesUnit, listing.unitClass) : undefined;
+    return and(eq(bookSeriesMemberships.seriesId, listing.seriesId), unitFilter, this.buildLibraryFilter(listing.libraryIds), ...filterClauses)!;
+  }
+
+  /**
+   * Membership moves into an `IN` subquery so the same predicate can feed `linkMembersCte`, which
+   * reads only books and their metadata.
+   */
+  private linkCollapsedScope(
+    listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'unitClass'>,
+    userId: number,
+    filterClauses: SQL[],
+  ): { visibleWhere: SQL; members: SQL } {
+    const unitFilter = listing.unitClass ? sql` AND ${seriesUnitClassFilter(sql.raw('bsm.series_unit'), listing.unitClass)}` : sql``;
+    const inSeries = sql`${books.id} IN (SELECT bsm.book_id FROM book_series_memberships bsm WHERE bsm.series_id = ${listing.seriesId}${unitFilter})`;
+    const visibleWhere = and(inSeries, this.buildLibraryFilter(listing.libraryIds), ...filterClauses)!;
+    return { visibleWhere, members: linkMembersCte(visibleWhere, userId) };
   }
 
   /** Works behind each series' books: linked editions count once. One grouped query for the page. */

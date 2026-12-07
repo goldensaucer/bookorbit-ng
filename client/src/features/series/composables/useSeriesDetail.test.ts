@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { nextTick, ref } from 'vue'
-import type { BookCard, SeriesBooksPage, SeriesDetail } from '@bookorbit/types'
+import type { BookCard, IssueYearRun, SeriesBooksPage, SeriesDetail } from '@bookorbit/types'
 
 vi.mock('../api/series', () => ({
   fetchSeriesBooks: vi.fn<typeof import('../api/series').fetchSeriesBooks>(),
@@ -419,5 +419,100 @@ describe('useSeriesDetail', () => {
 
     expect(error.value).toBeNull()
     expect(items.value[0]!.id).toBe(1)
+  })
+
+  describe('magazine year runs and jumping ahead', () => {
+    const info = { id: 42, name: 'Wired', bookCount: 500, readCount: 0, authors: [], possibleGaps: [], expectedBookCount: null }
+    const runs: IssueYearRun[] = [
+      { year: 2026, start: 0, count: 12 },
+      { year: 2025, start: 12, count: 488 },
+    ]
+
+    function pageOf(requestPage: number, total = 500, issueYears?: IssueYearRun[]): SeriesBooksPage {
+      const items = Array.from(
+        { length: Math.max(0, Math.min(50, total - requestPage * 50)) },
+        (_, offset) => ({ id: requestPage * 50 + offset }) as BookCard,
+      )
+      return { items, total, page: requestPage, size: 50, seriesInfo: info, ...(issueYears ? { issueYears } : {}) }
+    }
+
+    function serveByPage() {
+      mockFetchSeriesBooks.mockImplementation(async (_seriesId, params) => pageOf(params.page ?? 0, 500, params.page === 0 ? runs : undefined))
+    }
+
+    it('keeps the runs from the first page until the next reset', async () => {
+      serveByPage()
+      const { issueYears, load } = useSeriesDetail(ref(42))
+
+      await load(true)
+      await load()
+      expect(issueYears.value).toEqual(runs)
+
+      mockFetchSeriesBooks.mockImplementation(async () => pageOf(0, 0))
+      await load(true)
+      expect(issueYears.value).toBeNull()
+    })
+
+    it('loads every page through an issue, four at a time, in order', async () => {
+      serveByPage()
+      const { items, loading, load, loadThrough } = useSeriesDetail(ref(42))
+      await load(true)
+      mockFetchSeriesBooks.mockClear()
+
+      await expect(loadThrough(420)).resolves.toBe(true)
+
+      expect(mockFetchSeriesBooks.mock.calls.map(([, params]) => params.page)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+      expect(items.value).toHaveLength(450)
+      expect(items.value.map((book) => book.id)).toEqual(Array.from({ length: 450 }, (_, index) => index))
+      expect(loading.value).toBe(false)
+    })
+
+    it('fetches nothing for an issue already loaded', async () => {
+      serveByPage()
+      const { load, loadThrough } = useSeriesDetail(ref(42))
+      await load(true)
+      mockFetchSeriesBooks.mockClear()
+
+      await expect(loadThrough(49)).resolves.toBe(true)
+      expect(mockFetchSeriesBooks).not.toHaveBeenCalled()
+    })
+
+    it('stops at the last issue when asked to load past it', async () => {
+      serveByPage()
+      const { items, load, loadThrough } = useSeriesDetail(ref(42))
+      await load(true)
+      mockFetchSeriesBooks.mockClear()
+
+      await expect(loadThrough(9_000)).resolves.toBe(true)
+      expect(mockFetchSeriesBooks.mock.calls.map(([, params]) => params.page)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+      expect(items.value).toHaveLength(500)
+    })
+
+    it('waits for a load in flight, and gives way to a reset', async () => {
+      serveByPage()
+      const { items, load, loadThrough } = useSeriesDetail(ref(42))
+      await load(true)
+
+      let releaseSecondPage!: () => void
+      mockFetchSeriesBooks.mockImplementationOnce(
+        (_seriesId, params) => new Promise((resolve) => (releaseSecondPage = () => resolve(pageOf(params.page ?? 0)))),
+      )
+      const scrolling = load()
+      const jumping = loadThrough(160)
+      releaseSecondPage()
+      await scrolling
+
+      let releaseJump!: () => void
+      mockFetchSeriesBooks.mockImplementationOnce(
+        (_seriesId, params) => new Promise((resolve) => (releaseJump = () => resolve(pageOf(params.page ?? 0)))),
+      )
+      await vi.waitFor(() => expect(releaseJump).toBeTypeOf('function'))
+      const reset = load({ reset: true, keepPreviousData: true })
+      releaseJump()
+
+      await expect(jumping).resolves.toBe(false)
+      await reset
+      expect(items.value).toHaveLength(50)
+    })
   })
 })

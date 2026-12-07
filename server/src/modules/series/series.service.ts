@@ -10,6 +10,7 @@ import {
   getOpenableFormatsForGroup,
   isOptInReaderFormat,
   isUnplacedInSeries,
+  issueYearRuns,
   seriesUnitClass,
 } from '@bookorbit/types';
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
@@ -23,9 +24,12 @@ import { LibraryService } from '../library/library.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
-import { SeriesRepository, type SeriesVolumeMember } from './series.repository';
+import { SeriesRepository, type SeriesBookListing, type SeriesVolumeMember } from './series.repository';
 import { computeSeriesClassGaps, computeSeriesGaps } from './utils/series-gaps.utils';
 import { buildVolumeLadder, countSeriesVolumes } from './utils/series-ladder.utils';
+
+/** Past this many issues the year bar is left out rather than read a whole archive for it. */
+const ISSUE_YEAR_LISTING_LIMIT = 20_000;
 
 @Injectable()
 export class SeriesService {
@@ -159,6 +163,15 @@ export class SeriesService {
       throw new NotFoundException('Series not found');
     }
 
+    const listingOf = (libraryIds: number[]): SeriesBookListing => ({
+      seriesId,
+      sort: dto.sort ?? 'seriesIndex',
+      order: dto.order ?? 'asc',
+      libraryIds,
+      contentFilters: user.isSuperuser ? undefined : user.contentFilters,
+      ...(dto.collapseLinked === true ? { collapseLinked: { userId: user.id } } : {}),
+      ...(dto.unit ? { unitClass: dto.unit } : {}),
+    });
     const load = (libraryIds: number[]) =>
       Promise.all([
         this.seriesRepo.findDetail({
@@ -167,24 +180,18 @@ export class SeriesService {
           libraryIds,
           contentFilters: user.isSuperuser ? undefined : user.contentFilters,
         }),
-        this.seriesRepo.findBookIds({
-          seriesId,
-          page,
-          size,
-          sort: dto.sort ?? 'seriesIndex',
-          order: dto.order ?? 'asc',
-          libraryIds,
-          contentFilters: user.isSuperuser ? undefined : user.contentFilters,
-          ...(dto.collapseLinked === true ? { collapseLinked: { userId: user.id } } : {}),
-          ...(dto.unit ? { unitClass: dto.unit } : {}),
-        }),
+        this.seriesRepo.findBookIds({ ...listingOf(libraryIds), page, size }),
       ]);
 
     const shownLibraryIds = dto.libraryId ? accessibleLibraryIds : withoutHiddenLibraries(accessibleLibraryIds, user, 'series');
     const narrowed = shownLibraryIds.length > 0 && shownLibraryIds.length < accessibleLibraryIds.length;
-    let [detail, bookPage] = await load(narrowed ? shownLibraryIds : accessibleLibraryIds);
+    let listedLibraryIds = narrowed ? shownLibraryIds : accessibleLibraryIds;
+    let [detail, bookPage] = await load(listedLibraryIds);
     // A series kept entirely in hidden libraries still opens, from a book's page, with all its books.
-    if (!detail && narrowed) [detail, bookPage] = await load(accessibleLibraryIds);
+    if (!detail && narrowed) {
+      listedLibraryIds = accessibleLibraryIds;
+      [detail, bookPage] = await load(listedLibraryIds);
+    }
 
     if (!detail) {
       if (dto.libraryId) {
@@ -274,6 +281,10 @@ export class SeriesService {
     }
 
     const isMagazine = (await this.magazineMetadata?.findMagazineSeriesIds([detail.id]))?.has(detail.id) ?? false;
+    const issueYears =
+      isMagazine && page === 0 && (dto.sort ?? 'seriesIndex') === 'seriesIndex'
+        ? await this.seriesRepo.findIssueYears(listingOf(listedLibraryIds), ISSUE_YEAR_LISTING_LIMIT)
+        : null;
     const seriesInfo: SeriesDetail = {
       id: detail.id,
       name: detail.name,
@@ -298,6 +309,7 @@ export class SeriesService {
       page,
       size,
       seriesInfo,
+      ...(issueYears ? { issueYears: issueYearRuns(issueYears) } : {}),
     };
   }
 

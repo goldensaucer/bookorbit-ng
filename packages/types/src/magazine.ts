@@ -102,3 +102,36 @@ export interface MagazineIssueParse {
    */
   sortKey: string | null;
 }
+
+/** A stretch of a magazine's listing whose issues share a year. */
+export interface IssueYearRun {
+  /** Null for issues that name no date. */
+  year: number | null;
+  /** Position of the run's first issue in the listing. */
+  start: number;
+  count: number;
+}
+
+/**
+ * Splits issue years, in listing order, into runs that share a year, so either sort direction keeps
+ * its order. An undated issue between two issues of one year belongs to that year; anywhere else
+ * it stays undated rather than be filed under a guess.
+ */
+export function issueYearRuns(years: readonly (number | null)[]): IssueYearRun[] {
+  const nextDated: (number | null)[] = [];
+  for (let index = years.length - 1, next: number | null = null; index >= 0; index--) {
+    nextDated[index] = next;
+    next = years[index] ?? next;
+  }
+
+  const runs: IssueYearRun[] = [];
+  let previousDated: number | null = null;
+  years.forEach((ownYear, index) => {
+    const year = ownYear ?? (previousDated !== null && previousDated === nextDated[index] ? previousDated : null);
+    previousDated = ownYear ?? previousDated;
+    const current = runs.at(-1);
+    if (current && current.year === year) current.count += 1;
+    else runs.push({ year, start: index, count: 1 });
+  });
+  return runs;
+}

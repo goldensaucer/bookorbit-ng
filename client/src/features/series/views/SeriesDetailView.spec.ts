@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, nextTick, reactive, ref, type PropType } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import type { BookCard, SeriesDetail } from '@bookorbit/types'
+import type { BookCard, IssueYearRun, SeriesDetail } from '@bookorbit/types'
 import SeriesDetailView from './SeriesDetailView.vue'
 import SeriesCompletionBar from '../components/SeriesCompletionBar.vue'
 
@@ -35,6 +35,8 @@ const mocks = vi.hoisted(() => ({
   order: null as unknown as { value: 'asc' | 'desc' },
   libraryId: null as unknown as { value: number | null },
   unit: null as unknown as { value: 'volume' | 'chapter' | null },
+  issueYears: null as unknown as { value: IssueYearRun[] | null },
+  loadThrough: vi.fn<(index: number) => Promise<boolean>>(),
   fetchSeriesBooks: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   api: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   readOnlyLibraryIds: new Set<number>(),
@@ -122,6 +124,8 @@ vi.mock('../composables/useSeriesDetail', async () => {
       unitCounts: computed(() => mocks.seriesInfo.value?.unitCounts ?? null),
       hasUnitTabs: computed(() => seriesHasMixedUnits(mocks.seriesInfo.value?.unitCounts)),
       load: mocks.loadBooks,
+      issueYears: mocks.issueYears,
+      loadThrough: mocks.loadThrough,
     }),
   }
 })
@@ -301,6 +305,9 @@ describe('SeriesDetailView', () => {
     mocks.order = ref('asc')
     mocks.libraryId = ref<number | null>(null)
     mocks.unit = ref<'volume' | 'chapter' | null>(null)
+    mocks.issueYears = ref<IssueYearRun[] | null>(null)
+    mocks.loadThrough.mockReset()
+    mocks.loadThrough.mockResolvedValue(true)
 
     mocks.readOnlyLibraryIds.clear()
     mocks.routerPush.mockReset()
@@ -700,6 +707,72 @@ describe('SeriesDetailView', () => {
 
       expect(wrapper.find('[data-testid="issue-year-section"]').exists()).toBe(false)
       expect(wrapper.get('[data-testid="virtual-book-grid"]').attributes('data-book-ids')).toBe('9,8')
+    })
+
+    it("heads loaded issues by the server's year runs, with each year's full count", async () => {
+      mocks.items = ref([makeIssue(9, '1998-02-01'), makeIssue(8, '1998-01-01'), makeIssue(7, '1997-12-01')])
+      mocks.total = ref(40)
+      mocks.issueYears = ref([
+        { year: 1998, start: 0, count: 2 },
+        { year: 1997, start: 2, count: 12 },
+        { year: 1996, start: 14, count: 26 },
+      ])
+
+      const wrapper = mountView()
+      await nextTick()
+
+      expect(yearSections(wrapper)).toEqual([
+        { heading: '1998', count: '2 issues', bookIds: '9,8' },
+        { heading: '1997', count: '12 issues', bookIds: '7' },
+      ])
+      const bar = wrapper.get('[data-testid="issue-year-jump-bar"]')
+      expect(bar.findAll('button').map((button) => button.text())).toEqual(['1998', '1997', '1996'])
+    })
+
+    it('loads a screenful past the first issue of a year before scrolling to it', async () => {
+      mocks.total = ref(40)
+      mocks.issueYears = ref([
+        { year: 1998, start: 0, count: 2 },
+        { year: 1997, start: 2, count: 12 },
+        { year: 1996, start: 14, count: 26 },
+      ])
+
+      const wrapper = mountView()
+      await nextTick()
+      await wrapper.get('[data-testid="issue-year-jump-bar"] [data-year="1996"]').trigger('click')
+      await flushPromises()
+
+      expect(mocks.loadThrough).toHaveBeenCalledWith(14 + 100)
+    })
+
+    it('offers no year bar for a few years, another sort, or media groups the runs cannot index', async () => {
+      mocks.issueYears = ref([
+        { year: 1997, start: 0, count: 3 },
+        { year: 1996, start: 3, count: 1 },
+      ])
+      const fewYears = mountView()
+      await nextTick()
+      expect(fewYears.find('[data-testid="issue-year-jump-bar"]').exists()).toBe(false)
+
+      mocks.issueYears = ref([
+        { year: 1998, start: 0, count: 1 },
+        { year: 1997, start: 1, count: 2 },
+        { year: 1996, start: 3, count: 1 },
+      ])
+      mocks.sort = ref('title')
+      const byTitle = mountView()
+      await nextTick()
+      expect(byTitle.find('[data-testid="issue-year-jump-bar"]').exists()).toBe(false)
+
+      mocks.sort = ref('seriesIndex')
+      mocks.items = ref([...mocks.items.value, makeBook({ id: 5, files: [{ id: 5, format: 'm4b', role: 'primary', sizeBytes: null }] })])
+      const twoMedia = mountView()
+      await nextTick()
+      expect(twoMedia.find('[data-testid="issue-year-jump-bar"]').exists()).toBe(false)
+
+      await twoMedia.get('[data-testid="series-group-by-media-toggle"]').trigger('click')
+      await nextTick()
+      expect(twoMedia.find('[data-testid="issue-year-jump-bar"]').exists()).toBe(true)
     })
 
     it('passes grid actions on from a year section', async () => {

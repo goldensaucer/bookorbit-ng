@@ -8,7 +8,10 @@ import { toast } from 'vue-sonner'
 
 import type { BookCard, BookDetail, SeriesIndex, SeriesUnit, SeriesUnitClass } from '@bookorbit/types'
 import VirtualBookGrid from '@/features/book/components/VirtualBookGrid.vue'
+import IssueYearJumpBar from '@/features/magazine/components/IssueYearJumpBar.vue'
 import IssueYearSections from '@/features/magazine/components/IssueYearSections.vue'
+import { useIssueYearJump } from '@/features/magazine/composables/useIssueYearJump'
+import { withoutIssueAt } from '@/features/magazine/lib/issue-years'
 import SingleSortControl from '@/features/book/components/sort-filter/SingleSortControl.vue'
 import LibraryMenuButton from '@/components/browse-header/LibraryMenuButton.vue'
 import BookCoverArtwork from '@/features/book/components/BookCoverArtwork.vue'
@@ -79,6 +82,7 @@ const {
   error: booksError,
   notFound,
   hasMore,
+  issueYears,
   sort,
   order,
   libraryId,
@@ -86,6 +90,7 @@ const {
   unitCounts,
   hasUnitTabs,
   load: loadBooks,
+  loadThrough,
 } = useSeriesDetail(seriesId)
 useLibraryQueryParam(libraryId)
 
@@ -96,6 +101,7 @@ const pageTitle = computed(() => {
 usePageTitle(pageTitle)
 
 const sentinel = ref<HTMLElement | null>(null)
+const booksToolbar = ref<HTMLElement | null>(null)
 const openingSeriesEditor = ref(false)
 const loadingLeadBook = ref(false)
 const leadBookError = ref<string | null>(null)
@@ -227,7 +233,32 @@ const nonEmptyMediaGroups = computed(() =>
     .map((group) => (isMagazine.value && group.key === 'books' ? { ...group, label: booksHeadingLabel.value } : group)),
 )
 // Issue order is date order, so a magazine in that order reads by year.
-const seriesBookGrid = computed(() => (isMagazine.value && sort.value === 'seriesIndex' ? IssueYearSections : VirtualBookGrid))
+const showsIssueYears = computed(() => isMagazine.value && sort.value === 'seriesIndex')
+const seriesBookGrid = computed(() => (showsIssueYears.value ? IssueYearSections : VirtualBookGrid))
+// The runs index the whole listing, so they hold only where one grid shows every loaded issue.
+const issueYearRunsForGrid = computed(() => {
+  const groups = nonEmptyMediaGroups.value
+  const oneGrid = !groupByMedia.value || (groups.length === 1 && groups[0]!.books.length === books.value.length)
+  return showsIssueYears.value && oneGrid ? issueYears.value : null
+})
+const issueYearGridProps = computed(() => (showsIssueYears.value ? { runs: issueYearRunsForGrid.value } : {}))
+const {
+  years: jumpYears,
+  activeYear,
+  jumpingYear,
+  jumpToYear,
+} = useIssueYearJump({
+  runs: issueYearRunsForGrid,
+  enabled: () => showsIssueYears.value,
+  scroller: mainRef,
+  toolbar: booksToolbar,
+  loadThrough,
+  loadedCount: () => books.value.length,
+})
+
+function handleYearJump(year: number) {
+  void jumpToYear(year)
+}
 const quickViewBookId = ref<number | null>(null)
 const quickViewOpen = ref(false)
 
@@ -239,7 +270,9 @@ const {
   cancelDelete,
   confirmDelete,
 } = useDeleteBook((id) => {
+  const index = books.value.findIndex((b) => b.id === id)
   books.value = books.value.filter((b) => b.id !== id)
+  if (index !== -1 && issueYears.value) issueYears.value = withoutIssueAt(issueYears.value, index)
 })
 
 function handleBookAction(book: BookCard, action: BookActionType) {
@@ -744,6 +777,7 @@ defineOptions({ name: 'SeriesDetailView' })
         <!-- Books section -->
         <section v-if="seriesInfo" class="rounded-lg border border-border/70 bg-card/60 p-3">
           <div
+            ref="booksToolbar"
             class="sticky top-0 z-20 -mx-3 mb-3 border-b border-border/60 bg-card/92 px-3 pb-3 pt-1 backdrop-blur supports-backdrop-filter:bg-card/78"
           >
             <div class="flex flex-col gap-2 md:flex-row md:items-center" :class="booksToolbarJustify">
@@ -783,6 +817,14 @@ defineOptions({ name: 'SeriesDetailView' })
                 </div>
               </div>
             </div>
+            <IssueYearJumpBar
+              v-if="jumpYears.length > 0"
+              class="mt-2"
+              :years="jumpYears"
+              :active-year="activeYear"
+              :jumping-year="jumpingYear"
+              @jump="handleYearJump"
+            />
           </div>
 
           <div v-if="!loadingBooks && books.length === 0" class="flex flex-col items-center justify-center gap-2 py-16 text-center">
@@ -799,6 +841,7 @@ defineOptions({ name: 'SeriesDetailView' })
                 </div>
                 <component
                   :is="seriesBookGrid"
+                  v-bind="issueYearGridProps"
                   :books="group.books"
                   :cover-size="seriesBooksCoverSize"
                   :grid-gap="gridGap"
@@ -814,6 +857,7 @@ defineOptions({ name: 'SeriesDetailView' })
             <component
               :is="seriesBookGrid"
               v-else
+              v-bind="issueYearGridProps"
               :books="books"
               :cover-size="seriesBooksCoverSize"
               :grid-gap="gridGap"

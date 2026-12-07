@@ -1,11 +1,13 @@
 import { computed, ref, watch, type Ref } from 'vue'
 
-import type { BookCard, SeriesDetail, SeriesUnitClass } from '@bookorbit/types'
+import type { BookCard, IssueYearRun, SeriesDetail, SeriesUnitClass } from '@bookorbit/types'
 import { fetchSeriesBooks } from '../api/series'
 import { seriesHasMixedUnits } from '../lib/series-unit-label'
 import type { SeriesBookSort, SortDirection } from '../types/series'
 
 const PAGE_SIZE = 50
+/** Pages fetched at once when the reader jumps ahead past what has loaded. */
+const JUMP_PAGE_CONCURRENCY = 4
 type LoadOptions = {
   reset?: boolean
   keepPreviousData?: boolean
@@ -18,6 +20,8 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
   const loading = ref(false)
   const error = ref<string | null>(null)
   const notFound = ref(false)
+  /** A magazine's issues as year runs over the whole listing, from the first page of the issue order. */
+  const issueYears = ref<IssueYearRun[] | null>(null)
 
   const sort = ref<SeriesBookSort>('seriesIndex')
   const order = ref<SortDirection>('asc')
@@ -50,6 +54,29 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
 
   let requestToken = 0
 
+  function fetchPage(currentSeriesId: number, requestPage: number) {
+    return fetchSeriesBooks(currentSeriesId, {
+      page: requestPage,
+      size: PAGE_SIZE,
+      sort: sort.value,
+      order: order.value,
+      libraryId: libraryId.value,
+      collapseLinked: true,
+      unit: unit.value,
+    })
+  }
+
+  function whenIdle(): Promise<void> {
+    if (!loading.value) return Promise.resolve()
+    return new Promise((resolve) => {
+      const stop = watch(loading, (busy) => {
+        if (busy) return
+        stop()
+        resolve()
+      })
+    })
+  }
+
   async function load(input: boolean | LoadOptions = false): Promise<void> {
     const reset = typeof input === 'boolean' ? input : Boolean(input.reset)
     const keepPreviousData = typeof input === 'boolean' ? false : Boolean(input.keepPreviousData)
@@ -62,6 +89,7 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
       page.value = 0
       items.value = []
       seriesInfo.value = null
+      issueYears.value = null
       total.value = 0
       return
     }
@@ -79,24 +107,18 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
       if (!keepPreviousData) {
         items.value = []
         seriesInfo.value = null
+        issueYears.value = null
         total.value = 0
       }
     }
 
     try {
-      const data = await fetchSeriesBooks(currentSeriesId, {
-        page: requestPage,
-        size: PAGE_SIZE,
-        sort: sort.value,
-        order: order.value,
-        libraryId: libraryId.value,
-        collapseLinked: true,
-        unit: unit.value,
-      })
+      const data = await fetchPage(currentSeriesId, requestPage)
 
       if (token !== requestToken) return
 
       items.value = reset ? data.items : [...items.value, ...data.items]
+      if (reset) issueYears.value = data.issueYears ?? null
       total.value = data.total
       seriesInfo.value = data.seriesInfo
       page.value = requestPage + 1
@@ -112,6 +134,42 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
     }
   }
 
+  /**
+   * Loads every page up to the one holding `index`, or the last book, a few at a time, so a jump far
+   * down a long run does not wait on one page after another. Resolves whether that book is loaded.
+   */
+  async function loadThrough(index: number): Promise<boolean> {
+    await whenIdle()
+    const currentSeriesId = seriesId.value
+    const target = Math.min(index, total.value - 1)
+    if (currentSeriesId == null || target < 0) return false
+    if (target < items.value.length) return true
+
+    const lastPage = Math.floor(target / PAGE_SIZE)
+    const token = ++requestToken
+    loading.value = true
+    error.value = null
+    try {
+      while (page.value <= lastPage) {
+        const batch = Array.from({ length: Math.min(JUMP_PAGE_CONCURRENCY, lastPage - page.value + 1) }, (_, offset) => page.value + offset)
+        const pages = await Promise.all(batch.map((requestPage) => fetchPage(currentSeriesId, requestPage)))
+        if (token !== requestToken) return false
+        items.value = [...items.value, ...pages.flatMap((data) => data.items)]
+        const last = pages.at(-1)!
+        total.value = last.total
+        seriesInfo.value = last.seriesInfo
+        page.value = batch.at(-1)! + 1
+      }
+    } catch (err) {
+      if (token !== requestToken) return false
+      error.value = err instanceof Error ? err.message : 'Failed to load series'
+      return false
+    } finally {
+      if (token === requestToken) loading.value = false
+    }
+    return target < items.value.length
+  }
+
   return {
     seriesInfo,
     items,
@@ -120,6 +178,7 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
     error,
     notFound,
     hasMore,
+    issueYears,
     sort,
     order,
     libraryId,
@@ -127,5 +186,6 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
     unitCounts,
     hasUnitTabs,
     load,
+    loadThrough,
   }
 }
