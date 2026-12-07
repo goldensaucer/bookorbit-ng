@@ -14,8 +14,9 @@ function makeService() {
     updateMetadataFields: vi.fn(),
     findBookIdsWithStoryGuide: vi.fn(),
   };
-  const service = new BookReadService(bookRepo as never);
-  return { service, bookRepo };
+  const magazineMetadata = { attachToCards: vi.fn().mockResolvedValue(undefined) };
+  const service = new BookReadService(bookRepo as never, magazineMetadata as never);
+  return { service, bookRepo, magazineMetadata };
 }
 
 describe('BookReadService', () => {
@@ -81,5 +82,15 @@ describe('BookReadService', () => {
 
     expect(bookRepo.findBookIdsWithStoryGuide).toHaveBeenCalledExactlyOnceWith([1, 2]);
     expect(cards.map((card) => card.hasStoryGuide)).toEqual([undefined, true]);
+  });
+
+  it('puts magazine issues on cards through the magazine repository, and does nothing without one', async () => {
+    const { service, magazineMetadata, bookRepo } = makeService();
+    const cards = [{ id: 1 }, { id: 2 }] as never;
+
+    await service.attachMagazineIssues(cards);
+    expect(magazineMetadata.attachToCards).toHaveBeenCalledExactlyOnceWith(cards);
+
+    await expect(new BookReadService(bookRepo as never).attachMagazineIssues(cards)).resolves.toBeUndefined();
   });
 });

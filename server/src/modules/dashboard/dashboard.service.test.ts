@@ -40,6 +40,7 @@ function makeService() {
   };
   const bookReadService = {
     findCardsByBookIds: vi.fn(),
+    attachMagazineIssues: vi.fn().mockResolvedValue(undefined),
   };
   const libraryService = {
     findAccessibleLibraryIds: vi.fn(),
@@ -190,6 +191,22 @@ describe('DashboardService', () => {
     expect(dashboardRepo.countBooksAddedThisMonth).toHaveBeenCalledWith([100, 200], EMPTY_CONTENT_FILTER_RULES);
     expect(result.books.map((card) => card.id)).toEqual([9, 3]);
     expect(result.books[0]?.readStatus?.status).toBe('reading');
+  });
+
+  it('puts each magazine issue on its shelf card, so the cover badge names the issue', async () => {
+    const { service, dashboardRepo, bookReadService, libraryService } = makeService();
+    libraryService.findAccessibleLibraryIds.mockResolvedValue([100]);
+    dashboardRepo.findRecentlyAddedBookIds.mockResolvedValue([9, 3]);
+    bookReadService.findCardsByBookIds.mockResolvedValue(makeFindCardsResult([3, 9]));
+    bookReadService.attachMagazineIssues.mockImplementationOnce((cards: Array<{ id: number; magazineIssue?: { label: string } }>) => {
+      cards.find((card) => card.id === 9)!.magazineIssue = { label: '31 January 2025' };
+      return Promise.resolve();
+    });
+
+    const result = await service.getScroller(ScrollerType.RECENTLY_ADDED, makeUser(), 20);
+
+    expect(bookReadService.attachMagazineIssues).toHaveBeenCalledOnce();
+    expect(result.books.map((card) => card.magazineIssue?.label ?? null)).toEqual(['31 January 2025', null]);
   });
 
   it('routes continue reading requests to repository with clamped max limit', async () => {

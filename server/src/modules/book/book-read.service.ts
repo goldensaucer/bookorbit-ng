@@ -1,15 +1,19 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { SQL } from 'drizzle-orm';
 
 import type { BookCard } from '@bookorbit/types';
 
+import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { attachCardGuides } from './book-card-guides';
 import { attachCardLinks } from './book-card-links';
 import { BookRepository } from './book.repository';
 
 @Injectable()
 export class BookReadService {
-  constructor(private readonly bookRepo: BookRepository) {}
+  constructor(
+    private readonly bookRepo: BookRepository,
+    @Optional() private readonly magazineMetadata?: MagazineMetadataRepository,
+  ) {}
 
   findLibraryIdByBookId(bookId: number) {
     return this.bookRepo.findLibraryIdByBookId(bookId);
@@ -51,6 +55,11 @@ export class BookReadService {
   /** Marks cards of books that have a built story guide, for pages that assemble cards outside the book module. */
   attachCardGuides(cards: BookCard[]): Promise<void> {
     return attachCardGuides(this.bookRepo, cards);
+  }
+
+  /** Puts each magazine issue on its card, so its cover badge shows the issue rather than the date sort key. */
+  async attachMagazineIssues(cards: BookCard[]): Promise<void> {
+    await this.magazineMetadata?.attachToCards(cards);
   }
 
   countBooksAndWorks(where: SQL | undefined): Promise<{ bookCount: number; workCount: number }> {

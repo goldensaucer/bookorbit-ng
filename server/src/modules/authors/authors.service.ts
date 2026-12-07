@@ -264,6 +264,7 @@ export class AuthorsService {
     );
     await this.coverStore.enrichCardFaces(items);
     await this.bookReadService.attachCardGuides(items);
+    await this.bookReadService.attachMagazineIssues(items);
     items.sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0));
 
     return { items, total: page.total, bookTotal: page.total, page: page.page, size: page.size };
@@ -310,6 +311,7 @@ export class AuthorsService {
     );
     await this.coverStore.enrichCardFaces(items);
     await this.bookReadService.attachCardGuides(items);
+    await this.bookReadService.attachMagazineIssues(items);
     if (dto.collapseLinked === true) await this.attachCardLinks(user, items);
 
     return {
@@ -354,6 +356,7 @@ export class AuthorsService {
     );
     await this.coverStore.enrichCardFaces(items);
     await this.bookReadService.attachCardGuides(items);
+    await this.bookReadService.attachMagazineIssues(items);
     await this.attachCardLinks(user, items);
     return { items, total: folded.total, bookTotal: folded.bookTotal, workTotal: folded.total, page, size };
   }

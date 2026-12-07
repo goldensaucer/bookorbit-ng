@@ -64,6 +64,7 @@ describe('AuthorsService', () => {
     findCardsLinkCollapsed: vi.fn(),
     attachCardLinks: vi.fn(),
     attachCardGuides: vi.fn(),
+    attachMagazineIssues: vi.fn(),
     countBooksAndWorks: vi.fn(),
   };
 
@@ -525,7 +526,7 @@ describe('AuthorsService', () => {
       expect(result.items[0]!.collapsedSeries).toEqual(expect.objectContaining({ bookCount: 41 }));
     });
 
-    it('marks the cards of a collapsed page with the story guide lookup', async () => {
+    it('marks the cards of a collapsed page with the story guide and magazine issue lookups', async () => {
       bookReadService.findCardsCollapsed.mockResolvedValue(emptyCollapsedResult([collapsedRow(1, 'Discworld', 1)], 1));
       bookReadService.attachCardGuides.mockImplementationOnce((cards: Array<{ hasStoryGuide?: true }>) => {
         cards[0]!.hasStoryGuide = true;
@@ -535,6 +536,7 @@ describe('AuthorsService', () => {
       const result = await service.findBooks(reqUser(), 10, { collapseSeries: true });
 
       expect(result.items[0]!.hasStoryGuide).toBe(true);
+      expect(bookReadService.attachMagazineIssues).toHaveBeenCalledExactlyOnceWith(result.items);
     });
 
     it('reports rows as total and books as bookTotal', async () => {
@@ -602,7 +604,7 @@ describe('AuthorsService', () => {
   });
 
   describe('findBooks with collapseLinked alone', () => {
-    it('marks the cards of the folded page with the story guide lookup', async () => {
+    it('marks the cards of the folded page with the story guide and magazine issue lookups', async () => {
       authorsRepo.findById.mockResolvedValue({ id: 10, name: 'Author', bookCount: 2 });
       authorsRepo.buildBooksWhere.mockReturnValue({ fake: 'where' });
       bookReadService.findCardsLinkCollapsed.mockResolvedValue({
@@ -627,6 +629,7 @@ describe('AuthorsService', () => {
 
       expect(bookReadService.attachCardGuides).toHaveBeenCalledOnce();
       expect(result.items[0]!.hasStoryGuide).toBe(true);
+      expect(bookReadService.attachMagazineIssues).toHaveBeenCalledExactlyOnceWith(result.items);
     });
   });
 
@@ -672,7 +675,7 @@ describe('AuthorsService', () => {
     expect(result.items.map((b) => b.id)).toEqual([3, 1, 2]);
   });
 
-  it('findBooks marks the books that have a story guide, whichever page they come on', async () => {
+  it('findBooks marks story guides and magazine issues, whichever page the books come on', async () => {
     authorsRepo.findById.mockResolvedValue({ id: 5, name: 'Author', bookCount: 2 });
     authorsRepo.findBookIdsPage.mockResolvedValue({ bookIds: [1, 2], total: 2, page: 0, size: 50 });
     bookReadService.findCardsByBookIds.mockResolvedValue({
@@ -696,6 +699,7 @@ describe('AuthorsService', () => {
 
     expect(bookReadService.attachCardGuides).toHaveBeenCalledOnce();
     expect(result.items.map((card) => card.hasStoryGuide)).toEqual([undefined, true]);
+    expect(bookReadService.attachMagazineIssues).toHaveBeenCalledExactlyOnceWith(result.items);
   });
 
   it('findBooks preserves per-user status and all card enrichments', async () => {
