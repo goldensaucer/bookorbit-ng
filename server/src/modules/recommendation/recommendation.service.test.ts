@@ -454,7 +454,7 @@ describe('RecommendationService', () => {
     it('returns series books ordered by index when book has a series', async () => {
       const { service, bookRepo, recRepo, libraryService } = makeService();
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
-      recRepo.getSeriesIdentity.mockResolvedValue({ id: 42, name: 'Stormlight Archive' });
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 42, name: 'Stormlight Archive', magazine: false });
       libraryService.findAccessibleLibraryIds.mockResolvedValue([5, 6]);
       recRepo.findSeriesBooks.mockResolvedValue([
         {
@@ -526,13 +526,31 @@ describe('RecommendationService', () => {
           readStatus: null,
         },
       ]);
-      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(42, [5, 6], EMPTY_CONTENT_FILTER_RULES, { userId: expect.any(Number), openBookId: 2 });
+      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(
+        42,
+        [5, 6],
+        EMPTY_CONTENT_FILTER_RULES,
+        { userId: expect.any(Number), openBookId: 2 },
+        false,
+      );
+    });
+
+    it("shows the issues around an open issue on a magazine's shelf", async () => {
+      const { service, bookRepo, recRepo, libraryService } = makeService();
+      bookRepo.findLibraryIdByBookId.mockResolvedValue(1);
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 8, name: 'Nintendo Power', magazine: true });
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([1]);
+      recRepo.findSeriesBooks.mockResolvedValue([]);
+
+      await service.getSeriesBooks(47, makeUser());
+
+      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(8, [1], EMPTY_CONTENT_FILTER_RULES, { userId: 12, openBookId: 47 }, true);
     });
 
     it('uses findAccessibleLibraryIds instead of findAll', async () => {
       const { service, bookRepo, recRepo, libraryService } = makeService();
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
-      recRepo.getSeriesIdentity.mockResolvedValue({ id: 99, name: 'Test Series' });
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 99, name: 'Test Series', magazine: false });
       libraryService.findAccessibleLibraryIds.mockResolvedValue([5]);
       recRepo.findSeriesBooks.mockResolvedValue([]);
 
@@ -716,13 +734,13 @@ describe('RecommendationService', () => {
       const user: RequestUser = { ...makeUser(false), contentFilters: filters };
 
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
-      recRepo.getSeriesIdentity.mockResolvedValue({ id: 17, name: 'Wheel of Time' });
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 17, name: 'Wheel of Time', magazine: false });
       libraryService.findAccessibleLibraryIds.mockResolvedValue([5]);
       recRepo.findSeriesBooks.mockResolvedValue([]);
 
       await service.getSeriesBooks(1, user);
 
-      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(17, [5], filters, { userId: user.id, openBookId: 1 });
+      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(17, [5], filters, { userId: user.id, openBookId: 1 }, false);
     });
 
     it('passes undefined to findSeriesBooks for superuser', async () => {
@@ -731,13 +749,13 @@ describe('RecommendationService', () => {
       const user: RequestUser = { ...makeUser(true), contentFilters: filters };
 
       bookRepo.findLibraryIdByBookId.mockResolvedValue(5);
-      recRepo.getSeriesIdentity.mockResolvedValue({ id: 17, name: 'Wheel of Time' });
+      recRepo.getSeriesIdentity.mockResolvedValue({ id: 17, name: 'Wheel of Time', magazine: false });
       libraryService.findAccessibleLibraryIds.mockResolvedValue([5]);
       recRepo.findSeriesBooks.mockResolvedValue([]);
 
       await service.getSeriesBooks(1, user);
 
-      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(17, [5], undefined, { userId: user.id, openBookId: 1 });
+      expect(recRepo.findSeriesBooks).toHaveBeenCalledWith(17, [5], undefined, { userId: user.id, openBookId: 1 }, false);
     });
 
     it('passes contentFilters to findAuthorBooks for non-superuser', async () => {

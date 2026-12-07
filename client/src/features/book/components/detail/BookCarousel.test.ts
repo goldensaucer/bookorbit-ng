@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, RouterLinkStub } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
+import { defineComponent, h, Transition } from 'vue'
 
 import BookCarousel, { type CarouselBook } from './BookCarousel.vue'
 import { clearCoverLoadCache } from '@/features/book/lib/cover-load-cache'
@@ -315,15 +315,94 @@ describe('BookCarousel', () => {
     expect(scrollBy).toHaveBeenNthCalledWith(2, { left: 240, behavior: 'smooth' })
   })
 
-  it('auto-scrolls current book into view when currentBookId is provided', async () => {
-    const scrollIntoView = vi.fn<(options?: ScrollIntoViewOptions) => void>()
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-      value: scrollIntoView,
-      configurable: true,
+  describe('the current book', () => {
+    const stubbed = ['offsetLeft', 'offsetWidth', 'clientWidth', 'scrollLeft', 'scrollIntoView'] as const
+    const saved = stubbed.map((key) => [key, Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)] as const)
+    const scrolls: Array<{ element: HTMLElement; left: number }> = []
+
+    beforeEach(() => {
+      // jsdom lays nothing out: each card sits 100px right of the last and is 80px wide, in a 300px shelf.
+      Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {
+        configurable: true,
+        get(this: HTMLElement) {
+          return Number(this.dataset.bookId ?? 0) * 100
+        },
+      })
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 80 })
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 300 })
+      scrolls.length = 0
+      Object.defineProperty(HTMLElement.prototype, 'scrollLeft', {
+        configurable: true,
+        get: () => 0,
+        set(this: HTMLElement, left: number) {
+          scrolls.push({ element: this, left })
+        },
+      })
     })
 
-    mountCarousel([makeBook({ id: 9 }), makeBook({ id: 10 })], { currentBookId: 10 })
-    await Promise.resolve()
-    expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'center', behavior: 'instant', block: 'nearest' })
+    afterEach(() => {
+      for (const [key, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, key, descriptor)
+        else Reflect.deleteProperty(HTMLElement.prototype, key)
+      }
+    })
+
+    it('opens the shelf with the current book centred, without scrolling the page', async () => {
+      const scrollIntoView = vi.fn<(options?: ScrollIntoViewOptions) => void>()
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+
+      const wrapper = mountCarousel([makeBook({ id: 9 }), makeBook({ id: 10 }), makeBook({ id: 11 })], { currentBookId: 10 })
+      await flushPromises()
+
+      expect(scrolls).toEqual([{ element: wrapper.find('.overflow-x-auto').element, left: 1000 - (300 - 80) / 2 }])
+      expect(scrollIntoView).not.toHaveBeenCalled()
+    })
+
+    it('centres the current book when a tab swap mounts the shelf', async () => {
+      // DiscoverRow swaps its shelves in an out-in Transition, which mounts the new one outside Vue's render flush.
+      const books = [makeBook({ id: 9 }), makeBook({ id: 10 }), makeBook({ id: 11 })]
+      const Host = defineComponent({
+        props: { open: { type: Boolean, required: true } },
+        setup(props) {
+          return () =>
+            h(Transition, { mode: 'out-in' }, () =>
+              props.open ? h(BookCarousel, { key: 'shelf', books, loading: false, currentBookId: 10 }) : h('div', { key: 'placeholder' }),
+            )
+        },
+      })
+      const wrapper = mount(Host, {
+        props: { open: false },
+        global: { stubs: { transition: false, ChevronLeft: true, ChevronRight: true, RouterLink: RouterLinkStub } },
+      })
+
+      await wrapper.setProps({ open: true })
+      await vi.waitFor(() => expect(wrapper.find('.overflow-x-auto').exists()).toBe(true))
+      await flushPromises()
+
+      expect(scrolls).toEqual([{ element: wrapper.find('.overflow-x-auto').element, left: 1000 - (300 - 80) / 2 }])
+    })
+
+    it('centres the current book once the shelf finishes loading', async () => {
+      const wrapper = mountCarousel([], { loading: true, currentBookId: 10 })
+      await flushPromises()
+      await wrapper.setProps({ books: [makeBook({ id: 9 }), makeBook({ id: 10 })], loading: false })
+      await flushPromises()
+
+      expect(scrolls).toEqual([{ element: wrapper.find('.overflow-x-auto').element, left: 1000 - (300 - 80) / 2 }])
+    })
+
+    it('leaves the shelf at its start when the current book is not on it', async () => {
+      mountCarousel([makeBook({ id: 9 }), makeBook({ id: 11 })], { currentBookId: 10 })
+      await flushPromises()
+
+      expect(scrolls).toEqual([])
+    })
+
+    it('marks the current book under its cover', () => {
+      const wrapper = mountCarousel([makeBook({ id: 9 }), makeBook({ id: 10 })], { currentBookId: 10 })
+
+      expect(wrapper.find('[data-book-id="9"] [data-testid="current-book-marker"]').exists()).toBe(false)
+      expect(wrapper.find('[data-book-id="10"] [data-testid="current-book-marker"]').exists()).toBe(true)
+    })
   })
 })

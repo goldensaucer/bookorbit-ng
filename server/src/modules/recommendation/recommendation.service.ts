@@ -152,13 +152,17 @@ export class RecommendationService {
       }
 
       const libraryIds = await this.libraryService.findAccessibleLibraryIds(user);
-      const rows = await this.recRepo.findSeriesBooks(series.id, libraryIds, user.isSuperuser ? undefined : user.contentFilters, {
-        userId: user.id,
-        openBookId: bookId,
-      });
+      // A magazine runs to hundreds of issues, so its shelf holds the issues around the open one.
+      const rows = await this.recRepo.findSeriesBooks(
+        series.id,
+        libraryIds,
+        user.isSuperuser ? undefined : user.contentFilters,
+        { userId: user.id, openBookId: bookId },
+        series.magazine,
+      );
 
       this.logger.log(
-        `[${SERIES_BOOKS_EVENT}] [end] bookId=${bookId} durationMs=${Date.now() - startedAt} seriesId=${series.id} seriesName="${sanitizeLogValue(series.name ?? '')}" resultCount=${rows.length} - series books lookup completed`,
+        `[${SERIES_BOOKS_EVENT}] [end] bookId=${bookId} durationMs=${Date.now() - startedAt} seriesId=${series.id} seriesName="${sanitizeLogValue(series.name ?? '')}" aroundOpenBook=${series.magazine} resultCount=${rows.length} - series books lookup completed`,
       );
 
       return this.withCoverAndReadStatus(

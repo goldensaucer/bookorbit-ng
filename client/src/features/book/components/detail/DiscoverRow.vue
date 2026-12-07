@@ -73,6 +73,8 @@ const activeCarouselRef = computed(() => {
 })
 
 const filteredSeriesBooks = computed(() => seriesBooks.value.filter((b) => b.id !== props.bookId))
+/** An issue keeps its place on its magazine's shelf, so the run reads on either side of it. */
+const seriesShelfBooks = computed(() => (props.magazine ? seriesBooks.value : filteredSeriesBooks.value))
 
 const excludeFromSimilar = computed(() => [...filteredSeriesBooks.value.map((b) => b.id), ...authorBooks.value.map((b) => b.id)])
 
@@ -292,7 +294,7 @@ const editionCount = computed(() => formatNumber(props.editions.length))
           :size="size"
           v-else-if="activeSection === 'series'"
           ref="seriesCarouselRef"
-          :books="booksForSection('series')"
+          :books="seriesShelfBooks"
           :loading="loading.series"
           :current-book-id="bookId"
           :show-series-index="!magazine"

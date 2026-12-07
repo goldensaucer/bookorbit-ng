@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, inArray, ne, and, isNotNull, sql, asc, desc } from 'drizzle-orm';
+import { eq, inArray, ne, and, isNotNull, sql, asc, desc, type SQL } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { QueryBuilder } from 'drizzle-orm/pg-core';
 
 import type { ContentFilterRules } from '@bookorbit/types';
 import { isAudioFormat, isComicFormat } from '@bookorbit/types';
@@ -23,7 +24,20 @@ export interface ShelfViewer {
 }
 const ANN_CANDIDATE_FETCH_LIMIT = 100;
 const SERIES_BOOKS_LIMIT = 50;
+/** Shelf books each side of the open one when the shelf centres on it. */
+const SERIES_WINDOW_SIDE = 25;
 const AUTHOR_BOOKS_LIMIT = 25;
+
+/**
+ * Up to `side` rows each side of the open book, taking more from one side where the other runs
+ * out. A shelf that lacks the open book keeps its start.
+ */
+function centreOnOpenBook<T extends { bookId: number }>(rows: T[], openBookId: number, side: number): T[] {
+  const at = rows.findIndex((row) => row.bookId === openBookId);
+  const span = 2 * side + 1;
+  const start = Math.max(0, Math.min(at === -1 ? 0 : at - side, rows.length - span));
+  return rows.slice(start, start + span);
+}
 
 export interface SeriesBookRow {
   bookId: number;
@@ -78,6 +92,42 @@ export interface TargetBookData {
 export interface SeriesIdentity {
   id: number;
   name: string | null;
+  /** The series is a magazine and the book one of its issues. */
+  magazine: boolean;
+}
+
+/**
+ * The ids of up to `side` shelf books each side of the open book in series order, so a long series
+ * is never read out whole. Near either end the window takes more from the other side, and a shelf
+ * without the open book keeps its start.
+ */
+function seriesWindowIds(onShelf: SQL | undefined, seriesOrder: SQL[], openBookId: number, side: number) {
+  const qb = new QueryBuilder();
+  const ranked = qb
+    .select({
+      id: books.id,
+      place: sql<number>`row_number() over (order by ${sql.join(seriesOrder, sql`, `)})`.as('place'),
+      total: sql<number>`count(*) over ()`.as('total'),
+    })
+    .from(books)
+    .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+    .where(onShelf)
+    .as('ranked');
+  const anchored = qb
+    .select({
+      id: ranked.id,
+      place: ranked.place,
+      total: ranked.total,
+      openPlace: sql<number | null>`max(case when ${ranked.id} = ${openBookId} then ${ranked.place} end) over ()`.as('open_place'),
+    })
+    .from(ranked)
+    .as('anchored');
+  const lastOffset = 2 * side;
+  const first = sql`greatest(1, least(coalesce(${anchored.openPlace} - ${side}, 1), ${anchored.total} - ${lastOffset}))`;
+  return qb
+    .select({ id: anchored.id })
+    .from(anchored)
+    .where(sql`${anchored.place} between ${first} and ${first} + ${lastOffset}`);
 }
 
 @Injectable()
@@ -116,13 +166,15 @@ export class RecommendationRepository {
 
   async getSeriesIdentity(bookId: number): Promise<SeriesIdentity | null> {
     const [row] = await this.db
-      .select({ seriesId: bookMetadata.seriesId, seriesName: bookMetadata.seriesName })
+      .select({ seriesId: bookMetadata.seriesId, seriesName: bookMetadata.seriesName, contentType: libraries.contentType })
       .from(bookMetadata)
+      .innerJoin(books, eq(books.id, bookMetadata.bookId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .where(eq(bookMetadata.bookId, bookId))
       .limit(1);
 
     if (row?.seriesId == null) return null;
-    return { id: row.seriesId, name: row.seriesName?.trim() || null };
+    return { id: row.seriesId, name: row.seriesName?.trim() || null, magazine: row.contentType === 'magazines' };
   }
 
   async findAnnCandidates(
@@ -215,15 +267,29 @@ export class RecommendationRepository {
 
   /**
    * Series members, one per work when `viewer` is given: the open book stands for its own editions,
-   * which the client then drops along with it, and every other work shows the edition the viewer
-   * would see in a library list.
+   * which a book's shelf then drops along with it, and every other work shows the edition the viewer
+   * would see in a library list. The shelf holds the start of the series, or with `aroundOpenBook`
+   * the members on either side of the open book.
    */
-  async findSeriesBooks(seriesId: number, libraryIds: number[], contentFilters?: ContentFilterRules, viewer?: ShelfViewer): Promise<SeriesBookRow[]> {
+  async findSeriesBooks(
+    seriesId: number,
+    libraryIds: number[],
+    contentFilters?: ContentFilterRules,
+    viewer?: ShelfViewer,
+    aroundOpenBook = false,
+  ): Promise<SeriesBookRow[]> {
     if (libraryIds.length === 0) return [];
 
     const filterClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+    const onShelf = and(inArray(books.libraryId, libraryIds), eq(bookMetadata.seriesId, seriesId), ...filterClauses);
+    const seriesOrder = [
+      ...seriesIndexOrderBy(bookMetadata.seriesIndex, bookMetadata.seriesUnit, bookMetadata.seriesVolumeIndex, 'ASC'),
+      asc(bookMetadata.title),
+      asc(books.id),
+    ];
+    const centreOn = aroundOpenBook && viewer ? viewer.openBookId : null;
 
-    const fetched = await this.db
+    const query = this.db
       .select({
         bookId: books.id,
         title: bookMetadata.title,
@@ -237,15 +303,21 @@ export class RecommendationRepository {
       .from(books)
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
-      .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
-      .where(and(inArray(books.libraryId, libraryIds), eq(bookMetadata.seriesId, seriesId), ...filterClauses))
-      .orderBy(
-        ...seriesIndexOrderBy(bookMetadata.seriesIndex, bookMetadata.seriesUnit, bookMetadata.seriesVolumeIndex, 'ASC'),
-        asc(bookMetadata.title),
-        asc(books.id),
-      )
-      .limit(viewer ? SERIES_BOOKS_LIMIT * WORK_FOLD_OVERFETCH : SERIES_BOOKS_LIMIT);
-    const rows = viewer ? foldWorks(fetched, SERIES_BOOKS_LIMIT, viewer.openBookId) : fetched;
+      .leftJoin(bookFiles, eq(bookFiles.id, books.primaryFileId));
+
+    let rows;
+    if (centreOn === null) {
+      const fetched = await query
+        .where(onShelf)
+        .orderBy(...seriesOrder)
+        .limit(viewer ? SERIES_BOOKS_LIMIT * WORK_FOLD_OVERFETCH : SERIES_BOOKS_LIMIT);
+      rows = viewer ? foldWorks(fetched, SERIES_BOOKS_LIMIT, viewer.openBookId) : fetched;
+    } else {
+      const fetched = await query
+        .where(inArray(books.id, seriesWindowIds(onShelf, seriesOrder, centreOn, SERIES_WINDOW_SIDE * WORK_FOLD_OVERFETCH)))
+        .orderBy(...seriesOrder);
+      rows = centreOnOpenBook(foldWorks(fetched, Number.POSITIVE_INFINITY, centreOn), centreOn, SERIES_WINDOW_SIDE);
+    }
 
     const bookIds = rows.map((r) => r.bookId);
     const authorRows =

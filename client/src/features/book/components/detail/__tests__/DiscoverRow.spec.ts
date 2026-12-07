@@ -38,7 +38,11 @@ function mountRow(props: Record<string, unknown> = {}) {
     props: { bookId: 7, seriesName: null, authorCount: 0, ...props },
     global: {
       stubs: {
-        BookCarousel: { name: 'BookCarousel', props: ['books', 'showSeriesIndex'], template: '<div data-testid="carousel">{{ books.length }}</div>' },
+        BookCarousel: {
+          name: 'BookCarousel',
+          props: ['books', 'showSeriesIndex', 'currentBookId'],
+          template: '<div data-testid="carousel">{{ books.length }}</div>',
+        },
         EditionsTable: {
           name: 'EditionsTable',
           props: ['editions', 'canMakeMain', 'removableBookIds', 'pending'],
@@ -146,6 +150,45 @@ describe('DiscoverRow', () => {
 
       expect(tabs(wrapper)).toEqual(['More in Series', 'Similar Books'])
       expect(wrapper.findComponent({ name: 'BookCarousel' }).props('showSeriesIndex')).toBe(true)
+    })
+  })
+
+  describe('the series shelf', () => {
+    function seriesBooks(ids: number[]) {
+      mocks.api.mockImplementation(async (url) =>
+        response(
+          url.endsWith('/series-books') ? ids.map((id) => ({ id, seriesIndex: String(id) })) : url.endsWith('/recommendations') ? [{ id: 99 }] : [],
+        ),
+      )
+    }
+
+    function shelf(wrapper: ReturnType<typeof mountRow>) {
+      const carousel = wrapper.findComponent({ name: 'BookCarousel' })
+      return { ids: (carousel.props('books') as Array<{ id: number }>).map((book) => book.id), currentBookId: carousel.props('currentBookId') }
+    }
+
+    it('keeps the open issue in its place among the issues around it, for the shelf to open on', async () => {
+      seriesBooks([6, 7, 8])
+      const wrapper = mountRow({ seriesName: 'Nintendo Power', magazine: true })
+      await flushPromises()
+
+      expect(shelf(wrapper)).toEqual({ ids: [6, 7, 8], currentBookId: 7 })
+    })
+
+    it('leaves the open book off a book series shelf', async () => {
+      seriesBooks([6, 7, 8])
+      const wrapper = mountRow({ seriesName: 'Dune' })
+      await flushPromises()
+
+      expect(shelf(wrapper).ids).toEqual([6, 8])
+    })
+
+    it('has no More Issues tab for an issue alone in its run', async () => {
+      seriesBooks([7])
+      const wrapper = mountRow({ seriesName: 'Nintendo Power', magazine: true })
+      await flushPromises()
+
+      expect(wrapper.findAll('[data-testid^="discover-pill-"]').map((pill) => pill.text())).toEqual(['Similar Magazines'])
     })
   })
 })

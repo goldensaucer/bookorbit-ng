@@ -4,7 +4,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { RecommendationRepository } from './recommendation.repository';
 
 type SelectStep = {
-  terminal: 'where' | 'limit' | 'groupBy';
+  terminal: 'where' | 'limit' | 'groupBy' | 'orderBy';
   result: unknown;
 };
 
@@ -28,7 +28,10 @@ function makeDb(steps: SelectStep[]) {
     chain.from.mockReturnValue(chain);
     chain.innerJoin.mockReturnValue(chain);
     chain.leftJoin.mockReturnValue(chain);
-    chain.orderBy.mockReturnValue(chain);
+    chain.orderBy.mockImplementation(() => {
+      if (step.terminal === 'orderBy') return Promise.resolve(step.result);
+      return chain;
+    });
     chain.groupBy.mockImplementation(() => {
       if (step.terminal === 'groupBy') return Promise.resolve(step.result);
       return chain;
@@ -241,14 +244,22 @@ describe('RecommendationRepository', () => {
 
     const result = await repo.getSeriesIdentity(7);
 
-    expect(result).toEqual({ id: 88, name: 'Dune Saga' });
+    expect(result).toEqual({ id: 88, name: 'Dune Saga', magazine: false });
+  });
+
+  it("marks a magazine issue's series as the magazine", async () => {
+    const { db, chains } = makeDb([{ terminal: 'limit', result: [{ seriesId: 8, seriesName: 'Nintendo Power', contentType: 'magazines' }] }]);
+    const repo = new RecommendationRepository(db);
+
+    expect(await repo.getSeriesIdentity(47)).toEqual({ id: 8, name: 'Nintendo Power', magazine: true });
+    expect(chains[0].innerJoin).toHaveBeenCalledTimes(2);
   });
 
   it('returns identity with null name when series name is empty or whitespace', async () => {
     const { db } = makeDb([{ terminal: 'limit', result: [{ seriesId: 88, seriesName: '   ' }] }]);
     const repo = new RecommendationRepository(db);
 
-    expect(await repo.getSeriesIdentity(7)).toEqual({ id: 88, name: null });
+    expect(await repo.getSeriesIdentity(7)).toEqual({ id: 88, name: null, magazine: false });
   });
 
   it('returns empty series books when libraryIds is empty', async () => {
@@ -441,6 +452,80 @@ describe('RecommendationRepository', () => {
 
     expect(result.map((book) => book.bookId)).toEqual([2, 4]);
     expect(chains[0].limit).toHaveBeenCalledWith(200);
+  });
+
+  describe('a shelf around the open book', () => {
+    const issue = (bookId: number, workKey = `b${bookId}`) => ({
+      bookId,
+      title: `Issue ${bookId}`,
+      coverAspectRatio: '2/3',
+      seriesIndex: String(bookId),
+      coverSource: null,
+      primaryFormat: 'pdf',
+      workKey,
+      leadBookId: null,
+      status: 'present',
+      lastReadAt: null,
+    });
+    const run = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, i) => issue(first + i));
+    const ids = (first: number, last: number) => run(first, last).map((row) => row.bookId);
+
+    async function shelf(fetched: ReturnType<typeof issue>[], openBookId: number) {
+      const { db, chains } = makeDb([
+        { terminal: 'orderBy', result: fetched },
+        { terminal: 'where', result: [] },
+      ]);
+      const books = await new RecommendationRepository(db).findSeriesBooks(8, [1], undefined, { userId: 7, openBookId }, true);
+      return { books: books.map((book) => book.bookId), chain: chains[0] };
+    }
+
+    it('reads a window of the run around the open book in SQL, never the whole series', async () => {
+      const { chain } = await shelf(run(1, 117), 60);
+
+      expect(chain.limit).not.toHaveBeenCalled();
+      const where = renderSql(chain.where.mock.calls[0][0]);
+      expect(where.sql).toMatch(
+        /^"books"\."id" in \(select "id" from \(select "id", "place", "total", max\(case when "id" = \$1 then "place" end\) over \(\)/,
+      );
+      expect(where.sql).toContain('row_number() over (order by (CASE WHEN "book_metadata"."series_unit"');
+      expect(where.sql).toContain('"book_metadata"."title" asc, "books"."id" asc) as "place", count(*) over () as "total"');
+      expect(where.sql).toContain('where ("books"."library_id" in ($2) and "book_metadata"."series_id" = $3)');
+      expect(where.sql).toContain(
+        '"place" between greatest(1, least(coalesce("open_place" - $4, 1), "total" - $5)) and greatest(1, least(coalesce("open_place" - $6, 1), "total" - $7)) + $8',
+      );
+      expect(where.params).toEqual([60, 1, 8, 100, 200, 100, 200, 200]);
+    });
+
+    it('keeps 25 issues each side of the open one', async () => {
+      const { books } = await shelf(run(1, 117), 60);
+      expect(books).toEqual(ids(35, 85));
+    });
+
+    it('takes the rest from before the open issue at the end of the run', async () => {
+      const { books } = await shelf(run(1, 117), 117);
+      expect(books).toEqual(ids(67, 117));
+    });
+
+    it('takes the rest from after the open issue at the start of the run', async () => {
+      const { books } = await shelf(run(1, 117), 3);
+      expect(books).toEqual(ids(1, 51));
+    });
+
+    it('shows a short run whole', async () => {
+      const { books } = await shelf(run(1, 5), 3);
+      expect(books).toEqual(ids(1, 5));
+    });
+
+    it('starts at the beginning of the run when the open book is not on the shelf', async () => {
+      const { books } = await shelf(run(1, 117), 999);
+      expect(books).toEqual(ids(1, 51));
+    });
+
+    it('folds editions before counting, keeping the open book for its own work', async () => {
+      const fetched = [...run(1, 30), issue(31, 'g9'), issue(32, 'g9'), ...run(33, 70)];
+      const { books } = await shelf(fetched, 32);
+      expect(books).toEqual([...ids(6, 30), 32, ...ids(33, 57)]);
+    });
   });
 
   it('folds a viewer’s author shelf to one edition per work', async () => {

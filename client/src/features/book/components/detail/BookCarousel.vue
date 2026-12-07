@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 import { ChevronLeft, ChevronRight } from '@lucide/vue'
 
@@ -84,6 +84,10 @@ function cardAspectRatio(book: CarouselBook): string {
   return book.coverAspectRatio
 }
 
+function isCurrent(book: CarouselBook): boolean {
+  return props.currentBookId != null && book.id === props.currentBookId
+}
+
 watch(
   () => props.books,
   () => {
@@ -92,17 +96,18 @@ watch(
   { immediate: true },
 )
 
-watch(
-  () => [props.books, props.loading, props.currentBookId] as const,
-  async ([books, loading, currentId]) => {
-    if (loading || !currentId || books.length === 0) return
-    await nextTick()
-    if (!scrollEl.value) return
-    const card = scrollEl.value.querySelector(`[data-book-id="${currentId}"]`)
-    if (card) card.scrollIntoView({ inline: 'center', behavior: 'instant', block: 'nearest' })
-  },
-  { immediate: true },
-)
+function centreCurrentBook() {
+  const shelf = scrollEl.value
+  if (props.loading || props.currentBookId == null || !shelf) return
+  const card = shelf.querySelector<HTMLElement>(`[data-book-id="${props.currentBookId}"]`)
+  if (!card) return
+  // Scrolls the shelf alone: scrollIntoView would also pull the page down to a shelf below the fold.
+  shelf.scrollLeft = card.offsetLeft - (shelf.clientWidth - card.offsetWidth) / 2
+}
+
+// Not an immediate watcher: a shelf mounted by an out-in Transition gets its template ref after nextTick resolves.
+onMounted(centreCurrentBook)
+watch(() => [props.books, props.loading, props.currentBookId] as const, centreCurrentBook, { flush: 'post' })
 defineExpose({ scroll })
 </script>
 
@@ -132,7 +137,7 @@ defineExpose({ scroll })
       </div>
     </div>
 
-    <div v-else ref="scrollEl" class="flex gap-6 overflow-x-auto pb-2">
+    <div v-else ref="scrollEl" class="relative flex gap-6 overflow-x-auto pb-2">
       <RouterLink
         v-for="(book, index) in books"
         :key="book.id"
@@ -178,6 +183,7 @@ defineExpose({ scroll })
             {{ formatSeriesIndex(book.seriesIndex) }}
           </span>
         </BookCoverSurface>
+        <span v-if="isCurrent(book)" class="mt-1.5 block h-0.5 rounded-full bg-primary" data-testid="current-book-marker" aria-hidden="true" />
       </RouterLink>
     </div>
   </div>
