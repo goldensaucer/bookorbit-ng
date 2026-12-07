@@ -22,13 +22,3 @@ export function magazineNameWithIssue(name: string, issue: Pick<MagazineIssue, '
 export function coverSeriesIndex<T>(seriesIndex: T, issue: MagazineIssue | null | undefined): T | null {
   return issue ? null : seriesIndex
 }
-
-/**
- * A collapsed series lists its cover books oldest first. A magazine leads with its newest
- * issue instead, which the server reports apart because the oldest few are all it sends.
- */
-export function newestIssueFirst(coverBookIds: readonly number[], latestBookId: number | null | undefined): number[] {
-  const newestFirst = [...coverBookIds].reverse()
-  if (latestBookId == null || latestBookId <= 0) return newestFirst
-  return [latestBookId, ...newestFirst.filter((bookId) => bookId !== latestBookId)]
-}

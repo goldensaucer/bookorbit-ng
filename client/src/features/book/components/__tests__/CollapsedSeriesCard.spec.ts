@@ -439,7 +439,7 @@ describe('CollapsedSeriesCard', () => {
       ])
     })
 
-    it('leads a magazine stack with its newest issue and counts issues on hover', () => {
+    it('stacks a magazine newest issue first, as the server sends it, and counts issues on hover', () => {
       const wrapper = mount(CollapsedSeriesCard, {
         props: {
           book: makeBook({
@@ -453,15 +453,15 @@ describe('CollapsedSeriesCard', () => {
               label: 'January 2026',
               source: 'path',
             },
-            collapsedSeries: { bookCount: 9, readCount: 0, coverBookIds: [1, 2, 3, 4], latestVolumeBookId: 9, seriesLatestAddedAt: null },
+            collapsedSeries: { bookCount: 9, readCount: 0, coverBookIds: [9, 8, 7, 6], latestVolumeBookId: 9, seriesLatestAddedAt: null },
           }),
         },
       })
 
       expect(wrapper.findAll('[data-testid="series-stack-cover"] img').map((img) => img.attributes('src'))).toEqual([
         expectedCoverUrl(9),
-        expectedCoverUrl(4),
-        expectedCoverUrl(3),
+        expectedCoverUrl(8),
+        expectedCoverUrl(7),
       ])
       expect(wrapper.get('[data-testid="series-hover-detail"]').text()).toBe('9 issues')
     })

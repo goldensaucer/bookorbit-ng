@@ -54,7 +54,7 @@ import { formatChipStyle } from '@/features/book/lib/format-colors'
 import ActivateLink from '@/components/ActivateLink.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
 import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
-import { coverSeriesIndex, magazineNameWithIssue, newestIssueFirst } from '@/features/magazine/lib/issue-label'
+import { coverSeriesIndex, magazineNameWithIssue } from '@/features/magazine/lib/issue-label'
 
 const COLLAPSED_SERIES_COVER_LIMIT = 3
 
@@ -96,13 +96,9 @@ const collapsedTypeLabel = computed(() => t(collapsedIsMagazine.value ? 'book.co
 const collapsedSeriesName = computed(() => props.book.seriesName?.trim() || props.book.title?.trim() || collapsedTypeLabel.value)
 const collapsedBookCount = computed(() => collapsedSeries.value?.bookCount ?? 0)
 const collapsedReadCount = computed(() => collapsedSeries.value?.readCount ?? 0)
-const collapsedCoverIds = computed(() => {
-  const series = collapsedSeries.value
-  if (!series) return []
-  const coverIds = series.coverBookIds.filter((bookId) => bookId > 0)
-  const ordered = collapsedIsMagazine.value ? newestIssueFirst(coverIds, series.latestVolumeBookId) : coverIds
-  return ordered.slice(0, COLLAPSED_SERIES_COVER_LIMIT)
-})
+const collapsedCoverIds = computed(
+  () => collapsedSeries.value?.coverBookIds.filter((bookId) => bookId > 0).slice(0, COLLAPSED_SERIES_COVER_LIMIT) ?? [],
+)
 const collapsedCoverIsStacked = computed(() => collapsedCoverIds.value.length > 1)
 const collapsedCoverContainerClass = computed(() =>
   collapsedCoverIsStacked.value ? 'flex h-20 w-20 shrink-0 items-center' : 'flex h-20 w-16 shrink-0 items-center',

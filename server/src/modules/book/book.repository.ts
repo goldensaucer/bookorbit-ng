@@ -188,6 +188,8 @@ const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL},
           base.series_index COLLATE "C" ASC NULLS LAST,
           base.added_at ASC,
           base.id ASC`;
+/** A collapsed magazine's cover stack holds its newest issues; a series' holds its first books. */
+const SERIES_COVER_RANK_SQL = `CASE WHEN scc.content_type = 'magazines' THEN scc.newest_rn ELSE scc.rn END`;
 
 type JumpBucketRawRow = {
   bucket: string;
@@ -1127,6 +1129,7 @@ export class BookRepository {
           books.library_id,
           books.status,
           libraries.cover_aspect_ratio,
+          libraries.content_type,
           books.primary_file_id,
           books.primary_author_sort_name,
           books.folder_path,
@@ -1181,12 +1184,20 @@ export class BookRepository {
           base.series_unit,
           base.series_volume_index,
           base.added_at,
+          base.content_type,
           ROW_NUMBER() OVER (
             PARTITION BY base.series_id, base.library_id
             ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} ASC,
               ${sql.raw(seriesIndexSortKeySql('base.series_index'))} ASC NULLS LAST,
               base.series_index COLLATE "C" ASC NULLS LAST, base.added_at ASC, base.id ASC
-          ) AS rn
+          ) AS rn,
+          -- The order series_latest_volume picks by, so a magazine's first cover is its latest issue.
+          ROW_NUMBER() OVER (
+            PARTITION BY base.series_id, base.library_id
+            ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} DESC,
+              ${sql.raw(seriesIndexSortKeySql('base.series_index'))} DESC NULLS LAST,
+              base.series_index COLLATE "C" DESC NULLS LAST, base.added_at DESC, base.id DESC
+          ) AS newest_rn
         FROM base_rows base
         WHERE base.series_id IS NOT NULL
       ),
@@ -1195,9 +1206,7 @@ export class BookRepository {
           scc.series_id,
           scc.library_id,
           COALESCE(
-            ARRAY_AGG(scc.id ORDER BY ${sql.raw(seriesOrderRankSql('scc.series_unit', 'scc.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('scc.series_volume_index'))} ASC,
-              ${sql.raw(seriesIndexSortKeySql('scc.series_index'))} ASC NULLS LAST,
-              scc.series_index COLLATE "C" ASC NULLS LAST, scc.added_at ASC, scc.id ASC) FILTER (WHERE scc.rn <= 4),
+            ARRAY_AGG(scc.id ORDER BY ${sql.raw(SERIES_COVER_RANK_SQL)}) FILTER (WHERE ${sql.raw(SERIES_COVER_RANK_SQL)} <= 4),
             ARRAY[]::int[]
           ) AS cover_book_ids
         FROM series_cover_candidates scc
@@ -1249,7 +1258,7 @@ export class BookRepository {
       series_cover_version_ids AS (
         SELECT scc.series_id, scc.library_id, scc.id
         FROM series_cover_candidates scc
-        WHERE scc.rn <= 4
+        WHERE ${sql.raw(SERIES_COVER_RANK_SQL)} <= 4
         UNION
         SELECT sfv.series_id, sfv.library_id, sfv.first_volume_book_id AS id
         FROM series_first_volume sfv

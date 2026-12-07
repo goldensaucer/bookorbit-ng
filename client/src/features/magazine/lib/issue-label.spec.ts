@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { coverSeriesIndex, newestIssueFirst, magazineNameWithIssue, shortIssueLabel } from './issue-label'
+import { coverSeriesIndex, magazineNameWithIssue, shortIssueLabel } from './issue-label'
 
 describe('shortIssueLabel', () => {
   it.each([
@@ -41,13 +41,5 @@ describe('coverSeriesIndex', () => {
         source: 'path',
       }),
     ).toBeNull()
-  })
-})
-
-describe('newestIssueFirst', () => {
-  it('reverses the cover books and leads with the latest issue the server reports', () => {
-    expect(newestIssueFirst([1, 2, 3, 4], 9)).toEqual([9, 4, 3, 2, 1])
-    expect(newestIssueFirst([1, 2, 3], 3)).toEqual([3, 2, 1])
-    expect(newestIssueFirst([1, 2], null)).toEqual([2, 1])
   })
 })

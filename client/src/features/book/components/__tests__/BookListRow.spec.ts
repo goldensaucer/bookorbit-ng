@@ -298,7 +298,7 @@ describe('BookListRow collapsed series', () => {
             label: 'January 2026',
             source: 'path',
           },
-          collapsedSeries: { ...collapsedSeriesBook.collapsedSeries!, latestVolumeBookId: 23 },
+          collapsedSeries: { ...collapsedSeriesBook.collapsedSeries!, coverBookIds: [23, 22, 21, 20], latestVolumeBookId: 23 },
         },
       },
       global: globalStubs,

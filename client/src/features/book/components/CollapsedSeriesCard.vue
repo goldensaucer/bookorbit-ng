@@ -13,7 +13,6 @@ import { useDisplaySettings, type GridCardLabelField } from '@/composables/useDi
 import { fetchAuthors } from '@/features/author/api/author'
 import ActivateLink from '@/components/ActivateLink.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
-import { newestIssueFirst } from '@/features/magazine/lib/issue-label'
 
 const MAX_COLLAPSED_STACK_COVERS = 3
 const STACK_COVER_STEP_PCT = 8
@@ -58,10 +57,7 @@ const progressPercent = computed(() => {
 const isMosaic = computed(() => seriesCardCoverMode.value === 'mosaic')
 const isStack = computed(() => seriesCardCoverMode.value === 'stack')
 
-const allCoverIds = computed(() => {
-  const coverIds = collapsed.value.coverBookIds.filter((bookId) => bookId > 0)
-  return isMagazine.value ? newestIssueFirst(coverIds, collapsed.value.latestVolumeBookId) : coverIds
-})
+const allCoverIds = computed(() => collapsed.value.coverBookIds.filter((bookId) => bookId > 0))
 const mosaicCoverIds = computed(() => allCoverIds.value.slice(0, 4))
 const tileCount = computed(() => Math.max(mosaicCoverIds.value.length, 1))
 const failedCovers = ref(new Set<number>())
