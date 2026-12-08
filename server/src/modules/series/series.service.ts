@@ -399,6 +399,32 @@ export class SeriesService {
     return { issueGaps: issues ? possibleIssueGaps(issues) : null };
   }
 
+  /**
+   * The undated issues of a magazine this user can see in the libraries its page lists, in the
+   * magazine's order: what reading their covers would fill. Null for a series that is not a
+   * magazine or has too many issues to list.
+   */
+  async findUndatedIssueIds(user: RequestUser, seriesId: number, libraryId?: number): Promise<number[] | null> {
+    const [accessibleLibraryIds, magazineSeriesIds] = await Promise.all([
+      this.resolveLibraryIds(user, libraryId),
+      this.magazineMetadata?.findMagazineSeriesIds([seriesId]),
+    ]);
+    if (accessibleLibraryIds.length === 0) throw new NotFoundException('Series not found');
+    if (!magazineSeriesIds?.has(seriesId)) return null;
+
+    const contentFilters = user.isSuperuser ? undefined : user.contentFilters;
+    const shownLibraryIds = libraryId ? accessibleLibraryIds : withoutHiddenLibraries(accessibleLibraryIds, user, 'series');
+    // Like the listing: a magazine kept entirely in hidden libraries still opens with all its issues.
+    const narrowed =
+      shownLibraryIds.length > 0 &&
+      shownLibraryIds.length < accessibleLibraryIds.length &&
+      (await this.seriesRepo.hasBooks({ seriesId, libraryIds: shownLibraryIds, contentFilters }));
+    return this.seriesRepo.findUndatedIssueIds(
+      { seriesId, libraryIds: narrowed ? shownLibraryIds : accessibleLibraryIds, contentFilters },
+      ISSUE_YEAR_LISTING_LIMIT,
+    );
+  }
+
   private async resolveLibraryIds(user: RequestUser, scopedLibraryId?: number): Promise<number[]> {
     const accessibleIds = await this.libraryService.findAccessibleLibraryIds(user);
 

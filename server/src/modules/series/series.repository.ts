@@ -522,6 +522,37 @@ export class SeriesRepository {
     return rows.length > limit ? null : rows;
   }
 
+  /**
+   * The issues of a magazine in the listing's libraries that name no date, in the magazine's order,
+   * or null past `limit` of them.
+   */
+  async findUndatedIssueIds(listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'>, limit: number): Promise<number[] | null> {
+    const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
+    const rows = await this.db
+      .select({ id: books.id })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+      .where(and(this.plainListingWhere(listing, filterClauses), isNull(magazineMetadata.issueDate)))
+      .orderBy(...this.buildBookSortExpression('seriesIndex', 'asc'))
+      .limit(limit + 1);
+    return rows.length > limit ? null : rows.map((row) => row.id);
+  }
+
+  /** Whether the listing's libraries hold any book of the series. */
+  async hasBooks(listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'>): Promise<boolean> {
+    const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
+    const rows = await this.db
+      .select({ id: books.id })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(this.plainListingWhere(listing, filterClauses))
+      .limit(1);
+    return rows.length > 0;
+  }
+
   private plainListingWhere(listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'unitClass'>, filterClauses: SQL[]): SQL {
     const unitFilter = listing.unitClass ? seriesUnitClassFilter(bookSeriesMemberships.seriesUnit, listing.unitClass) : undefined;
     return and(eq(bookSeriesMemberships.seriesId, listing.seriesId), unitFilter, this.buildLibraryFilter(listing.libraryIds), ...filterClauses)!;

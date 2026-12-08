@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MagazineIssue } from '@bookorbit/types'
+import type { MagazineIssue, MagazineIssueCoverReading } from '@bookorbit/types'
 import { setI18nLocale } from '@/i18n'
 import MagazineIssueEditorDialog from '../MagazineIssueEditorDialog.vue'
 
@@ -128,7 +128,7 @@ describe('MagazineIssueEditorDialog', () => {
   })
 
   describe('suggest from cover', () => {
-    const doubleIssue = {
+    const doubleIssue: MagazineIssueCoverReading = {
       printed: { date: 'NOV/DEC 2020', number: null, volume: 'Vol. 22', kind: null },
       issue: {
         issueDate: '2020-11-01',
@@ -175,6 +175,21 @@ describe('MagazineIssueEditorDialog', () => {
       expect(field('issue-editor-cover-note').textContent).toContain('Read on the cover: "NOV/DEC 2020", "Vol. 22".')
       expect(field('issue-editor-cover-note').textContent).toContain('Check it against the cover before saving.')
       expect(wrapper.emitted('saved')).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('opens with a reading from the review list already filled in, without reading the cover again', async () => {
+      mocks.coverReadingOn = true
+      const wrapper = mount(MagazineIssueEditorDialog, {
+        props: { open: true, bookId: 7, magazine: 'Wired', issue: march, fallbackYear: 2024, reading: doubleIssue },
+        attachTo: document.body,
+      })
+      await flushPromises()
+
+      expect(mocks.api).not.toHaveBeenCalled()
+      expect(field<HTMLSelectElement>('issue-editor-month').value).toBe('11')
+      expect(field('issue-editor-volume').value).toBe('22')
+      expect(field('issue-editor-cover-note').textContent).toContain('Read on the cover: "NOV/DEC 2020", "Vol. 22".')
       wrapper.unmount()
     })
 

@@ -160,6 +160,11 @@ export class BulkRunsService {
     return updated;
   }
 
+  /** Waiting and running runs of one kind, for a feature that lets only one run go per subject. */
+  unfinishedOfKind(kind: BulkRunKind): Promise<Omit<BulkRunRow, 'subjectIds'>[]> {
+    return this.repo.findUnfinishedOfKind(kind);
+  }
+
   /** A run its requester or a manager may read; anyone else cannot tell it from a missing one. */
   async readable(runId: string, viewer: RequestUser): Promise<BulkRunRow> {
     const run = await this.repo.findById(runId);

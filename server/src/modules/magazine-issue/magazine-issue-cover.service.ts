@@ -14,6 +14,7 @@ import sharp from 'sharp';
 
 import {
   AI_FEATURE_DEFINITIONS,
+  MAGAZINE_COVER_READING_ERROR_CODES,
   type MagazineCoverReadingErrorCode,
   type MagazineIssueCoverReading,
   type MagazineIssueCoverReadingStatus,
@@ -42,7 +43,7 @@ export const ISSUE_COVER_TIMEOUT_MS = 45_000;
 const LONG_EDGE = 1536;
 const MAX_INPUT_PIXELS = 60_000_000;
 
-function readingError(code: MagazineCoverReadingErrorCode, message: string): HttpException {
+export function coverReadingError(code: MagazineCoverReadingErrorCode, message: string): HttpException {
   const body = { message, errorCode: code };
   switch (code) {
     case 'COVER_READING_OFF':
@@ -57,6 +58,14 @@ function readingError(code: MagazineCoverReadingErrorCode, message: string): Htt
     default:
       return new BadGatewayException(body);
   }
+}
+
+/** The `errorCode` a cover reading failed with, or null for any other error. */
+export function coverReadingErrorCode(error: unknown): MagazineCoverReadingErrorCode | null {
+  if (!(error instanceof HttpException)) return null;
+  const response = error.getResponse();
+  const code = typeof response === 'object' && response !== null ? (response as { errorCode?: unknown }).errorCode : undefined;
+  return MAGAZINE_COVER_READING_ERROR_CODES.find((known) => known === code) ?? null;
 }
 
 /**
@@ -89,11 +98,12 @@ export class MagazineIssueCoverService {
     this.logger.log(`[${event}] [start] bookId=${bookId} userId=${user.id} - cover reading started`);
     try {
       await this.magazineIssues.assertEditableIssue(bookId, user);
-      if (!(await this.status()).enabled) throw readingError('COVER_READING_OFF', 'Reading issue covers is turned off on this server');
+      if (!(await this.status()).enabled) throw coverReadingError('COVER_READING_OFF', 'Reading issue covers is turned off on this server');
       const image = await this.coverImage(bookId, user);
       const timeout = AbortSignal.timeout(ISSUE_COVER_TIMEOUT_MS);
       const result = await this.complete(image, user, signal ? AbortSignal.any([timeout, signal]) : timeout, timeout);
-      if (result.finish === 'refused' || result.finish === 'filtered') throw readingError('COVER_READING_REFUSED', 'The model declined the cover');
+      if (result.finish === 'refused' || result.finish === 'filtered')
+        throw coverReadingError('COVER_READING_REFUSED', 'The model declined the cover');
 
       const printed = coverTextFromReply(result.json);
       const issue = issueFromCoverText(printed);
@@ -114,7 +124,7 @@ export class MagazineIssueCoverService {
   /** The stored front cover, scaled down and re-encoded as JPEG with no metadata. */
   private async coverImage(bookId: number, user: RequestUser): Promise<AiImage> {
     const path = await this.bookService.getCoverPath(bookId, user);
-    if (!path) throw readingError('COVER_READING_NO_COVER', 'This issue has no cover to read');
+    if (!path) throw coverReadingError('COVER_READING_NO_COVER', 'This issue has no cover to read');
     try {
       const output = await sharp(await readFile(path), { failOn: 'error', limitInputPixels: MAX_INPUT_PIXELS })
         .resize({ width: LONG_EDGE, height: LONG_EDGE, fit: 'inside', withoutEnlargement: true })
@@ -122,7 +132,7 @@ export class MagazineIssueCoverService {
         .toBuffer({ resolveWithObject: true });
       return { mediaType: 'image/jpeg', data: output.data.toString('base64'), width: output.info.width, height: output.info.height };
     } catch {
-      throw readingError('COVER_READING_NO_COVER', "This issue's cover could not be opened");
+      throw coverReadingError('COVER_READING_NO_COVER', "This issue's cover could not be opened");
     }
   }
 
@@ -144,14 +154,14 @@ export class MagazineIssueCoverService {
       switch (error.code) {
         case 'off':
         case 'slot-empty':
-          throw readingError('COVER_READING_OFF', 'Reading issue covers is turned off on this server');
+          throw coverReadingError('COVER_READING_OFF', 'Reading issue covers is turned off on this server');
         case 'budget':
-          throw readingError('COVER_READING_BUDGET', "This month's AI budget is used up");
+          throw coverReadingError('COVER_READING_BUDGET', "This month's AI budget is used up");
         case 'cancelled':
-          if (timeout.aborted) throw readingError('COVER_READING_TIMEOUT', 'The AI provider took too long to answer');
+          if (timeout.aborted) throw coverReadingError('COVER_READING_TIMEOUT', 'The AI provider took too long to answer');
           throw error;
         default:
-          throw readingError('COVER_READING_PROVIDER', 'The AI provider could not read the cover');
+          throw coverReadingError('COVER_READING_PROVIDER', 'The AI provider could not read the cover');
       }
     }
   }

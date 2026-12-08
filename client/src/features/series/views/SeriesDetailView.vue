@@ -11,6 +11,7 @@ import VirtualBookGrid from '@/features/book/components/VirtualBookGrid.vue'
 import IssueYearJumpBar from '@/features/magazine/components/IssueYearJumpBar.vue'
 import IssueYearSections from '@/features/magazine/components/IssueYearSections.vue'
 import MagazineIssueGapPanel from '@/features/magazine/components/MagazineIssueGapPanel.vue'
+import MagazineIssueSuggestionPanel from '@/features/magazine/components/MagazineIssueSuggestionPanel.vue'
 import { useIssueYearJump } from '@/features/magazine/composables/useIssueYearJump'
 import { useMagazineIssueGaps } from '@/features/magazine/composables/useMagazineIssueGaps'
 import { withoutIssueAt } from '@/features/magazine/lib/issue-years'
@@ -350,6 +351,11 @@ function handleGroupByMediaUpdate(value: boolean) {
 function handleIssueGapsUpdate(value: boolean) {
   showIssueGaps.value = value
   saveIssueGapsPreference(value)
+}
+
+function handleIssuesChanged() {
+  void loadBooks({ reset: true, keepPreviousData: true })
+  if (issueGapsState.value !== 'idle') void reloadIssueGaps()
 }
 
 function goBack() {
@@ -879,6 +885,13 @@ defineOptions({ name: 'SeriesDetailView' })
             />
           </div>
 
+          <MagazineIssueSuggestionPanel
+            v-if="isMagazine && canEditMetadata && books.length > 0"
+            :series-id="seriesId"
+            :library-id="libraryId"
+            :magazine="seriesInfo?.name ?? null"
+            @changed="handleIssuesChanged"
+          />
           <MagazineIssueGapPanel v-if="isMagazine && books.length > 0" :gaps="issueGaps" :state="issueGapsState" />
 
           <div v-if="!loadingBooks && books.length === 0" class="flex flex-col items-center justify-center gap-2 py-16 text-center">

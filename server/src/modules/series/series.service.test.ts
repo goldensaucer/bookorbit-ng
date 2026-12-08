@@ -49,6 +49,8 @@ describe('SeriesService', () => {
     findDetail: vi.fn(),
     findBookIds: vi.fn(),
     findIssueYears: vi.fn(),
+    findUndatedIssueIds: vi.fn(),
+    hasBooks: vi.fn(),
     findNextReadableBook: vi.fn(),
     countSeries: vi.fn(),
   };
@@ -791,6 +793,56 @@ describe('SeriesService', () => {
       expect(result.seriesInfo.name).toBe('Dune');
       expect(seriesRepo.findDetail).toHaveBeenLastCalledWith(expect.objectContaining({ libraryIds: [1, 2] }));
       expect(seriesRepo.findBookIds).toHaveBeenLastCalledWith(expect.objectContaining({ libraryIds: [1, 2] }));
+    });
+  });
+
+  describe('findUndatedIssueIds', () => {
+    const hidingUser = () => ({ ...reqUser(), settings: { libraryVisibility: { hidden: { series: [2] } } } });
+    const magazineService = () =>
+      new SeriesService(
+        seriesRepo as any,
+        bookReadService as any,
+        libraryService as any,
+        coverStore as any,
+        {
+          findMagazineSeriesIds: vi.fn().mockResolvedValue(new Set([8])),
+        } as any,
+      );
+
+    beforeEach(() => {
+      seriesRepo.findUndatedIssueIds.mockResolvedValue([31, 32]);
+    });
+
+    it("lists a magazine's undated issues in the libraries its page lists", async () => {
+      await expect(magazineService().findUndatedIssueIds(reqUser(), 8)).resolves.toEqual([31, 32]);
+
+      expect(seriesRepo.findUndatedIssueIds).toHaveBeenCalledWith({ seriesId: 8, libraryIds: [1, 2], contentFilters: undefined }, 20_000);
+    });
+
+    it('leaves out hidden libraries while the magazine has issues elsewhere, even when none of those is undated', async () => {
+      seriesRepo.hasBooks.mockResolvedValue(true);
+
+      await magazineService().findUndatedIssueIds(hidingUser(), 8);
+
+      expect(seriesRepo.hasBooks).toHaveBeenCalledWith(expect.objectContaining({ libraryIds: [1] }));
+      expect(seriesRepo.findUndatedIssueIds).toHaveBeenCalledWith(expect.objectContaining({ libraryIds: [1] }), 20_000);
+    });
+
+    it('reads a magazine kept only in hidden libraries in all of them, and a picked library alone', async () => {
+      seriesRepo.hasBooks.mockResolvedValue(false);
+      await magazineService().findUndatedIssueIds(hidingUser(), 8);
+      expect(seriesRepo.findUndatedIssueIds).toHaveBeenLastCalledWith(expect.objectContaining({ libraryIds: [1, 2] }), 20_000);
+
+      await magazineService().findUndatedIssueIds(hidingUser(), 8, 2);
+      expect(seriesRepo.findUndatedIssueIds).toHaveBeenLastCalledWith(expect.objectContaining({ libraryIds: [2] }), 20_000);
+    });
+
+    it('has none for a series that is not a magazine, and refuses one in no library the user can open', async () => {
+      await expect(service.findUndatedIssueIds(reqUser(), 8)).resolves.toBeNull();
+      expect(seriesRepo.findUndatedIssueIds).not.toHaveBeenCalled();
+
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([]);
+      await expect(magazineService().findUndatedIssueIds(reqUser(), 8)).rejects.toThrow('Series not found');
     });
   });
 

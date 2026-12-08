@@ -1,3 +1,6 @@
+import type { BookCard } from "./book";
+import type { BulkRunStatus } from "./bulk-runs";
+
 export const LIBRARY_CONTENT_TYPES = ["books", "magazines"] as const;
 export type LibraryContentType = (typeof LIBRARY_CONTENT_TYPES)[number];
 
@@ -258,6 +261,61 @@ export const MAGAZINE_COVER_READING_ERROR_CODES = [
   "COVER_READING_PROVIDER",
 ] as const;
 export type MagazineCoverReadingErrorCode = (typeof MAGAZINE_COVER_READING_ERROR_CODES)[number];
+
+/** Most undated issues one run reads; the rest wait for the next run. */
+export const MAGAZINE_COVER_RUN_MAX = 500;
+/** Most readings the review list sends at once; the next ones come as these are settled. */
+export const MAGAZINE_ISSUE_SUGGESTION_PAGE = 100;
+
+/**
+ * A run reading the covers of a magazine's undated issues in the background. `suggested` counts
+ * covers that gave a date or number and `nothing` those that gave neither; both wait for review.
+ */
+export interface MagazineCoverRun {
+  id: string;
+  status: BulkRunStatus;
+  total: number;
+  processed: number;
+  suggested: number;
+  nothing: number;
+  skipped: number;
+  failed: number;
+  /** Why a run stopped early, such as `budget-reached`. */
+  errorCode: string | null;
+  /** Whether the viewer started it, and so may stop it from the magazine's page. */
+  mine: boolean;
+}
+
+/** `POST /magazine-issues/cover-runs`: read the covers of a magazine's undated issues. */
+export interface StartMagazineCoverRun {
+  seriesId: number;
+  libraryId?: number;
+}
+
+/** A cover reading waiting on its magazine's page for a person to accept or dismiss it. */
+export interface MagazineIssueSuggestion {
+  /** The issue as it stands, with its cover, so the reading can be checked against both. */
+  book: BookCard;
+  reading: MagazineIssueCoverReading;
+  readAt: string;
+}
+
+/** `GET /magazine-issues/suggestions?seriesId=`: the readings waiting for review, in the magazine's order. */
+export interface MagazineIssueSuggestionsResponse {
+  /** The first readings; `pending` counts them all. */
+  suggestions: MagazineIssueSuggestion[];
+  pending: number;
+  /** Of `pending`, the readings whose cover gave no date or number. */
+  blank: number;
+  /** Undated issues whose covers have not been read: what a new run would read, up to its limit. */
+  unread: number;
+  run: MagazineCoverRun | null;
+}
+
+/** `POST /magazine-issues/suggestions/dismiss`: drop readings without changing their issues. */
+export interface DismissMagazineIssueSuggestions {
+  bookIds: number[];
+}
 
 export interface MagazineIssueParse {
   magazineName: string | null;

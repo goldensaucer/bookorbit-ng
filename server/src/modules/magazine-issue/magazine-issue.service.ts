@@ -8,6 +8,7 @@ import { bookFieldsForEditedIssue, editOrdersByNumber, readManualMagazineIssue }
 import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { ScannerService } from '../scanner/scanner.service';
 import { UpdateMagazineIssueDto } from './dto/update-magazine-issue.dto';
+import { MagazineIssueSuggestionRepository } from './magazine-issue-suggestion.repository';
 
 function failureFields(error: unknown): string {
   const errorClass = error instanceof Error ? error.name : 'Error';
@@ -23,12 +24,14 @@ export class MagazineIssueService {
     private readonly bookService: BookService,
     private readonly magazineMetadata: MagazineMetadataRepository,
     private readonly scanner: ScannerService,
+    private readonly suggestions: MagazineIssueSuggestionRepository,
   ) {}
 
   /**
    * Stores the issue as edited by hand, so scans keep it, and moves the book fields that follow it
    * (series index, and the title and published date while they still read the previous issue)
-   * through the book's own metadata save, which handles locks, file writes and renames.
+   * through the book's own metadata save, which handles locks, file writes and renames. A cover
+   * reading waiting for the issue is settled by the save, whether it took the reading or not.
    */
   async update(bookId: number, dto: UpdateMagazineIssueDto, user: RequestUser): Promise<BookDetailDto> {
     const event = 'magazine.update_issue';
@@ -43,6 +46,7 @@ export class MagazineIssueService {
       if (!read.ok) throw new BadRequestException(read.reason);
       const fields = bookFieldsForEditedIssue(book, previous, read.value);
       const { book: detail } = await this.bookService.updateMetadata(bookId, fields, user, { magazineIssue: read.value.issue });
+      await this.suggestions.deleteForBooks([bookId]);
       this.logger.log(
         `[${event}] [end] bookId=${bookId} durationMs=${Date.now() - startedAt} orderedByNumber=${orderedByNumber} fieldsMoved=${Object.keys(fields).length} - issue edit completed`,
       );

@@ -67,6 +67,7 @@ export enum AuditAction {
   BookBulkMoveLibrary = "book.bulk.move_library",
   BookBulkReadAloud = "book.bulk.read_aloud",
   BookBulkStoryGuide = "book.bulk.story_guide",
+  BookBulkReadIssueCovers = "book.bulk.read_issue_covers",
   BulkRunCancel = "book.bulk.run_cancel",
   BookMerge = "book.merge",
   BookLink = "book.link",

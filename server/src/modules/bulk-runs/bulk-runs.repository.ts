@@ -104,6 +104,14 @@ export class BulkRunsRepository {
     return row ?? null;
   }
 
+  /** Waiting and running runs of one kind, without their ids; an account holds few at once. */
+  async findUnfinishedOfKind(kind: BulkRunRow['kind']): Promise<Omit<BulkRunRow, 'subjectIds'>[]> {
+    return await this.db
+      .select(PAGE_COLUMNS)
+      .from(bulkRuns)
+      .where(and(eq(bulkRuns.kind, kind), inArray(bulkRuns.status, UNFINISHED)));
+  }
+
   /** The runs behind a page of action ids, without their ids. */
   async findByIds(ids: readonly string[]): Promise<Omit<BulkRunRow, 'subjectIds'>[]> {
     if (ids.length === 0) return [];

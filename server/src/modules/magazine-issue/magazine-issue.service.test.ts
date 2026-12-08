@@ -10,6 +10,7 @@ import { BookService } from '../book/book.service';
 import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { ScannerService } from '../scanner/scanner.service';
 import { UpdateMagazineIssueDto } from './dto/update-magazine-issue.dto';
+import { MagazineIssueSuggestionRepository } from './magazine-issue-suggestion.repository';
 import { MagazineIssueService } from './magazine-issue.service';
 
 const user = { id: 4 } as RequestUser;
@@ -44,6 +45,7 @@ describe('MagazineIssueService', () => {
     upsertManual: vi.fn(),
   };
   const scanner = { reapplyMagazineIssue: vi.fn() };
+  const suggestions = { deleteForBooks: vi.fn() };
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -58,6 +60,7 @@ describe('MagazineIssueService', () => {
         { provide: BookService, useValue: bookService },
         { provide: MagazineMetadataRepository, useValue: repository },
         { provide: ScannerService, useValue: scanner },
+        { provide: MagazineIssueSuggestionRepository, useValue: suggestions },
       ],
     }).compile();
     service = moduleRef.get(MagazineIssueService);
@@ -85,6 +88,7 @@ describe('MagazineIssueService', () => {
         },
       );
       expect(detail.title).toBe('Wired - February 2024');
+      expect(suggestions.deleteForBooks).toHaveBeenCalledWith([7]);
     });
 
     it('keeps a volume-ordered run in order when an issue gains a date', async () => {
@@ -116,6 +120,14 @@ describe('MagazineIssueService', () => {
         'The issue date must be the first day of its month',
       );
       expect(bookService.updateMetadata).not.toHaveBeenCalled();
+      expect(suggestions.deleteForBooks).not.toHaveBeenCalled();
+    });
+
+    it('keeps a waiting cover reading when the save fails', async () => {
+      bookService.updateMetadata.mockRejectedValueOnce(new Error('disk full'));
+
+      await expect(service.update(7, { ...february }, user)).rejects.toThrow('disk full');
+      expect(suggestions.deleteForBooks).not.toHaveBeenCalled();
     });
 
     it('refuses people who cannot edit the book before reading it', async () => {

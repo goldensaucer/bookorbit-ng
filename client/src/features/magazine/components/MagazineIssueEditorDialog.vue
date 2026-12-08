@@ -9,6 +9,7 @@ import {
   MAGAZINE_ISSUE_LABEL_MAX_LENGTH,
   type BookDetail,
   type MagazineIssue,
+  type MagazineIssueCoverReading,
 } from '@bookorbit/types'
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
@@ -25,6 +26,8 @@ const props = defineProps<{
   issue: MagazineIssue | null
   /** The year a blank form starts in, such as the book's published year. */
   fallbackYear: number | null
+  /** A cover reading to open with, filled in for checking, as "Suggest from cover" would. */
+  reading?: MagazineIssueCoverReading | null
 }>()
 
 const emit = defineEmits<{
@@ -43,6 +46,10 @@ watch(
     cover.clear()
     if (!open) return
     form.value = issueFormFrom(props.issue, props.fallbackYear)
+    if (props.reading) {
+      form.value = withCoverReading(form.value, props.reading)
+      cover.result.value = props.reading
+    }
     editor.clearFailure()
     void cover.checkAvailable()
   },

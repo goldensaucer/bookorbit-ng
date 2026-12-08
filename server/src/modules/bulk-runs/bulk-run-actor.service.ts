@@ -9,9 +9,12 @@ import { runAsApiKey } from '../audit/api-key-audit-context';
 import { AuthService } from '../auth/auth.service';
 import { bulkRunPermission } from './bulk-run-handler';
 
-/** Why a run stopped before its end: the account or key it acts as may no longer do this. */
+/**
+ * Why a run stopped before its end: the account or key it acts as may no longer do this, or, for an
+ * AI kind, every item left would fail the same way.
+ */
 export class BulkRunStopped extends Error {
-  constructor(readonly code: 'credential-revoked' | 'access-revoked' | 'requester-gone') {
+  constructor(readonly code: 'credential-revoked' | 'access-revoked' | 'requester-gone' | 'ai-off' | 'ai-budget' | 'ai-provider-down') {
     super(code);
     this.name = 'BulkRunStopped';
   }

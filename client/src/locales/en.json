@@ -6631,6 +6631,7 @@
       "BookBulkMoveLibrary": "Move books to another library",
       "BookBulkReadAloud": "Queue read-alouds for selected books",
       "BookBulkStoryGuide": "Queue story guides for selected books",
+      "BookBulkReadIssueCovers": "Read the covers of undated magazine issues",
       "BookMerge": "Merge books",
       "BookLink": "Link books",
       "BookUnlink": "Unlink book",
@@ -16637,6 +16638,50 @@
       "showFewer": "Show fewer",
       "yearCount": "{count, plural, one {# possibly missing} other {# possibly missing}}"
     },
+    "issueCovers": {
+      "heading": "Dates from covers",
+      "intro": "{count, plural, one {# issue has no date. Read its cover to suggest a date or number; nothing changes until you accept it.} other {# issues have no date. Read their covers to suggest dates and numbers; nothing changes until you accept a suggestion.}}",
+      "check": "Check each suggestion against its cover before you accept it.",
+      "start": "{count, plural, one {Read # cover} other {Read # covers}}",
+      "startNext": "Read the next {count} covers",
+      "confirmTitle": "{count, plural, one {Read # cover?} other {Read # covers?}}",
+      "confirmBody": "{count, plural, one {The cover is sent to the AI provider your admin set up, which may charge for it.} other {Each cover is sent to the AI provider your admin set up, which may charge for each one.}} The readings wait here for you to check, and nothing changes until you accept one. You can leave this page while it runs.",
+      "confirm": "Read covers",
+      "notNow": "Not now",
+      "waiting": "{count, plural, one {Waiting to read # cover.} other {Waiting to read # covers.}}",
+      "reading": "Reading covers: {done} of {total}. You can leave this page; it keeps going.",
+      "stopping": "Stopping once the cover being read is done.",
+      "stop": "Stop",
+      "toReview": "{count, plural, one {# suggestion to review} other {# suggestions to review}}",
+      "acceptAll": "{count, plural, one {Accept #} other {Accept all #}}",
+      "accepting": "Accepting {done} of {total}...",
+      "accept": "Accept",
+      "acceptFor": "Accept the suggestion for {issue}",
+      "edit": "Edit before saving",
+      "editFor": "Edit the suggestion for {issue} before saving",
+      "dismiss": "Dismiss",
+      "dismissFor": "Dismiss the suggestion for {issue}",
+      "printed": "Cover reads {text}",
+      "untitled": "Untitled issue",
+      "noLabel": "No label",
+      "more": "{count, plural, one {# more suggestion shows once these are done.} other {# more suggestions show once these are done.}}",
+      "nothing": "{count, plural, one {# cover showed no date or number.} other {# covers showed no date or number.}}",
+      "dismissNothing": "Dismiss these",
+      "actionFailed": "Some suggestions could not be saved. Try again.",
+      "startFailed": {
+        "off": "Reading issue covers is turned off on this server.",
+        "busy": "This magazine's covers are already being read.",
+        "none": "Every undated issue already has a reading waiting.",
+        "failed": "Reading the covers could not start. Try again."
+      },
+      "ended": {
+        "completed": "{total, plural, one {Finished: {suggested} of # cover gave a date or number.} other {Finished: {suggested} of # covers gave a date or number.}}",
+        "failedCount": "{count, plural, one {# could not be read.} other {# could not be read.}}",
+        "cancelled": "Stopped after {done} of {total} covers.",
+        "interrupted": "Stopped when the server restarted. Continue it from Jobs.",
+        "failed": "Stopped on an error."
+      }
+    },
     "filters": {
       "title": "Series Filters",
       "clearAll": "Clear all",
@@ -18526,7 +18571,8 @@
           "author-refresh-metadata": "Refresh author metadata",
           "book-move": "Move books",
           "book-read-aloud": "Queue read-alouds",
-          "book-story-guide": "Queue story guides"
+          "book-story-guide": "Queue story guides",
+          "magazine-issue-covers": "Read issue covers"
         },
         "next": "Next in your bulk actions",
         "position": "#{position} in your bulk actions",
@@ -18544,7 +18590,10 @@
           "access-revoked": "Stopped: the account that started it can no longer do this.",
           "requester-gone": "Stopped: the account that started it was removed.",
           "error": "Stopped on an error.",
-          "unknown-kind": "This server can't run this kind of bulk action."
+          "unknown-kind": "This server can't run this kind of bulk action.",
+          "ai-off": "Stopped: the AI feature it needs was turned off.",
+          "ai-budget": "Stopped: this month's AI budget is used up.",
+          "ai-provider-down": "Stopped: the AI provider failed several times in a row."
         }
       },
       "story-guide-import": {
@@ -18568,7 +18617,8 @@
         "author-refresh-metadata": "Refreshing author metadata",
         "book-move": "Moving books",
         "book-read-aloud": "Queueing read-alouds",
-        "book-story-guide": "Queueing story guides"
+        "book-story-guide": "Queueing story guides",
+        "magazine-issue-covers": "Reading issue covers"
       },
       "count": "{processed} / {total}",
       "waiting": "Waiting to start",

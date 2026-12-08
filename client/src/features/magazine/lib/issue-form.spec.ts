@@ -113,12 +113,24 @@ describe('withCoverReading', () => {
     return { printed, issue: { issueDate: null, precision: null, issueNumber: null, issueVolume: null, kind: 'regular', label: null, ...found } }
   }
 
-  it('fills the date and its label where the cover printed one, keeping the rest', () => {
+  it('fills the date and its label where the cover printed one, keeping the rest and naming the volume kept', () => {
     const form = issueFormFrom(issue({ issueVolume: '268', label: 'Holiday 1999' }))
     const next = withCoverReading(form, reading({ issueDate: '2020-11-01', precision: 'month', label: 'November-December 2020' }))
 
-    expect(next).toMatchObject({ precision: 'month', year: '2020', month: '11', issueVolume: '268', label: 'November-December 2020' })
+    expect(next).toMatchObject({ precision: 'month', year: '2020', month: '11', issueVolume: '268', label: 'November-December 2020 Vol. 268' })
     expect(form.month).not.toBe('11')
+  })
+
+  it('takes the label as read when the cover printed its own number, and leaves a label the date does not change alone', () => {
+    const form = issueFormFrom(issue({ issueVolume: '268' }))
+    const printedVolume = withCoverReading(
+      form,
+      reading({ issueDate: '2020-11-01', precision: 'month', issueVolume: '22', label: 'November-December 2020 Vol. 22' }),
+    )
+    expect(printedVolume).toMatchObject({ issueVolume: '22', label: 'November-December 2020 Vol. 22' })
+
+    const plainMonth = withCoverReading(form, reading({ issueDate: '2020-11-01', precision: 'month', label: 'November 2020' }))
+    expect(plainMonth.label).toBe('')
   })
 
   it('keeps the date when the cover printed only a number, and a kind the parser did not know', () => {

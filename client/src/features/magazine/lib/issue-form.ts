@@ -1,6 +1,7 @@
 import {
   isMagazineIssuePeriodStart,
   magazineIssueLabel,
+  magazineIssueNumberLabel,
   MAGAZINE_ISSUE_NUMBER_PATTERN,
   type MagazineIssue,
   type MagazineIssueCoverReading,
@@ -91,7 +92,8 @@ export function issueFormFrom(issue: MagazineIssue | null, fallbackYear: number 
 /**
  * The form with a cover reading filled in: the date (and the label it gives, such as a double issue's
  * range), number and volume where the cover printed them, and the kind where its words name one the
- * parser knows. The fields the cover did not print keep what the form held.
+ * parser knows. The fields the cover did not print keep what the form held, and a range label names
+ * the number or volume kept, as one read from a file name would.
  */
 export function withCoverReading(form: IssueForm, reading: MagazineIssueCoverReading): IssueForm {
   const issue = reading.issue
@@ -113,6 +115,8 @@ export function withCoverReading(form: IssueForm, reading: MagazineIssueCoverRea
   if (issue.issueNumber) next.issueNumber = issue.issueNumber
   if (issue.issueVolume) next.issueVolume = issue.issueVolume
   if (issue.kind !== 'regular') next.kind = issue.kind
+  const kept = magazineIssueNumberLabel(numberField(next.issueNumber) ?? null, numberField(next.issueVolume) ?? null)
+  if (issue.issueDate && next.label && kept && !issue.issueNumber && !issue.issueVolume) next.label = `${next.label} ${kept}`
   return next
 }
 

@@ -20,12 +20,16 @@ const KIND_TITLES: Partial<Record<string, string>> & Record<BulkRunKind, string>
   'book-move': 'Move books',
   'book-read-aloud': 'Queue read-alouds',
   'book-story-guide': 'Queue story guides',
+  'magazine-issue-covers': 'Read issue covers',
 };
 
 const REASONS: Partial<Record<string, string>> = {
   'credential-revoked': 'Stopped: the API key that started it was revoked or has expired.',
   'access-revoked': 'Stopped: the account that started it can no longer do this.',
   'unknown-kind': "This server can't run this kind of bulk action.",
+  'ai-off': 'Stopped: the AI feature it needs was turned off.',
+  'ai-budget': "Stopped: this month's AI budget is used up.",
+  'ai-provider-down': 'Stopped: the AI provider failed several times in a row.',
 };
 
 const JOBS_FAILED_URL = '/jobs/activity?view=failed&type=bulk-run';

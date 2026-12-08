@@ -1,7 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { check, date, index, integer, pgTable, serial, timestamp, unique, varchar } from 'drizzle-orm/pg-core';
-import type { MagazineIssueDatePrecision, MagazineIssueKind, MagazineMetadataSource } from '@bookorbit/types';
+import { check, date, index, integer, jsonb, pgTable, serial, timestamp, unique, varchar } from 'drizzle-orm/pg-core';
+import type {
+  MagazineIssueCoverText,
+  MagazineIssueDatePrecision,
+  MagazineIssueInput,
+  MagazineIssueKind,
+  MagazineMetadataSource,
+} from '@bookorbit/types';
 
+import { users } from './auth';
 import { books } from './books';
 
 export const magazineMetadata = pgTable(
@@ -38,3 +45,25 @@ export const magazineMetadata = pgTable(
 
 export type MagazineMetadata = typeof magazineMetadata.$inferSelect;
 export type NewMagazineMetadata = typeof magazineMetadata.$inferInsert;
+
+/**
+ * A reading of an issue's cover waiting for a person to accept or dismiss it on its magazine's page.
+ * `issue` is null when the cover gave no date or number; the row still marks the cover as read, so a
+ * later run does not pay to read it again. Accepting saves the issue through the editor and drops it.
+ */
+export const magazineIssueSuggestions = pgTable(
+  'magazine_issue_suggestions',
+  {
+    id: serial('id').primaryKey(),
+    bookId: integer('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    printed: jsonb('printed').$type<MagazineIssueCoverText>().notNull(),
+    issue: jsonb('issue').$type<MagazineIssueInput>(),
+    readBy: integer('read_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('magazine_issue_suggestions_book_id_unique').on(t.bookId)],
+);
+
+export type MagazineIssueSuggestionRow = typeof magazineIssueSuggestions.$inferSelect;
