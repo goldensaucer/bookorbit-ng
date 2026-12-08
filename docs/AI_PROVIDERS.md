@@ -41,7 +41,7 @@ Features send requests to three slots:
 
 - **Fast**: many small requests, such as reading each passage. A quick, low-cost model fits.
 - **Careful**: fewer requests that need the best judgement, such as the final review.
-- **Vision**: requests that carry a picture, such as photo scans. The model must read images.
+- **Vision**: requests that carry a picture, such as photo scans and issue covers. The model must read images.
 
 Each slot names a connection and a model; both may use the same one. Prices, in dollars per million input and output tokens, are filled in when the provider's model list carries them (OpenRouter does) and can be typed otherwise. **Try it** runs a short story-guide passage on a public-domain excerpt and shows what the model found, how long it took and what it cost, which is a cheap way to judge a model before a real book.
 
@@ -61,6 +61,14 @@ Reading help writes short answers for readers while they read: who or what a sel
 - **Each reader's share**: besides the feature budget, each reader may spend $1 a month when the slot has prices, or make 300 requests a month when it does not. Both limits can be changed or cleared on the feature. A reader over their share gets `READING_HELP_READER_CAP` until the month turns.
 - **Shared answers**: an answer is cached under everything that shapes it (the kind of answer, the passages, the words asked about, the language and the model), and the same question asked again is answered from the cache at no cost, for any reader who can open the book. Answers unused for 180 days are removed, and the cache is kept under 64 MB.
 - **Errors**: a request refused before the answer starts is a JSON error with an `errorCode`, such as `READING_HELP_OFF` or `READING_HELP_CAREFUL_OFF`. A failure once the answer has started arrives as an `error` event in the stream.
+
+### Issue details from covers
+
+In a magazine library, people who can edit an issue's metadata get **Suggest from cover** in the issue editor on the book page. It sends the issue's stored front cover, scaled to 1536 pixels on its long edge and re-encoded as JPEG, to the Vision slot (`POST /api/v1/books/:id/magazine-issue/cover-reading`). Only the cover goes to the provider; the issue's pages, title and file name do not.
+
+- **What the model does**: it copies the cover date, issue number, volume and words such as "Special Edition" exactly as printed, and gives null for anything not printed. The magazine parser that reads file names then decides the date, its precision and the label, so "NOV/DEC 2020" becomes a November-December 2020 double issue. The model is told never to work a date out from what it knows about the magazine.
+- **Nothing is saved**: the editor fills its form and says what was read on the cover; the person checks it and saves, and the issue is then a hand edit like any other.
+- **Switch and limits**: one request per press, counted against the feature's budget. The button shows only while the feature is on and the Vision slot has a model (`GET /api/v1/magazine-issues/cover-reading`). Errors carry an `errorCode`, such as `COVER_READING_OFF`, `COVER_READING_BUDGET` or `COVER_READING_NO_COVER`.
 
 ## Budget
 
