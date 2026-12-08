@@ -178,6 +178,7 @@ describe('VisionScanService', () => {
         'story-guides': defaultFeatureSettings('story-guides'),
         'vision-scan': { ...defaultFeatureSettings('vision-scan'), enabled },
         'reading-help': defaultFeatureSettings('reading-help'),
+        'issue-covers': defaultFeatureSettings('issue-covers'),
       },
       slots: {
         fast: emptySlot(),

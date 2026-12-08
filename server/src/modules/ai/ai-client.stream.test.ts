@@ -62,6 +62,7 @@ function setup(options: { careful?: boolean } = {}) {
       'story-guides': { ...defaultFeatureSettings('story-guides'), enabled: true },
       'vision-scan': { ...defaultFeatureSettings('vision-scan'), enabled: true },
       'reading-help': { ...defaultFeatureSettings('reading-help'), enabled: true },
+      'issue-covers': { ...defaultFeatureSettings('issue-covers'), enabled: true },
     },
     budget: { monthlyBudget: null, buildsPerMonth: null },
     privacy: {},

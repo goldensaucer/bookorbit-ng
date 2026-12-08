@@ -3,7 +3,7 @@ import { join } from 'path';
 
 import { eq } from 'drizzle-orm';
 
-import type { BookDetail, MagazineIssueInput, SeriesBooksPage } from '@bookorbit/types';
+import type { BookDetail, MagazineIssueCoverReadingStatus, MagazineIssueInput, SeriesBooksPage } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
 import { createPdfFixture } from './e2e/metadata-write/metadata-write-fixture-builder';
@@ -12,6 +12,8 @@ import {
   closeMetadataWriteE2EContext,
   createLibraryWithFolder,
   createMetadataWriteE2EContext,
+  createUserAndLogin,
+  grantLibraryAccess,
   locateBookFileByRelPath,
   triggerAndWaitForLibraryScan,
   type MetadataWriteE2EContext,
@@ -101,5 +103,30 @@ describe('Magazine issue edits (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       magazineIssue: { label: 'March 2024', kind: 'regular', source: 'path' },
     });
     expect(await issueOrder(seriesId)).toEqual(['March 2024', 'May 2024']);
+  });
+
+  it('reads an issue cover only for people who may edit it, and only once the server has it on', async () => {
+    const status = await ctx.app.inject({ method: 'GET', url: '/api/v1/magazine-issues/cover-reading', headers: authHeader(ctx.adminToken) });
+    expect(status.statusCode, status.body).toBe(200);
+    expect(status.json<MagazineIssueCoverReadingStatus>()).toEqual({ enabled: false });
+
+    const library = await createLibraryWithFolder(ctx, { name: `magazines-cover-${randomUUID()}` });
+    await ctx.db.update(schema.libraries).set({ contentType: 'magazines' }).where(eq(schema.libraries.id, library.libraryId));
+    const magazine = `Cover Monthly ${randomUUID().slice(0, 8)}`;
+    const path = join(magazine, `${magazine} - 2024-03.pdf`);
+    await createPdfFixture(library.folderPath, path, 'Layout 1');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const { bookId } = await locateBookFileByRelPath(ctx, library.libraryId, path);
+    const url = `/api/v1/books/${bookId}/magazine-issue/cover-reading`;
+
+    const reader = await createUserAndLogin(ctx);
+    await grantLibraryAccess(ctx, reader.userId, library.libraryId, 'viewer');
+    const asReader = await ctx.app.inject({ method: 'POST', url, headers: authHeader(reader.accessToken) });
+    expect(asReader.statusCode, asReader.body).toBe(403);
+    expect(asReader.json<{ errorCode?: string }>().errorCode).not.toBe('COVER_READING_OFF');
+
+    const whileOff = await ctx.app.inject({ method: 'POST', url, headers: authHeader(ctx.adminToken) });
+    expect(whileOff.statusCode, whileOff.body).toBe(403);
+    expect(whileOff.json()).toMatchObject({ errorCode: 'COVER_READING_OFF' });
   });
 });

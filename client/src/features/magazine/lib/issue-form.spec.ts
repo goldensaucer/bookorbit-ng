@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { MagazineIssue } from '@bookorbit/types'
-import { automaticIssueLabel, issueDateFromForm, issueFormFrom, issueFormProblems, issueInputFromForm } from './issue-form'
+import type { MagazineIssue, MagazineIssueCoverReading } from '@bookorbit/types'
+import { automaticIssueLabel, issueDateFromForm, issueFormFrom, issueFormProblems, issueInputFromForm, withCoverReading } from './issue-form'
 
 function issue(overrides: Partial<MagazineIssue> = {}): MagazineIssue {
   return {
@@ -103,5 +103,30 @@ describe('issueInputFromForm', () => {
 
     expect(issueInputFromForm(form)).toBeNull()
     expect(issueFormProblems(form)).toEqual({ date: false, issueNumber: false, issueVolume: true })
+  })
+})
+
+describe('withCoverReading', () => {
+  function reading(found: Partial<MagazineIssueCoverReading['issue'] & object> | null, kind: string | null = null): MagazineIssueCoverReading {
+    const printed = { date: null, number: null, volume: null, kind }
+    if (!found) return { printed, issue: null }
+    return { printed, issue: { issueDate: null, precision: null, issueNumber: null, issueVolume: null, kind: 'regular', label: null, ...found } }
+  }
+
+  it('fills the date and its label where the cover printed one, keeping the rest', () => {
+    const form = issueFormFrom(issue({ issueVolume: '268', label: 'Holiday 1999' }))
+    const next = withCoverReading(form, reading({ issueDate: '2020-11-01', precision: 'month', label: 'November-December 2020' }))
+
+    expect(next).toMatchObject({ precision: 'month', year: '2020', month: '11', issueVolume: '268', label: 'November-December 2020' })
+    expect(form.month).not.toBe('11')
+  })
+
+  it('keeps the date when the cover printed only a number, and a kind the parser did not know', () => {
+    const form = issueFormFrom(issue({ kind: 'special' }))
+    const next = withCoverReading(form, reading({ issueNumber: '142' }, "Collector's Edition"))
+
+    expect(next).toMatchObject({ precision: form.precision, month: form.month, issueNumber: '142', kind: 'special' })
+    expect(withCoverReading(form, reading({ issueNumber: '1', kind: 'annual' }, 'Annual')).kind).toBe('annual')
+    expect(withCoverReading(form, reading(null))).toBe(form)
   })
 })

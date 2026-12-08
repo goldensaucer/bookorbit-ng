@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RotateCcw } from '@lucide/vue'
+import { RotateCcw, ScanText } from '@lucide/vue'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import {
   MAGAZINE_ISSUE_DATE_PRECISIONS,
@@ -13,8 +13,9 @@ import {
 import { Input } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { formatDate } from '@/i18n/formatters'
+import { useMagazineIssueCoverReading } from '../composables/useMagazineIssueCoverReading'
 import { useMagazineIssueEditor } from '../composables/useMagazineIssueEditor'
-import { automaticIssueLabel, issueFormFrom, issueFormProblems, issueInputFromForm, type IssueForm } from '../lib/issue-form'
+import { automaticIssueLabel, issueFormFrom, issueFormProblems, issueInputFromForm, withCoverReading, type IssueForm } from '../lib/issue-form'
 
 const props = defineProps<{
   open: boolean
@@ -33,15 +34,19 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const editor = useMagazineIssueEditor()
+const cover = useMagazineIssueCoverReading()
 const form = ref<IssueForm>(issueFormFrom(props.issue, props.fallbackYear))
 
 watch(
   () => props.open,
   (open) => {
+    cover.clear()
     if (!open) return
     form.value = issueFormFrom(props.issue, props.fallbackYear)
     editor.clearFailure()
+    void cover.checkAvailable()
   },
+  { immediate: true },
 )
 
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1)
@@ -64,6 +69,15 @@ const shownLabel = computed(() => form.value.label.trim() || automaticLabel.valu
 const usesYear = computed(() => form.value.precision !== '' && form.value.precision !== 'day')
 const isHandEdited = computed(() => props.issue?.source === 'manual')
 const failureMessage = computed(() => (editor.failure.value ? t(`book.detail.details.issueEditor.failed.${editor.failure.value}`) : null))
+const coverNote = computed(() => {
+  if (cover.failure.value) return t(`book.detail.details.issueEditor.cover.failed.${cover.failure.value}`)
+  const reading = cover.result.value
+  if (!reading) return null
+  const printed = [reading.printed.date, reading.printed.number, reading.printed.volume, reading.printed.kind].filter((text) => text !== null)
+  const read = printed.length > 0 ? t('book.detail.details.issueEditor.cover.printed', { text: printed.map((text) => `"${text}"`).join(', ') }) : null
+  const outcome = reading.issue ? t('book.detail.details.issueEditor.cover.check') : t('book.detail.details.issueEditor.cover.nothing')
+  return [read, outcome].filter(Boolean).join(' ')
+})
 
 function handleOpenChange(open: boolean) {
   if (!open && !editor.busy.value) emit('close')
@@ -75,6 +89,11 @@ function handleCancel() {
 
 function handleUseAutomaticLabel() {
   form.value.label = ''
+}
+
+async function handleSuggestFromCover() {
+  const reading = await cover.read(props.bookId)
+  if (reading) form.value = withCoverReading(form.value, reading)
 }
 
 async function handleSave() {
@@ -103,6 +122,29 @@ async function handleReset() {
         </DialogDescription>
 
         <form class="mt-4 flex flex-col gap-4" @submit.prevent="handleSave">
+          <div v-if="cover.available.value" class="flex flex-col gap-2" data-testid="issue-editor-cover">
+            <button
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 self-start rounded-md border border-input bg-background px-2.5 text-sm text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+              :title="t('book.detail.details.issueEditor.cover.suggestHint')"
+              :disabled="cover.reading.value || editor.busy.value"
+              data-testid="issue-editor-suggest"
+              @click="handleSuggestFromCover"
+            >
+              <ScanText class="size-3.5" />
+              {{ cover.reading.value ? t('book.detail.details.issueEditor.cover.reading') : t('book.detail.details.issueEditor.cover.suggest') }}
+            </button>
+            <p
+              v-if="coverNote"
+              class="text-xs"
+              :class="cover.failure.value ? 'text-destructive' : 'text-muted-foreground'"
+              aria-live="polite"
+              data-testid="issue-editor-cover-note"
+            >
+              {{ coverNote }}
+            </p>
+          </div>
+
           <div class="flex flex-col gap-1.5">
             <label for="issue-editor-precision" class="text-xs font-medium text-muted-foreground">{{
               t('book.detail.details.issueEditor.date')

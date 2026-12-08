@@ -6,8 +6,15 @@ import MagazineIssueEditorDialog from '../MagazineIssueEditorDialog.vue'
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>>(),
+  coverReadingOn: false,
 }))
-vi.mock('@/lib/api', () => ({ api: mocks.api }))
+// The dialog asks whether cover reading is on each time it opens; every other request goes to `mocks.api`.
+vi.mock('@/lib/api', () => ({
+  api: (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input) === '/api/v1/magazine-issues/cover-reading'
+      ? Promise.resolve({ ok: true, status: 200, json: async () => ({ enabled: mocks.coverReadingOn }) })
+      : mocks.api(input, init),
+}))
 
 const march: MagazineIssue = {
   issueDate: '2024-03-01',
@@ -45,6 +52,7 @@ async function submit() {
 
 beforeEach(async () => {
   mocks.api.mockReset()
+  mocks.coverReadingOn = false
   await setI18nLocale('en')
 })
 afterEach(() => {
@@ -117,5 +125,75 @@ describe('MagazineIssueEditorDialog', () => {
 
     expect(JSON.parse(String(mocks.api.mock.calls[0]![1]!.body))).toMatchObject({ issueDate: '2024-01-01', precision: 'year' })
     wrapper.unmount()
+  })
+
+  describe('suggest from cover', () => {
+    const doubleIssue = {
+      printed: { date: 'NOV/DEC 2020', number: null, volume: 'Vol. 22', kind: null },
+      issue: {
+        issueDate: '2020-11-01',
+        precision: 'month',
+        issueNumber: null,
+        issueVolume: '22',
+        kind: 'regular',
+        label: 'November-December 2020 Vol. 22',
+      },
+    }
+
+    async function suggest() {
+      field<HTMLButtonElement>('issue-editor-suggest').click()
+      await flushPromises()
+    }
+
+    it('is offered only while the server has it on', async () => {
+      const off = mountDialog()
+      await flushPromises()
+      expect(field('issue-editor-suggest')).toBeNull()
+      off.unmount()
+
+      mocks.coverReadingOn = true
+      const on = mountDialog()
+      await flushPromises()
+      expect(field('issue-editor-suggest').textContent).toContain('Suggest from cover')
+      on.unmount()
+    })
+
+    it('fills the form from the cover for checking, and saves nothing until saved', async () => {
+      mocks.coverReadingOn = true
+      mocks.api.mockResolvedValueOnce(response(doubleIssue))
+      const wrapper = mountDialog()
+      await flushPromises()
+      await suggest()
+
+      expect(mocks.api).toHaveBeenCalledTimes(1)
+      expect(mocks.api.mock.calls[0]![0]).toBe('/api/v1/books/7/magazine-issue/cover-reading')
+      expect(mocks.api.mock.calls[0]![1]!.method).toBe('POST')
+      expect(field<HTMLSelectElement>('issue-editor-month').value).toBe('11')
+      expect(field('issue-editor-year').value).toBe('2020')
+      expect(field('issue-editor-volume').value).toBe('22')
+      expect(field('issue-editor-shown-as').textContent).toContain('November-December 2020 Vol. 22')
+      expect(field('issue-editor-cover-note').textContent).toContain('Read on the cover: "NOV/DEC 2020", "Vol. 22".')
+      expect(field('issue-editor-cover-note').textContent).toContain('Check it against the cover before saving.')
+      expect(wrapper.emitted('saved')).toBeUndefined()
+      wrapper.unmount()
+    })
+
+    it('says when the cover gives nothing to go by, or could not be read, and leaves the form alone', async () => {
+      mocks.coverReadingOn = true
+      mocks.api
+        .mockResolvedValueOnce(response({ printed: { date: null, number: null, volume: null, kind: 'Special Edition' }, issue: null }))
+        .mockResolvedValueOnce(response({ message: 'Budget', errorCode: 'COVER_READING_BUDGET' }, 403))
+      const wrapper = mountDialog()
+      await flushPromises()
+
+      await suggest()
+      expect(field('issue-editor-cover-note').textContent).toContain('No date or number could be read on the cover.')
+      expect(field<HTMLSelectElement>('issue-editor-month').value).toBe('3')
+
+      await suggest()
+      expect(field('issue-editor-cover-note').textContent).toContain("This month's AI budget is used up.")
+      expect(field('issue-editor-shown-as').textContent).toContain('March 2024')
+      wrapper.unmount()
+    })
   })
 })

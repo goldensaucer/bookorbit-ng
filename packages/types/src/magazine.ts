@@ -224,6 +224,41 @@ export function formatMagazineIssueKey(
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
+/** The text a model copied off an issue's cover, each null when the cover does not print it. */
+export interface MagazineIssueCoverText {
+  date: string | null;
+  number: string | null;
+  volume: string | null;
+  /** Words that mark the issue's kind, such as "Special Edition" or "Annual". */
+  kind: string | null;
+}
+
+/**
+ * `POST /books/:id/magazine-issue/cover-reading`: what the cover prints, and the issue the issue
+ * parser reads from that text. `issue` is null when the text gives neither a date nor a number. Nothing
+ * is saved: the editor fills its form with it for a person to check.
+ */
+export interface MagazineIssueCoverReading {
+  printed: MagazineIssueCoverText;
+  issue: MagazineIssueInput | null;
+}
+
+/** `GET /magazine-issues/cover-reading`: whether the admin turned the feature on and gave it a Vision model. */
+export interface MagazineIssueCoverReadingStatus {
+  enabled: boolean;
+}
+
+/** `errorCode` values of a cover reading that failed, so the editor can say why in its own words. */
+export const MAGAZINE_COVER_READING_ERROR_CODES = [
+  "COVER_READING_OFF",
+  "COVER_READING_BUDGET",
+  "COVER_READING_NO_COVER",
+  "COVER_READING_REFUSED",
+  "COVER_READING_TIMEOUT",
+  "COVER_READING_PROVIDER",
+] as const;
+export type MagazineCoverReadingErrorCode = (typeof MAGAZINE_COVER_READING_ERROR_CODES)[number];
+
 export interface MagazineIssueParse {
   magazineName: string | null;
   /** `YYYY-MM-DD`, the first day of the period the issue covers. */

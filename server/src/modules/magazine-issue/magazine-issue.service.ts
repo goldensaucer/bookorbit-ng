@@ -84,7 +84,8 @@ export class MagazineIssueService {
     }
   }
 
-  private async assertEditableIssue(bookId: number, user: RequestUser): Promise<void> {
+  /** Throws unless the user may edit the book and it is in a magazine library. */
+  async assertEditableIssue(bookId: number, user: RequestUser): Promise<void> {
     await this.bookService.verifyBookAccess(bookId, user, 'editor');
     if (!(await this.magazineMetadata.isInMagazineLibrary(bookId))) {
       throw new BadRequestException('Only books in a magazine library have issue details');

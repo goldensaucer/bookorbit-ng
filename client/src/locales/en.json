@@ -1719,7 +1719,8 @@
           "connection-test": "Provider tests",
           "try-it": "Try it",
           "vision-scan": "Photo scans",
-          "reading-help": "Reading help"
+          "reading-help": "Reading help",
+          "issue-covers": "Issue details from covers"
         },
         "status": {
           "label": "AI status",
@@ -1939,6 +1940,10 @@
             "reading-help": {
               "privacyBody": "Passages from before each reader's place, and the words they ask about, are sent to the provider you chose. Whole books, readers' accounts, reading positions and notes are not.",
               "privacyConfirmed": "Sending passages confirmed by {name}, {time}"
+            },
+            "issue-covers": {
+              "privacyBody": "The front cover of each magazine issue someone asks to read in the issue editor is sent to the provider you chose. The issue's pages, readers' accounts, reading positions and notes are not.",
+              "privacyConfirmed": "Sending covers confirmed by {name}, {time}"
             }
           },
           "turnOn": "Turn on",
@@ -2002,12 +2007,14 @@
           "shortNames": {
             "story-guides": "Story guides",
             "vision-scan": "Photo scans",
-            "reading-help": "Reading help"
+            "reading-help": "Reading help",
+            "issue-covers": "Issue covers"
           },
           "sends": {
             "story-guides": "sends whole book text",
             "vision-scan": "sends photos",
-            "reading-help": "sends passages"
+            "reading-help": "sends passages",
+            "issue-covers": "sends issue covers"
           },
           "stateOn": "On",
           "stateOff": "Off",
@@ -8383,6 +8390,22 @@
             "save": "The issue could not be saved.",
             "reset": "The issue could not be read from its file again.",
             "fileUnreadable": "The file could not be read, so your edit was kept."
+          },
+          "cover": {
+            "suggest": "Suggest from cover",
+            "suggestHint": "Read the date and number printed on this issue's cover with AI. Nothing is saved until you save.",
+            "reading": "Reading the cover...",
+            "printed": "Read on the cover: {text}.",
+            "check": "Filled in below. Check it against the cover before saving.",
+            "nothing": "No date or number could be read on the cover.",
+            "failed": {
+              "COVER_READING_OFF": "Reading covers is turned off on this server.",
+              "COVER_READING_BUDGET": "This month's AI budget is used up.",
+              "COVER_READING_NO_COVER": "This issue has no cover to read.",
+              "COVER_READING_REFUSED": "The AI model declined to read this cover.",
+              "COVER_READING_TIMEOUT": "The AI provider took too long to answer. Try again.",
+              "COVER_READING_PROVIDER": "The cover could not be read. Try again later."
+            }
           }
         }
       },
@@ -19591,7 +19614,8 @@
       "features": {
         "story-guides": "Story guides",
         "vision-scan": "Vision scan",
-        "reading-help": "Reading help"
+        "reading-help": "Reading help",
+        "issue-covers": "Issue covers"
       },
       "slots": {
         "fast": "Fast",

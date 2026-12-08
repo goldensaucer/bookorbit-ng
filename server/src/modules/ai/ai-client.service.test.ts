@@ -90,6 +90,7 @@ function setup(
       'story-guides': { ...defaultFeatureSettings('story-guides'), enabled: options.enabled ?? true },
       'vision-scan': { ...defaultFeatureSettings('vision-scan'), enabled: options.enabled ?? true },
       'reading-help': { ...defaultFeatureSettings('reading-help'), enabled: options.enabled ?? true },
+      'issue-covers': { ...defaultFeatureSettings('issue-covers'), enabled: options.enabled ?? true },
     },
     budget: { monthlyBudget: null, buildsPerMonth: null },
     privacy: {},

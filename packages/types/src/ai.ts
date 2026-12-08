@@ -38,7 +38,7 @@ export function isAiEffort(value: unknown): value is AiEffort {
 }
 
 /** AI features the server knows. Settings, ledger rows and budgets are keyed by these ids. */
-export const AI_FEATURES = ["story-guides", "vision-scan", "reading-help"] as const;
+export const AI_FEATURES = ["story-guides", "vision-scan", "reading-help", "issue-covers"] as const;
 export type AiFeatureId = (typeof AI_FEATURES)[number];
 
 export const AI_CONNECTION_LIMITS = {
@@ -357,6 +357,12 @@ export const AI_FEATURE_DEFINITIONS = {
     limits: {},
     runs: "requests",
     perReader: true,
+  },
+  "issue-covers": {
+    id: "issue-covers",
+    slots: ["vision"],
+    limits: {},
+    runs: "requests",
   },
 } satisfies Record<AiFeatureId, AiFeatureDefinition>;
 
