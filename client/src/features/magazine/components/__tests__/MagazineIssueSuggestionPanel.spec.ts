@@ -131,7 +131,22 @@ describe('MagazineIssueSuggestionPanel', () => {
     expect(rows[0]!.get('[data-testid="issue-covers-suggested"]').text()).toBe('November-December 2020 Vol. 268')
     expect(rows[0]!.text()).toContain('Cover reads "NOV/DEC 2020"')
     expect(rows[0]!.find('img').attributes('src')).toContain('/api/v1/books/268/thumbnail')
-    expect(wrapper.get('[data-testid="issue-covers-blank"]').text()).toContain('1 cover showed no date or number.')
+    expect(wrapper.get('[data-testid="issue-covers-blank"]').text()).toContain('1 cover showed no new date or number.')
+  })
+
+  it('counts a cover that only repeats the issue it names with the blank ones, not as one to accept', async () => {
+    const repeated = suggestion(270, false)
+    repeated.reading = {
+      printed: { date: null, number: '270', volume: null, kind: null },
+      issue: { issueDate: null, precision: null, issueNumber: '270', issueVolume: null, kind: 'regular', label: '#270' },
+    }
+    mocks.listing = listing({ suggestions: [suggestion(268), repeated, suggestion(269, false)], pending: 3, blank: 1 })
+    const wrapper = await mountPanel()
+
+    expect(wrapper.text()).toContain('1 suggestion to review')
+    expect(wrapper.findAll('[data-testid="issue-covers-row"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="issue-covers-accept-all"]').text()).toContain('1')
+    expect(wrapper.get('[data-testid="issue-covers-blank"]').text()).toContain('2 covers showed no new date or number.')
   })
 
   it('saves an accepted reading and tells the page its issues changed', async () => {

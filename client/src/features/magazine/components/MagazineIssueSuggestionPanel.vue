@@ -9,7 +9,7 @@ import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
 import { formatNumber } from '@/i18n/formatters'
 import { useMagazineIssueCoverReading } from '../composables/useMagazineIssueCoverReading'
 import { useMagazineIssueSuggestions } from '../composables/useMagazineIssueSuggestions'
-import { acceptedIssue, printedWords } from '../lib/issue-suggestions'
+import { acceptedIssue, isUnchangedReading, printedWords } from '../lib/issue-suggestions'
 import MagazineIssueEditorDialog from './MagazineIssueEditorDialog.vue'
 
 const props = defineProps<{
@@ -43,8 +43,11 @@ const editing = ref<MagazineIssueSuggestion | null>(null)
 const run = computed(() => data.value?.run ?? null)
 const unread = computed(() => data.value?.unread ?? 0)
 const pending = computed(() => data.value?.pending ?? 0)
-/** Readings that gave a date or number; the rest only say the cover showed nothing. */
-const toReview = computed(() => Math.max(0, pending.value - (data.value?.blank ?? 0)))
+/** Shown readings that gave a date or number the issue already holds; the server counts them as ones to review. */
+const unchanged = computed(() => (data.value?.suggestions ?? []).filter(isUnchangedReading).length)
+/** Covers that showed nothing new: no date or number, or only what the issue already holds. */
+const blank = computed(() => (data.value?.blank ?? 0) + unchanged.value)
+const toReview = computed(() => Math.max(0, pending.value - blank.value))
 const toRead = computed(() => Math.min(unread.value, MAGAZINE_COVER_RUN_MAX))
 const canStart = computed(() => coverReading.available.value && !run.value && toRead.value > 0)
 
@@ -300,7 +303,7 @@ function handleEditorSaved() {
       class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
       data-testid="issue-covers-blank"
     >
-      <span>{{ t('series.issueCovers.nothing', { count: data?.blank ?? blankIds.length }) }}</span>
+      <span>{{ t('series.issueCovers.nothing', { count: blank }) }}</span>
       <button
         type="button"
         class="underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50"

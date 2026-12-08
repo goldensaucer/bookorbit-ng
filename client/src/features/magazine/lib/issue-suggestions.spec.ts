@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BookCard, MagazineIssue, MagazineIssueCoverReading, MagazineIssueSuggestion } from '@bookorbit/types'
-import { acceptedIssue, printedWords } from './issue-suggestions'
+import { acceptedIssue, isUnchangedReading, printedWords } from './issue-suggestions'
 
 const volume: MagazineIssue = {
   issueDate: null,
@@ -61,7 +61,47 @@ describe('acceptedIssue', () => {
   })
 
   it('has nothing to accept from a cover that gave no date or number', () => {
-    expect(acceptedIssue(suggestion({ printed: { date: null, number: null, volume: null, kind: 'Annual' }, issue: null }))).toBeNull()
+    const blank = suggestion({ printed: { date: null, number: null, volume: null, kind: 'Annual' }, issue: null })
+    expect(acceptedIssue(blank)).toBeNull()
+    expect(isUnchangedReading(blank)).toBe(false)
+  })
+
+  it('dates the volume when the cover prints the same figure as its number', () => {
+    const accepted = acceptedIssue(
+      suggestion({
+        printed: { date: 'JAN/FEB 2012', number: '268', volume: null, kind: null },
+        issue: {
+          issueDate: '2012-01-01',
+          precision: 'month',
+          issueNumber: '268',
+          issueVolume: null,
+          kind: 'regular',
+          label: 'January-February 2012 #268',
+        },
+      }),
+    )
+
+    expect(accepted).toEqual({
+      input: {
+        issueDate: '2012-01-01',
+        precision: 'month',
+        issueNumber: null,
+        issueVolume: '268',
+        kind: 'regular',
+        label: 'January-February 2012 Vol. 268',
+      },
+      label: 'January-February 2012 Vol. 268',
+    })
+  })
+
+  it('has nothing to accept from a cover that only repeats what the issue holds', () => {
+    const repeated = suggestion({
+      printed: { date: null, number: '268', volume: null, kind: null },
+      issue: { issueDate: null, precision: null, issueNumber: '268', issueVolume: null, kind: 'regular', label: '#268' },
+    })
+
+    expect(acceptedIssue(repeated)).toBeNull()
+    expect(isUnchangedReading(repeated)).toBe(true)
   })
 })
 

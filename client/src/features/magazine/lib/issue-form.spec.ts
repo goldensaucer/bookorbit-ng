@@ -141,4 +141,33 @@ describe('withCoverReading', () => {
     expect(withCoverReading(form, reading({ issueNumber: '1', kind: 'annual' }, 'Annual')).kind).toBe('annual')
     expect(withCoverReading(form, reading(null))).toBe(form)
   })
+
+  it('reads a lone figure the issue already holds as its other field as the same issue, not a second number', () => {
+    const volume = issueFormFrom(issue({ issueDate: null, precision: null, issueVolume: '284', label: 'Vol. 284' }))
+    const dated = withCoverReading(volume, reading({ issueDate: '2012-11-01', precision: 'month', issueNumber: '284', label: 'November 2012 #284' }))
+    expect(dated).toMatchObject({ precision: 'month', year: '2012', month: '11', issueNumber: '', issueVolume: '284', label: '' })
+    expect(automaticIssueLabel(dated)).toBe('November 2012 Vol. 284')
+
+    const range = withCoverReading(
+      volume,
+      reading({ issueDate: '2012-01-01', precision: 'month', issueNumber: '284', label: 'January-February 2012 #284' }),
+    )
+    expect(range).toMatchObject({ issueNumber: '', issueVolume: '284', label: 'January-February 2012 Vol. 284' })
+
+    const padded = withCoverReading(volume, reading({ issueNumber: '0284' }))
+    expect(padded).toMatchObject({ issueNumber: '', issueVolume: '284' })
+
+    const numbered = issueFormFrom(issue({ issueDate: null, precision: null, issueNumber: '12', label: '#12' }))
+    expect(withCoverReading(numbered, reading({ issueVolume: '12' }))).toMatchObject({ issueNumber: '12', issueVolume: '' })
+  })
+
+  it('takes a different figure as the second number, and names both in a range label', () => {
+    const volume = issueFormFrom(issue({ issueDate: null, precision: null, issueVolume: '5', label: 'Vol. 5' }))
+    const next = withCoverReading(
+      volume,
+      reading({ issueDate: '2012-01-01', precision: 'month', issueNumber: '3', label: 'January-February 2012 #3' }),
+    )
+
+    expect(next).toMatchObject({ issueNumber: '3', issueVolume: '5', label: 'January-February 2012 Vol. 5 No. 3' })
+  })
 })

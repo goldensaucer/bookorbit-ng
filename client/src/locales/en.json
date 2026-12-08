@@ -16665,7 +16665,7 @@
       "untitled": "Untitled issue",
       "noLabel": "No label",
       "more": "{count, plural, one {# more suggestion shows once these are done.} other {# more suggestions show once these are done.}}",
-      "nothing": "{count, plural, one {# cover showed no date or number.} other {# covers showed no date or number.}}",
+      "nothing": "{count, plural, one {# cover showed no new date or number.} other {# covers showed no new date or number.}}",
       "dismissNothing": "Dismiss these",
       "actionFailed": "Some suggestions could not be saved. Try again.",
       "startFailed": {

@@ -93,7 +93,7 @@ export function issueFormFrom(issue: MagazineIssue | null, fallbackYear: number 
  * The form with a cover reading filled in: the date (and the label it gives, such as a double issue's
  * range), number and volume where the cover printed them, and the kind where its words name one the
  * parser knows. The fields the cover did not print keep what the form held, and a range label names
- * the number or volume kept, as one read from a file name would.
+ * the number and volume the form ends with, as one read from a file name would.
  */
 export function withCoverReading(form: IssueForm, reading: MagazineIssueCoverReading): IssueForm {
   const issue = reading.issue
@@ -112,12 +112,42 @@ export function withCoverReading(form: IssueForm, reading: MagazineIssueCoverRea
     })
     next.label = read.label
   }
-  if (issue.issueNumber) next.issueNumber = issue.issueNumber
-  if (issue.issueVolume) next.issueVolume = issue.issueVolume
+  const printed = coverNumbers(form, issue)
+  if (printed.issueNumber) next.issueNumber = printed.issueNumber
+  if (printed.issueVolume) next.issueVolume = printed.issueVolume
   if (issue.kind !== 'regular') next.kind = issue.kind
-  const kept = magazineIssueNumberLabel(numberField(next.issueNumber) ?? null, numberField(next.issueVolume) ?? null)
-  if (issue.issueDate && next.label && kept && !issue.issueNumber && !issue.issueVolume) next.label = `${next.label} ${kept}`
+  if (issue.issueDate && next.label) {
+    const kept = magazineIssueNumberLabel(numberField(next.issueNumber) ?? null, numberField(next.issueVolume) ?? null)
+    next.label = renumberedLabel(next.label, magazineIssueNumberLabel(issue.issueNumber, issue.issueVolume), kept)
+  }
   return next
+}
+
+/**
+ * The number and volume a cover reading adds. A cover that prints a lone figure the form already holds
+ * in its other field, such as the "284" in the corner of the issue a file named "Vol. 284", names that
+ * same issue again rather than a second number.
+ */
+function coverNumbers(form: IssueForm, issue: MagazineIssueInput): Pick<MagazineIssueInput, 'issueNumber' | 'issueVolume'> {
+  const { issueNumber, issueVolume } = issue
+  if (issueNumber && !issueVolume && sameNumber(issueNumber, form.issueVolume)) return { issueNumber: null, issueVolume: null }
+  if (issueVolume && !issueNumber && sameNumber(issueVolume, form.issueNumber)) return { issueNumber: null, issueVolume: null }
+  return { issueNumber, issueVolume }
+}
+
+function sameNumber(read: string, held: string): boolean {
+  const a = read.trim()
+  const b = held.trim()
+  if (!a || !b) return false
+  return a === b || (/^\d+$/.test(a) && /^\d+$/.test(b) && Number(a) === Number(b))
+}
+
+/** A range label read off a cover, its numbers swapped for the ones the form ends with. */
+function renumberedLabel(label: string, printed: string | null, kept: string | null): string {
+  if (!printed) return kept ? `${label} ${kept}` : label
+  if (!label.endsWith(` ${printed}`)) return label
+  const dated = label.slice(0, -printed.length - 1)
+  return kept ? `${dated} ${kept}` : dated
 }
 
 /** The date the form names, as an issue stores it, or null when a field does not make one. */
