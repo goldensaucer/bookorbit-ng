@@ -1,0 +1,89 @@
+# Discover
+
+Discover suggests books to read next, worked out from the books a reader has finished. Open it from **Discover** in the Reading section of the sidebar, or at `/discover`.
+
+It is a fork feature (branch `magazines`); upstream BookOrbit does not have it.
+
+## What it shows
+
+Each suggestion is a card with the cover, title, author, the Goodreads rating and number of ratings, the page count, a short description, and the reason it is there: "Because you read ...", naming up to three finished books. A finished book that is still in the library is a link to it.
+
+From a card a reader can:
+
+- **Open book**, when the library already has a copy. The card is marked "In your library".
+- **Request** it, when they may request books and have not hidden requests. This opens the request search already looking for that title and author.
+- Open it on **Goodreads**, or search for it on **Hardcover**.
+- Dismiss it with the cross. A dismissed book is not suggested again; the toast has an Undo, and "Bring them back" above the list restores every dismissed book.
+
+Above the list, a filter narrows the page to books the library does not have or to ones it does. A suggestion that is on the reader's Hardcover want-to-read shelf is marked as such.
+
+Nothing is suggested that the reader has already finished, in the library or on Hardcover, and a library copy they have marked as read is left out as well.
+
+## Where suggestions come from
+
+1. **Finished books.** Every completed read in Reading History counts, except issues in magazine libraries. A read whose book has since been deleted still counts, under the title and author it had. If the reader has connected Hardcover (Settings, Accounts, Hardcover), the books on their Hardcover "Read" shelf count too, which usually reaches further back than the library does.
+2. **The strongest fifty.** Finished books are weighted by the reader's rating (five stars counts most, an unrated book counts as neutral, and anything rated under three stars is left out) and by how recently they were finished. The fifty that weigh most are used.
+3. **Readers also enjoyed.** For each of those, the server finds the book on Goodreads and reads its public "Readers also enjoyed" list, about twenty to thirty books.
+4. **Ranking.** A book gains from every finished book whose list names it: more from one the reader rated well or finished lately, and more the higher it stands on that list. Well-rated books rise a little, the very best-known ones (over 500,000 ratings) are eased down so they do not crowd out everything else, and no author gets more than three places. The best sixty are shown.
+
+Hardcover has no recommendations or similar-books API (it is on their roadmap), so it supplies the reader's shelves and Goodreads supplies the lists.
+
+## Refreshing
+
+Opening the page reads only what the server has already stored, so it is quick. The **Refresh** button starts a background run for the reader, and the first visit starts one on its own. A run:
+
+1. copies the reader's Hardcover read and want-to-read shelves, if Hardcover is connected;
+2. finds the Goodreads work for each finished book that has not been looked up;
+3. reads the list for each work that has none stored, or whose stored list is over 90 days old.
+
+Requests to Goodreads go out one at a time, at least 1.5 seconds apart, and that pace is shared by every reader on the server. A first run over fifty finished books takes about three to five minutes (nine books took 27 seconds in a trial); later runs only fetch what is new. The page shows the step and a count, fills in as lists arrive, and the run carries on if the page is closed. Leaving it running does not hold anything else up.
+
+Everything read is stored as it arrives, so a run that is cut short loses nothing and the next one continues from there. A book Goodreads has no match for is asked about again after 30 days.
+
+If Goodreads answers with a bot check or a rate limit, the run stops at once rather than pressing on, and the page says that the last refresh was cut short. What was read before that is kept. Try again later.
+
+## What leaves the server
+
+- **To Goodreads:** the title, author and ISBN of finished books, as searches, and the id of the matching work. These are plain page requests from the server with no account, cookie or reader identifier, the same way the Goodreads metadata provider works. Goodreads sees the server's address, not who the reader is.
+- **To Hardcover:** a request for the reader's own shelves, made with the token they saved for Hardcover sync. Nothing is written to Hardcover.
+- **Covers** on the page load in the reader's browser from Goodreads' image host, without a referrer.
+
+Work lookups and lists are stored once for the whole server, since they are the same for everyone. Which books a reader finished, dismissed or shelved is stored per reader and never shown to anyone else. Suggestions respect library access and content filters: a book in a library the reader cannot see is never the reason for a suggestion and is never shown as "In your library".
+
+## For administrators
+
+Discover follows the Goodreads switch in the metadata provider settings (Settings, Metadata, Providers). With Goodreads turned off, the page still shows what is stored but says refreshes are off, and `POST /discovery/refresh` answers 409. No other setting or permission is involved: every signed-in reader has their own Discover page.
+
+Runs are held in memory. A server restart ends a run in progress; the reader presses Refresh to carry on.
+
+Logs use three events:
+
+- `[discovery.refresh]` with `[start]`, `[end]` (outcome, seeds, lookups, lists) and `[fail]` per run.
+- `[discovery.goodreads]` per request, at debug level, and at warn level when a request fails or is blocked.
+- `[discovery.hardcover_shelves]` when shelves are copied.
+
+## API
+
+All routes are under `/api/v1/discovery`, need a signed-in user, and only ever act on that user's own data.
+
+| Route                        | What it does                                                                                  |
+| ---------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET /`                      | Suggestions, counts of finished books used, pending and unmatched, last refresh, current run. |
+| `GET /status`                | The current run: running, phase (`shelves`, `lookups`, `lists`), done, total.                 |
+| `POST /refresh`              | Starts a run, or returns the one already running. 202; 409 when Goodreads is turned off.      |
+| `POST /dismissals`           | Body `{ workId, title }`. Stops a book being suggested. 204.                                  |
+| `DELETE /dismissals/:workId` | Brings one dismissed book back. 204.                                                          |
+| `DELETE /dismissals`         | Brings every dismissed book back. 204.                                                        |
+
+Shared types are in `packages/types/src/discovery.ts`.
+
+## Development notes
+
+- Server module: `server/src/modules/discovery/`. The pure parts (keys for matching titles and authors, seed weights, ranking, parsing the Goodreads page) are in `lib/` with their own tests.
+- Client: `client/src/features/discover/`.
+- Tests: unit tests sit beside the code on both sides. `server/test/discovery.e2e-spec.ts` runs the API against a real database with Goodreads stubbed out, so it makes no outside requests; it clears the shared lookup and list tables of the e2e database when it starts.
+- Tables, added by migration `0183_add_discovery`: `discovery_work_lookups` and `discovery_similar_lists` (shared), `discovery_dismissals`, `discovery_shelf_entries` and `discovery_user_state` (per reader, removed with the user). As with the other fork migrations, it sits after upstream's; see "Upstream syncs" in [MAGAZINES.md](MAGAZINES.md) for what to do when upstream adds migrations.
+- Upstream files touched: `HardcoverModule` now exports `HardcoverClientService`; `AppModule`, the schema and types indexes, the router, `useSidebarNav`, `en.json`, and `RequestSearchPanel.vue`, which now runs a search for `?title=` and `?author=` on the request search tab and then removes them from the address.
+- Goodreads has no public API for this. The list is read from the `ReactComponents.SimilarBooksList` props on `/book/similar/<work id>` and the work id from the search box's JSON answers. If Goodreads changes either page, lists stop arriving: the server logs `errorClass=ParseError` for each one and the page keeps saying that finished books have not been looked up yet. `lib/goodreads-similar-parse.ts` and `lib/goodreads-book-summary.ts` are the places to fix.
+- Matching a finished book to its Goodreads work needs the title and author to agree, so a study guide or a same-named book by someone else is not picked. A title counts as agreeing with or without its subtitle, and a doubled hyphen is read as the dash before one, so "Hellbent--An Orphan X Novel" is "Hellbent". The searches go in order: ISBN, title, title and author, then the title without its subtitle and the author, because Goodreads' search often finds nothing for the long form. A book stored under a very different title from the one Goodreads uses can still end up unmatched; the note under the suggestions counts these, and such a book simply contributes nothing.
+- The Hardcover shelf query (`me.user_books` with status 1 and 3) is covered by unit tests against the documented schema but has not been run against the live Hardcover API, because the development database has no Hardcover connection.
