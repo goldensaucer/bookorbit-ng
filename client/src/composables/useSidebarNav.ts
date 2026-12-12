@@ -5,6 +5,7 @@ import {
   Activity,
   BarChart3,
   BookPlus,
+  Compass,
   Highlighter,
   History,
   LayoutDashboard,
@@ -165,6 +166,14 @@ export const SIDEBAR_NAV_REGISTRY: readonly SidebarNavEntry[] = [
     zone: 'reading',
     to: { name: 'reading-history' },
     isActive: (route) => route.name === 'reading-history',
+  },
+  {
+    id: 'discover',
+    labelKey: 'discover.title',
+    icon: Compass,
+    zone: 'reading',
+    to: { name: 'discover' },
+    isActive: (route) => route.name === 'discover',
   },
   {
     id: 'achievements',

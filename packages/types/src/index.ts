@@ -95,6 +95,7 @@ export * from "./hardcover";
 export * from "./readwise";
 export * from "./read-aloud";
 export * from "./storygraph";
+export * from "./discovery";
 export * from "./path";
 export * from "./sidebar";
 export * from "./cover-search-preferences";

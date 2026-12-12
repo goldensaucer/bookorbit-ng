@@ -267,7 +267,25 @@ onMounted(async () => {
   // One library is only worth preselecting for the requester who is also the approver.
   targetLibraryId.value = resolveDestination(libraries.value, undefined, settlesOnCreate.value).libraryId
   audioTargetLibraryId.value = resolveDestination(libraries.value, undefined, settlesOnCreate.value).libraryId
+  await searchFromLink()
 })
+
+/**
+ * A link from elsewhere, such as a Discover suggestion, opens the search already looking for its
+ * book. The two keys leave the URL once read, so a reload or the release picker does not inherit them.
+ */
+async function searchFromLink() {
+  const linkedTitle = typeof route.query.title === 'string' ? route.query.title.trim() : ''
+  const linkedAuthor = typeof route.query.author === 'string' ? route.query.author.trim() : ''
+  if (!linkedTitle && !linkedAuthor) return
+  title.value = linkedTitle
+  author.value = linkedAuthor
+  const rest = { ...route.query }
+  delete rest.title
+  delete rest.author
+  void router.replace({ query: rest })
+  await runSearch()
+}
 
 // Results stream in provider by provider, so annotate as they land rather than once at the end.
 watch(filteredResults, (results) => {

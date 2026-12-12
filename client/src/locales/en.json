@@ -16350,6 +16350,78 @@
       "notePlaceholder": "Optional note"
     }
   },
+  "discover": {
+    "title": "Discover",
+    "listLabel": "Suggested books",
+    "basedOn": "{count, plural, =0 {None of your finished books found on Goodreads yet} one {Based on {formatted} book you finished} other {Based on {formatted} books you finished}}",
+    "updated": "Updated {when}",
+    "refresh": "Refresh",
+    "refreshFailed": "The refresh could not start. Try again in a moment.",
+    "loadFailed": "Your suggestions could not load.",
+    "dismissed": "\"{title}\" will not be suggested again.",
+    "dismissFailed": "That suggestion could not be removed.",
+    "restoreFailed": "The suggestions could not be brought back.",
+    "dismissedCount": "{count, plural, one {# suggestion hidden.} other {# suggestions hidden.}}",
+    "restoreAll": "Bring them back",
+    "source": "Suggestions come from the \"Readers also enjoyed\" lists on Goodreads for the books you finished. Only book titles, authors and ISBNs are sent there, never anything about you.",
+    "unmatched": "{count, plural, one {# of your finished books could not be found on Goodreads, so it adds nothing here.} other {# of your finished books could not be found on Goodreads, so they add nothing here.}}",
+    "filter": {
+      "label": "Which suggestions to show",
+      "all": "All",
+      "new": "Not in your library",
+      "owned": "In your library"
+    },
+    "status": {
+      "starting": "Starting",
+      "phase": {
+        "shelves": "Reading your Hardcover shelves",
+        "lookups": "Finding your finished books on Goodreads",
+        "lists": "Reading what their readers also enjoyed"
+      },
+      "count": "{done} of {total}",
+      "slowly": "This goes one book at a time so Goodreads is not flooded. You can leave the page; it carries on in the background.",
+      "goodreadsOff": "Goodreads is turned off in this server's metadata providers, so suggestions cannot be refreshed. An administrator can turn it on in the metadata settings.",
+      "blocked": "Goodreads stopped answering partway through the last refresh. What was read before that is kept; try again later to pick up the rest.",
+      "failed": "The last refresh did not finish. What was read before that is kept; try again to pick up the rest.",
+      "pending": "{count, plural, one {# finished book has not been looked up yet. Refresh to include it.} other {# finished books have not been looked up yet. Refresh to include them.}}"
+    },
+    "empty": {
+      "connectHardcover": "Connect Hardcover",
+      "noReads": {
+        "title": "Finish a book to get suggestions",
+        "hint": "Discover suggests what readers of your finished books also enjoyed. Mark a book as read, or connect Hardcover to bring in what you have read elsewhere, and suggestions will appear here."
+      },
+      "searching": {
+        "title": "Looking for suggestions",
+        "hint": "Suggestions appear here as your finished books are found on Goodreads."
+      },
+      "nothing": {
+        "title": "No suggestions yet",
+        "hint": "Nothing could be found for the books you finished. Refresh to try again, or finish a few more books."
+      },
+      "filtered": {
+        "title": "Nothing in this view",
+        "hint": "No suggestions match this filter. Switch back to All to see every suggestion."
+      }
+    },
+    "card": {
+      "open": "Open {title} in your library",
+      "onGoodreads": "{title} on Goodreads",
+      "dismiss": "Do not suggest {title}",
+      "dismissShort": "Not interested",
+      "ratingLabel": "Goodreads rating",
+      "ratings": "{count, plural, one {{formatted} rating} other {{formatted} ratings}}",
+      "pages": "{count, plural, one {# page} other {# pages}}",
+      "because": "Because you read {books}",
+      "moreBooks": "{count, plural, one {# more} other {# more}}",
+      "inLibrary": "In your library",
+      "wantToRead": "On your Hardcover want-to-read list",
+      "openBook": "Open book",
+      "request": "Request",
+      "goodreads": "Goodreads",
+      "hardcover": "Hardcover"
+    }
+  },
   "readingHistory": {
     "title": "History",
     "listLabel": "Finished reads, {period}",
@@ -18739,6 +18811,7 @@
     "tts": "Text-to-Speech",
     "chapterHealth": "Chapter Health",
     "readingHistory": "Reading History",
+    "discover": "Discover",
     "aiActivity": "AI activity",
     "aiStoryGuides": "Story guides",
     "jobs": "Jobs",

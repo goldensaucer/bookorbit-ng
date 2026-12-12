@@ -30,6 +30,7 @@ const state = vi.hoisted(
       searchFresh: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       checkFreeText: vi.fn<() => Promise<unknown>>(),
       push: vi.fn<() => Promise<void>>(),
+      replace: vi.fn<() => Promise<void>>(),
       routeQuery: {} as Record<string, string>,
       toastError: vi.fn<(message: string) => void>(),
     }) as {
@@ -50,6 +51,7 @@ const state = vi.hoisted(
       searchFresh: ReturnType<typeof vi.fn>
       checkFreeText: ReturnType<typeof vi.fn>
       push: ReturnType<typeof vi.fn>
+      replace: ReturnType<typeof vi.fn>
       routeQuery: Record<string, string>
       toastError: ReturnType<typeof vi.fn>
       lastFailure: Ref<{ code: string | null; meta: Record<string, unknown> | null; message: string | null } | null>
@@ -79,7 +81,7 @@ vi.mock('@/features/library/composables/useLibraries', async () => {
 
 vi.mock('vue-router', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vue-router')>()),
-  useRouter: () => ({ push: state.push }),
+  useRouter: () => ({ push: state.push, replace: state.replace }),
   useRoute: () => ({ query: state.routeQuery }),
 }))
 
@@ -1401,5 +1403,39 @@ describe('RequestSearchPanel pair mode', () => {
     expect(wrapper.text()).toContain('Preferred audiobook formats')
     expect(wrapper.find('button[aria-label="Prefer M4B"]').exists()).toBe(true)
     expect(wrapper.find('button[aria-label="Prefer EPUB"]').exists()).toBe(true)
+  })
+})
+
+describe('RequestSearchPanel linked search', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    state.mediaKind.value = 'ebook'
+    state.pairMode.value = false
+    state.libraries.value = []
+    state.hasSearched.value = false
+    state.hasPermission.mockReturnValue(false)
+    state.defaultFor.mockReturnValue(NO_DEFAULT)
+  })
+
+  it('searches for the book a link names and takes it out of the URL', async () => {
+    state.routeQuery = { tab: 'search', title: 'Piranesi', author: 'Susanna Clarke' }
+    const wrapper = await render()
+
+    expect(state.search).toHaveBeenCalledExactlyOnceWith({
+      title: 'Piranesi',
+      author: 'Susanna Clarke',
+      mediaKind: 'ebook',
+      resultsPerProvider: 20,
+    })
+    expect(state.replace).toHaveBeenCalledExactlyOnceWith({ query: { tab: 'search' } })
+    expect((wrapper.get('#request-title').element as HTMLInputElement).value).toBe('Piranesi')
+  })
+
+  it('searches nothing on its own when the link names no book', async () => {
+    state.routeQuery = { tab: 'search' }
+    await render()
+
+    expect(state.search).not.toHaveBeenCalled()
+    expect(state.replace).not.toHaveBeenCalled()
   })
 })

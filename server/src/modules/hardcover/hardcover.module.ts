@@ -29,6 +29,6 @@ import { HardcoverSyncService } from './hardcover-sync.service';
     HardcoverAutoSyncSchedulerService,
     HardcoverEventListener,
   ],
-  exports: [HardcoverSyncService, HardcoverSettingsService],
+  exports: [HardcoverSyncService, HardcoverSettingsService, HardcoverClientService],
 })
 export class HardcoverModule {}
