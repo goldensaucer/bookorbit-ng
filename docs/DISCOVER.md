@@ -31,7 +31,9 @@ A cover opens the book on Goodreads in a new tab, **Request** under it opens the
 
 The row of related books under a book's details has a fourth tab, **Readers Also Enjoyed**, after More in Series, By Author and Similar Books. Those three list books in the library; this one lists what Goodreads readers of the open book also enjoyed that the reader does not have, has not finished and has not dismissed in Discover. Each is a cover that opens on Goodreads, with **Request** under it where requests are allowed.
 
-For a finished book that Discover has already looked up, the tab answers at once. For any other book the tab offers an **Ask Goodreads** button, and the server looks the book up only when it is pressed, which takes a few seconds. Opening book pages therefore sends nothing to Goodreads. The answer is stored for everyone, so the next reader to open that book sees it straight away, each with their own library taken out. Magazine issues have no such tab, and neither does a book Goodreads has no match for.
+For a finished book that Discover has already looked up, the tab answers at once. For any other book, opening the tab has the server look the book up, which takes a few seconds; the tab says so while it waits. A book page that is opened without the tab being opened sends nothing to Goodreads. The exception is a book with no other shelf to show (nothing else in its series, by its author or similar to it in the library): there this tab is the one that is open, so the lookup starts with the page.
+
+If Goodreads does not answer, the tab says so and offers **Try again**; it does not ask again by itself. The answer is stored for everyone, so the next reader to open that book sees it straight away, each with their own library taken out. Magazine issues have no such tab, and neither does a book Goodreads has no match for.
 
 ## Where suggestions come from
 
@@ -58,7 +60,7 @@ If Goodreads answers with a bot check or a rate limit, the run stops at once rat
 
 ## What leaves the server
 
-- **To Goodreads:** the title, author and ISBN of finished books, and of a book a reader presses Ask Goodreads on, as searches, and the id of the matching work. These are plain page requests from the server with no account, cookie or reader identifier, the same way the Goodreads metadata provider works. Goodreads sees the server's address, not who the reader is.
+- **To Goodreads:** the title, author and ISBN of finished books, and of a book whose Readers Also Enjoyed tab a reader opens, as searches, and the id of the matching work. These are plain page requests from the server with no account, cookie or reader identifier, the same way the Goodreads metadata provider works. Goodreads sees the server's address, not who the reader is.
 - **To Hardcover:** a request for the reader's own shelves, made with the token they saved for Hardcover sync. Nothing is written to Hardcover.
 - **Covers** on the page load in the reader's browser from Goodreads' image host, without a referrer.
 
@@ -70,12 +72,12 @@ Discover follows the Goodreads switch in the metadata provider settings (Setting
 
 Runs are held in memory. A server restart ends a run in progress; the reader presses Refresh to carry on.
 
-With Goodreads turned off, a book's Readers Also Enjoyed tab still shows a list that is already stored, the Ask Goodreads button is not offered, and `POST /discovery/books/:bookId/similar` answers 409.
+With Goodreads turned off, a book's Readers Also Enjoyed tab still shows a list that is already stored, a book with no stored list has no such tab, and `POST /discovery/books/:bookId/similar` answers 409.
 
 Logs use four events:
 
 - `[discovery.refresh]` with `[start]`, `[end]` (outcome, seeds, lookups, lists) and `[fail]` per run.
-- `[discovery.book_similar]` with `[start]`, `[end]` (matched, lookedUp, listed) and `[fail]` each time a reader asks Goodreads about one book.
+- `[discovery.book_similar]` with `[start]`, `[end]` (matched, lookedUp, listed) and `[fail]` each time Goodreads is asked about one book for its page.
 - `[discovery.goodreads]` per request, at debug level, and at warn level when a request fails or is blocked.
 - `[discovery.hardcover_shelves]` when shelves are copied.
 
