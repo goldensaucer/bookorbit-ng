@@ -16426,10 +16426,9 @@
     "book": {
       "listLabel": "Books readers also enjoyed that are not in your library",
       "note": "None of these are in your library. A cover opens the book on Goodreads.",
-      "prompt": "See what readers of this book also enjoyed on Goodreads, leaving out what is already in your library. Only the book's title, author and ISBN are sent.",
-      "ask": "Ask Goodreads",
-      "asking": "Asking Goodreads",
+      "asking": "Asking Goodreads what readers of this book also enjoyed. This takes a few seconds.",
       "askFailed": "Goodreads did not answer. Try again in a moment.",
+      "retry": "Try again",
       "unmatched": "Goodreads has no match for this book.",
       "nothingNew": "No new books here. Everything Goodreads lists for this book is already in your library, finished or dismissed."
     },

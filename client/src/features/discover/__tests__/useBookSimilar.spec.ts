@@ -29,11 +29,13 @@ function answer(patch: Partial<DiscoveryBookSimilar> = {}): DiscoveryBookSimilar
   return { state: 'ready', canFetch: true, books: [outside('1')], ...patch }
 }
 
-function setup(bookId = ref(7), enabled = ref(true)) {
+function setup(bookId = ref(7), enabled = ref(true), shown = ref(false)) {
   const scope = effectScope()
-  const similar = scope.run(() => useBookSimilar(bookId, enabled))!
-  return { similar, bookId, enabled, scope }
+  const similar = scope.run(() => useBookSimilar(bookId, { enabled, shown }))!
+  return { similar, bookId, enabled, shown, scope }
 }
+
+const nothingStored = () => answer({ state: 'not_fetched', books: [] })
 
 describe('useBookSimilar', () => {
   beforeEach(() => {
@@ -153,5 +155,78 @@ describe('useBookSimilar', () => {
     answerStored(answer({ books: [outside('new')] }))
     await flushPromises()
     expect(similar.books.value.map((book) => book.workId)).toEqual(['new'])
+  })
+
+  describe('once the list is shown', () => {
+    it('asks Goodreads about a book with nothing stored, and not before', async () => {
+      let answerAsked: (value: DiscoveryBookSimilar) => void = () => undefined
+      api.fetchBookSimilar.mockResolvedValue(nothingStored())
+      api.requestBookSimilar.mockImplementation(() => new Promise((resolve) => (answerAsked = resolve)))
+      const { similar, shown } = setup()
+      await flushPromises()
+      expect(api.requestBookSimilar).not.toHaveBeenCalled()
+
+      shown.value = true
+      await nextTick()
+      expect(api.requestBookSimilar).toHaveBeenCalledTimes(1)
+      expect(api.requestBookSimilar).toHaveBeenCalledWith(7)
+      expect(similar.asking.value).toBe(true)
+
+      answerAsked(answer())
+      await flushPromises()
+
+      expect(similar.asking.value).toBe(false)
+      expect(similar.books.value.map((book) => book.workId)).toEqual(['1'])
+    })
+
+    it('asks as soon as the stored answer is read when the list is already shown', async () => {
+      api.fetchBookSimilar.mockResolvedValue(nothingStored())
+      setup(ref(7), ref(true), ref(true))
+      await flushPromises()
+
+      expect(api.requestBookSimilar).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['a list is stored', answer()],
+      ['Goodreads has no such book', answer({ state: 'unmatched', books: [] })],
+      ['Goodreads is turned off', answer({ state: 'not_fetched', canFetch: false, books: [] })],
+    ])('asks nothing when %s', async (_name, stored) => {
+      api.fetchBookSimilar.mockResolvedValue(stored)
+      setup(ref(7), ref(true), ref(true))
+      await flushPromises()
+
+      expect(api.requestBookSimilar).not.toHaveBeenCalled()
+    })
+
+    it('does not ask again by itself after Goodreads did not answer', async () => {
+      api.fetchBookSimilar.mockResolvedValue(nothingStored())
+      api.requestBookSimilar.mockRejectedValueOnce(new Error('503'))
+      const { similar, shown } = setup(ref(7), ref(true), ref(true))
+      await flushPromises()
+      expect(similar.askFailed.value).toBe(true)
+
+      shown.value = false
+      await nextTick()
+      shown.value = true
+      await flushPromises()
+      expect(api.requestBookSimilar).toHaveBeenCalledTimes(1)
+
+      await similar.ask()
+      expect(api.requestBookSimilar).toHaveBeenCalledTimes(2)
+      expect(similar.askFailed.value).toBe(false)
+      expect(similar.state.value).toBe('ready')
+    })
+
+    it('asks about the next book too', async () => {
+      api.fetchBookSimilar.mockResolvedValue(nothingStored())
+      const { bookId } = setup(ref(7), ref(true), ref(true))
+      await flushPromises()
+
+      bookId.value = 8
+      await flushPromises()
+
+      expect(api.requestBookSimilar.mock.calls).toEqual([[7], [8]])
+    })
   })
 })

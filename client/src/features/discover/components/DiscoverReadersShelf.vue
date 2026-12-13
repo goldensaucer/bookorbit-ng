@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Compass, Loader2 } from '@lucide/vue'
+import { Loader2, RotateCw, TriangleAlert } from '@lucide/vue'
 import type { DiscoveryBook, DiscoveryBookSimilarState } from '@bookorbit/types'
 import { useCanRequestBooks } from '../composables/useCanRequestBooks'
 import DiscoverCoverCard from './DiscoverCoverCard.vue'
 
-/** What readers of one book also enjoyed that is not in the library, or the offer to ask Goodreads for it. */
+/**
+ * What readers of one book also enjoyed that is not in the library. A book with nothing stored is
+ * being asked about for as long as this is on screen, so that state waits unless the asking failed.
+ */
 withDefaults(
   defineProps<{
     books: DiscoveryBook[]
     state: DiscoveryBookSimilarState | null
-    asking: boolean
     askFailed: boolean
     size?: 'md' | 'lg'
   }>(),
   { size: 'md' },
 )
 
-const emit = defineEmits<{ ask: [] }>()
+const emit = defineEmits<{ retry: [] }>()
 
 const { t } = useI18n()
 const canRequest = useCanRequestBooks()
@@ -28,8 +30,8 @@ function scroll(direction: 'left' | 'right') {
   scrollEl.value?.scrollBy({ left: direction === 'left' ? -240 : 240, behavior: 'smooth' })
 }
 
-function handleAsk() {
-  emit('ask')
+function handleRetry() {
+  emit('retry')
 }
 
 defineExpose({ scroll })
@@ -53,28 +55,38 @@ defineExpose({ scroll })
     </template>
 
     <div
-      v-else-if="state === 'not_fetched'"
+      v-else-if="state === 'not_fetched' && askFailed"
       class="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
     >
       <div class="flex min-w-0 items-start gap-3">
-        <Compass class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <div class="min-w-0">
-          <p class="text-[13px] leading-5 text-muted-foreground">{{ t('discover.book.prompt') }}</p>
-          <p v-if="askFailed" role="alert" class="mt-1 text-[13px] leading-5 text-destructive" data-testid="discover-readers-failed">
-            {{ t('discover.book.askFailed') }}
-          </p>
-        </div>
+        <TriangleAlert class="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+        <p role="alert" class="min-w-0 text-[13px] leading-5 text-foreground" data-testid="discover-readers-failed">
+          {{ t('discover.book.askFailed') }}
+        </p>
       </div>
       <button
         type="button"
-        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 text-[13px] font-medium whitespace-nowrap text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-70"
-        :disabled="asking"
-        data-testid="discover-readers-ask"
-        @click="handleAsk"
+        class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-[13px] font-medium whitespace-nowrap text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        data-testid="discover-readers-retry"
+        @click="handleRetry"
       >
-        <Loader2 v-if="asking" class="size-3.5 animate-spin" aria-hidden="true" />
-        {{ asking ? t('discover.book.asking') : t('discover.book.ask') }}
+        <RotateCw class="size-3.5" aria-hidden="true" />
+        {{ t('discover.book.retry') }}
       </button>
+    </div>
+
+    <div v-else-if="state === 'not_fetched'" data-testid="discover-readers-asking">
+      <div class="flex gap-6 overflow-hidden pb-2" aria-hidden="true">
+        <div v-for="i in 10" :key="i" class="shrink-0" :class="size === 'lg' ? 'w-31' : 'w-30'">
+          <div class="aspect-[2/3] w-full rounded-sm bg-muted animate-shimmer" />
+          <div class="mt-2 h-3 w-4/5 rounded-sm bg-muted animate-shimmer" />
+          <div class="mt-1.5 h-3 w-1/2 rounded-sm bg-muted animate-shimmer" />
+        </div>
+      </div>
+      <p role="status" class="mt-1 flex items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
+        <Loader2 class="size-3 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        {{ t('discover.book.asking') }}
+      </p>
     </div>
 
     <p v-else class="rounded-lg border border-dashed border-border px-4 py-4 text-[13px] leading-5 text-muted-foreground" role="status">

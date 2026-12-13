@@ -2,17 +2,28 @@ import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import type { DiscoveryBookSimilar } from '@bookorbit/types'
 import { fetchBookSimilar, requestBookSimilar } from '../api/discover.api'
 
+interface BookSimilarOptions {
+  /** Off for a book that has no such list, such as a magazine issue. */
+  enabled?: MaybeRefOrGetter<boolean>
+  /** Whether the viewer has the list in front of them. */
+  shown?: MaybeRefOrGetter<boolean>
+}
+
 /**
  * What readers of one library book also enjoyed that the viewer does not have. Opening a book reads
- * only what the server has stored; Goodreads is asked when `ask` is called, never on its own.
+ * only what the server has stored. Goodreads is asked once the list is `shown` and nothing is stored
+ * for the book, so a page that is only passed through sends nothing out.
  */
-export function useBookSimilar(bookId: MaybeRefOrGetter<number>, enabled: MaybeRefOrGetter<boolean> = true) {
+export function useBookSimilar(bookId: MaybeRefOrGetter<number>, options: BookSimilarOptions = {}) {
+  const { enabled = true, shown = false } = options
   const result = ref<DiscoveryBookSimilar | null>(null)
   const asking = ref(false)
   const askFailed = ref(false)
-  /** Set once the viewer has asked about this book, so its answer stays on screen even when it is empty. */
+  /** Set once Goodreads has been asked about this book, so its answer stays on screen even when it is empty. */
   const asked = ref(false)
   let generation = 0
+  /** A question that failed is not put again unasked: the viewer has `ask` for that. */
+  let askedUnprompted = false
 
   const books = computed(() => result.value?.books ?? [])
   const state = computed(() => result.value?.state ?? null)
@@ -32,10 +43,13 @@ export function useBookSimilar(bookId: MaybeRefOrGetter<number>, enabled: MaybeR
     asking.value = false
     askFailed.value = false
     asked.value = false
+    askedUnprompted = false
     if (!toValue(enabled)) return
     try {
       const next = await fetchBookSimilar(toValue(bookId))
-      if (mine === generation) result.value = next
+      if (mine !== generation) return
+      result.value = next
+      askOnceShown()
     } catch {
       // A book page works without this shelf, so a failed read leaves it out.
     }
@@ -58,7 +72,15 @@ export function useBookSimilar(bookId: MaybeRefOrGetter<number>, enabled: MaybeR
     }
   }
 
+  function askOnceShown(): void {
+    const current = result.value
+    if (askedUnprompted || !toValue(shown) || current?.state !== 'not_fetched' || !current.canFetch) return
+    askedUnprompted = true
+    void ask()
+  }
+
   watch(() => [toValue(bookId), toValue(enabled)] as const, load, { immediate: true })
+  watch(() => toValue(shown), askOnceShown)
 
   return { books, state, offered, asking, askFailed, ask }
 }

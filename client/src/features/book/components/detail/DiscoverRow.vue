@@ -70,10 +70,10 @@ const authorCarouselRef = ref<InstanceType<typeof BookCarousel> | null>(null)
 const similarCarouselRef = ref<InstanceType<typeof BookCarousel> | null>(null)
 const readersShelfRef = ref<InstanceType<typeof DiscoverReadersShelf> | null>(null)
 
-const readers = useBookSimilar(
-  () => props.bookId,
-  () => !props.magazine,
-)
+const readers = useBookSimilar(() => props.bookId, {
+  enabled: () => !props.magazine,
+  shown: () => activeSection.value === 'readers',
+})
 
 const activeCarouselRef = computed(() => {
   if (activeSection.value === 'series') return seriesCarouselRef.value
@@ -190,7 +190,7 @@ function handleScroll(direction: 'left' | 'right') {
   activeCarouselRef.value?.scroll(direction)
 }
 
-function handleAskReaders() {
+function handleRetryReaders() {
   void readers.ask()
 }
 
@@ -355,9 +355,8 @@ const editionCount = computed(() => formatNumber(props.editions.length))
           :size="size"
           :books="readers.books.value"
           :state="readers.state.value"
-          :asking="readers.asking.value"
           :ask-failed="readers.askFailed.value"
-          @ask="handleAskReaders"
+          @retry="handleRetryReaders"
         />
       </div>
     </Transition>
