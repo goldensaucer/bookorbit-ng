@@ -1,11 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import type { LinkedBookSummary } from '@bookorbit/types'
+import type { DiscoveryBook, DiscoveryBookSimilar, LinkedBookSummary } from '@bookorbit/types'
 import { i18n } from '@/i18n'
 import type { EditionEntry } from '@/features/book/lib/book-editions'
 
-const mocks = vi.hoisted(() => ({ api: vi.fn<(input: string) => Promise<Response>>() }))
+const mocks = vi.hoisted(() => ({
+  api: vi.fn<(input: string) => Promise<Response>>(),
+  fetchBookSimilar: vi.fn<(bookId: number) => Promise<DiscoveryBookSimilar>>(),
+  requestBookSimilar: vi.fn<(bookId: number) => Promise<DiscoveryBookSimilar>>(),
+}))
 vi.mock('@/lib/api', () => ({ api: mocks.api }))
+vi.mock('@/features/discover/api/discover.api', () => ({
+  fetchBookSimilar: mocks.fetchBookSimilar,
+  requestBookSimilar: mocks.requestBookSimilar,
+}))
+vi.mock('@/features/discover/composables/useCanRequestBooks', async () => {
+  const { computed } = await import('vue')
+  return { useCanRequestBooks: () => computed(() => false) }
+})
 
 const DiscoverRow = (await import('../DiscoverRow.vue')).default
 
@@ -58,6 +70,8 @@ describe('DiscoverRow', () => {
   beforeEach(() => {
     i18n.global.locale.value = 'en'
     mocks.api.mockReset().mockImplementation(async (url) => response(url.endsWith('/recommendations') ? [{ id: 99, title: 'Similar' }] : []))
+    mocks.fetchBookSimilar.mockReset().mockResolvedValue({ state: 'unmatched', canFetch: true, books: [] })
+    mocks.requestBookSimilar.mockReset()
   })
 
   it('puts an Editions tab first and opens it, with Add edition in place of the scroll arrows', async () => {
@@ -189,6 +203,163 @@ describe('DiscoverRow', () => {
       await flushPromises()
 
       expect(wrapper.findAll('[data-testid^="discover-pill-"]').map((pill) => pill.text())).toEqual(['Similar Magazines'])
+    })
+  })
+
+  describe('what readers also enjoyed', () => {
+    function outside(workId: string, title: string): DiscoveryBook {
+      return {
+        workId,
+        goodreadsBookId: `gr${workId}`,
+        title,
+        author: 'Someone Else',
+        coverUrl: null,
+        rating: 4.1,
+        ratingsCount: 900,
+        pageCount: 300,
+        description: null,
+      }
+    }
+
+    function pillIds(wrapper: ReturnType<typeof mountRow>) {
+      return wrapper.findAll('[data-testid^="discover-pill-"]').map((pill) => pill.attributes('data-testid'))
+    }
+
+    function coverLinks(wrapper: ReturnType<typeof mountRow>) {
+      return wrapper.findAll('[data-testid="discover-cover-card"] a').map((link) => link.attributes('href'))
+    }
+
+    async function openReaders(wrapper: ReturnType<typeof mountRow>) {
+      await wrapper.get('[data-testid="discover-pill-readers"]').trigger('click')
+      await flushPromises()
+    }
+
+    it('adds a last tab of books that are not in the library, each opening on Goodreads', async () => {
+      mocks.fetchBookSimilar.mockResolvedValue({ state: 'ready', canFetch: true, books: [outside('1', 'Hyperion'), outside('2', 'Foundation')] })
+      const wrapper = mountRow()
+      await flushPromises()
+
+      expect(mocks.fetchBookSimilar).toHaveBeenCalledWith(7)
+      expect(pillIds(wrapper)).toEqual(['discover-pill-similar', 'discover-pill-readers'])
+      expect(wrapper.get('[data-testid="discover-pill-readers"]').text()).toBe('Readers Also Enjoyed')
+      // The library's own shelf stays the one that opens first.
+      expect(wrapper.get('[data-testid="discover-pill-similar"]').attributes('aria-pressed')).toBe('true')
+
+      await openReaders(wrapper)
+
+      expect(coverLinks(wrapper)).toEqual(['https://www.goodreads.com/book/show/gr1', 'https://www.goodreads.com/book/show/gr2'])
+      expect(wrapper.find('[data-testid="carousel"]').exists()).toBe(false)
+      expect(mocks.requestBookSimilar).not.toHaveBeenCalled()
+    })
+
+    it('asks Goodreads only when the reader says to, then shows what came back', async () => {
+      mocks.fetchBookSimilar.mockResolvedValue({ state: 'not_fetched', canFetch: true, books: [] })
+      mocks.requestBookSimilar.mockResolvedValue({ state: 'ready', canFetch: true, books: [outside('1', 'Hyperion')] })
+      const wrapper = mountRow()
+      await flushPromises()
+      await openReaders(wrapper)
+
+      expect(coverLinks(wrapper)).toEqual([])
+      expect(mocks.requestBookSimilar).not.toHaveBeenCalled()
+
+      await wrapper.get('[data-testid="discover-readers-ask"]').trigger('click')
+      await flushPromises()
+
+      expect(mocks.requestBookSimilar).toHaveBeenCalledWith(7)
+      expect(coverLinks(wrapper)).toEqual(['https://www.goodreads.com/book/show/gr1'])
+    })
+
+    it('keeps the tab open on the answer when Goodreads has no such book', async () => {
+      mocks.fetchBookSimilar.mockResolvedValue({ state: 'not_fetched', canFetch: true, books: [] })
+      mocks.requestBookSimilar.mockResolvedValue({ state: 'unmatched', canFetch: true, books: [] })
+      const wrapper = mountRow()
+      await flushPromises()
+      await openReaders(wrapper)
+
+      await wrapper.get('[data-testid="discover-readers-ask"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="discover-readers-shelf"]').text()).toBe('Goodreads has no match for this book.')
+      expect(pillIds(wrapper)).toContain('discover-pill-readers')
+    })
+
+    it('says when Goodreads did not answer and lets the reader try again', async () => {
+      mocks.fetchBookSimilar.mockResolvedValue({ state: 'not_fetched', canFetch: true, books: [] })
+      mocks.requestBookSimilar.mockRejectedValueOnce(new Error('503'))
+      mocks.requestBookSimilar.mockResolvedValueOnce({ state: 'ready', canFetch: true, books: [outside('1', 'Hyperion')] })
+      const wrapper = mountRow()
+      await flushPromises()
+      await openReaders(wrapper)
+
+      await wrapper.get('[data-testid="discover-readers-ask"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="discover-readers-failed"]').text()).toBe('Goodreads did not answer. Try again in a moment.')
+      expect(wrapper.get('[data-testid="discover-readers-ask"]').attributes('disabled')).toBeUndefined()
+
+      await wrapper.get('[data-testid="discover-readers-ask"]').trigger('click')
+      await flushPromises()
+
+      expect(coverLinks(wrapper)).toHaveLength(1)
+    })
+
+    it.each([
+      ['Goodreads has no such book', { state: 'unmatched', canFetch: true, books: [] }],
+      ['everything on the list is already owned', { state: 'ready', canFetch: true, books: [] }],
+      ['Goodreads is turned off and nothing is stored', { state: 'not_fetched', canFetch: false, books: [] }],
+    ] as Array<[string, DiscoveryBookSimilar]>)('has no such tab when %s', async (_name, answer) => {
+      mocks.fetchBookSimilar.mockResolvedValue(answer)
+      const wrapper = mountRow()
+      await flushPromises()
+
+      expect(pillIds(wrapper)).toEqual(['discover-pill-similar'])
+    })
+
+    it('leaves the tab out, and the page working, when its answer cannot be read', async () => {
+      mocks.fetchBookSimilar.mockRejectedValue(new Error('500'))
+      const wrapper = mountRow()
+      await flushPromises()
+
+      expect(pillIds(wrapper)).toEqual(['discover-pill-similar'])
+      expect(wrapper.get('[data-testid="carousel"]').text()).toBe('1')
+    })
+
+    it('asks nothing about a magazine issue', async () => {
+      const wrapper = mountRow({ magazine: true })
+      await flushPromises()
+
+      expect(mocks.fetchBookSimilar).not.toHaveBeenCalled()
+      expect(pillIds(wrapper)).toEqual(['discover-pill-similar'])
+    })
+
+    it('opens on it when the library has nothing else to show for the book', async () => {
+      mocks.api.mockImplementation(async () => response([]))
+      mocks.fetchBookSimilar.mockResolvedValue({ state: 'ready', canFetch: true, books: [outside('1', 'Hyperion')] })
+      const wrapper = mountRow()
+      await flushPromises()
+
+      expect(pillIds(wrapper)).toEqual(['discover-pill-readers'])
+      expect(wrapper.get('[data-testid="discover-pill-readers"]').attributes('aria-pressed')).toBe('true')
+      expect(coverLinks(wrapper)).toHaveLength(1)
+    })
+
+    it('starts over for the next book, dropping a late answer about the one before', async () => {
+      let answerFirst: (value: DiscoveryBookSimilar) => void = () => undefined
+      mocks.fetchBookSimilar.mockImplementation((bookId) =>
+        bookId === 7
+          ? new Promise<DiscoveryBookSimilar>((resolve) => (answerFirst = resolve))
+          : Promise.resolve({ state: 'ready', canFetch: true, books: [outside('2', 'Foundation')] }),
+      )
+      const wrapper = mountRow()
+      await flushPromises()
+
+      await wrapper.setProps({ bookId: 8 })
+      await flushPromises()
+      answerFirst({ state: 'ready', canFetch: true, books: [outside('1', 'Hyperion'), outside('3', 'Neuromancer')] })
+      await flushPromises()
+      await openReaders(wrapper)
+
+      expect(coverLinks(wrapper)).toEqual(['https://www.goodreads.com/book/show/gr2'])
     })
   })
 })

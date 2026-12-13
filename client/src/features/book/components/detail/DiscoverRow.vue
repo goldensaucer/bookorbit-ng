@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { BookOpen, User, Sparkles, ChevronLeft, ChevronRight, Layers, Plus } from '@lucide/vue'
+import { BookOpen, User, Sparkles, ChevronLeft, ChevronRight, Compass, Layers, Plus } from '@lucide/vue'
 
 import type { BookRecommendation, SeriesBookRecommendation } from '@bookorbit/types'
 import { api } from '@/lib/api'
 import BookCarousel from '@/features/book/components/detail/BookCarousel.vue'
 import EditionsTable from '@/features/book/components/link/EditionsTable.vue'
 import type { EditionEntry } from '@/features/book/lib/book-editions'
+import DiscoverReadersShelf from '@/features/discover/components/DiscoverReadersShelf.vue'
+import { useBookSimilar } from '@/features/discover/composables/useBookSimilar'
 import { formatNumber } from '@/i18n/formatters'
 
 type FetchedSection = 'series' | 'author' | 'similar'
-type Section = 'editions' | FetchedSection
+/** `readers` is what Goodreads readers of this book also enjoyed that is not in the library. */
+type Section = 'editions' | FetchedSection | 'readers'
 
 const props = withDefaults(
   defineProps<{
@@ -65,10 +68,17 @@ const activeSection = ref<Section | null>(null)
 const seriesCarouselRef = ref<InstanceType<typeof BookCarousel> | null>(null)
 const authorCarouselRef = ref<InstanceType<typeof BookCarousel> | null>(null)
 const similarCarouselRef = ref<InstanceType<typeof BookCarousel> | null>(null)
+const readersShelfRef = ref<InstanceType<typeof DiscoverReadersShelf> | null>(null)
+
+const readers = useBookSimilar(
+  () => props.bookId,
+  () => !props.magazine,
+)
 
 const activeCarouselRef = computed(() => {
   if (activeSection.value === 'series') return seriesCarouselRef.value
   if (activeSection.value === 'author') return authorCarouselRef.value
+  if (activeSection.value === 'readers') return readersShelfRef.value
   return similarCarouselRef.value
 })
 
@@ -97,6 +107,7 @@ const availablePills = computed<Section[]>(() => {
   if (filteredSeriesBooks.value.length > 0) pills.push('series')
   if (authorBooks.value.length > 0) pills.push('author')
   if (filteredSimilar.value.length > 0) pills.push('similar')
+  if (readers.offered.value) pills.push('readers')
   return pills
 })
 
@@ -105,6 +116,7 @@ const pillLabels = computed<Record<Section, string>>(() => ({
   series: props.magazine ? t('book.detail.discover.moreIssues') : t('book.detail.discover.moreInSeries'),
   author: t('book.detail.discover.byAuthor'),
   similar: props.magazine ? t('book.detail.discover.similarMagazines') : t('book.detail.discover.similarBooks'),
+  readers: t('book.detail.discover.readersAlsoEnjoyed'),
 }))
 
 const pillIcons: Record<Section, typeof BookOpen> = {
@@ -112,6 +124,7 @@ const pillIcons: Record<Section, typeof BookOpen> = {
   series: BookOpen,
   author: User,
   similar: Sparkles,
+  readers: Compass,
 }
 
 async function fetchSection(section: FetchedSection) {
@@ -140,7 +153,7 @@ async function fetchSection(section: FetchedSection) {
 
 async function selectSection(section: Section) {
   activeSection.value = section
-  if (section !== 'editions') await fetchSection(section)
+  if (section !== 'editions' && section !== 'readers') await fetchSection(section)
 }
 
 function setPillRef(section: Section, element: unknown) {
@@ -177,6 +190,16 @@ function handleScroll(direction: 'left' | 'right') {
   activeCarouselRef.value?.scroll(direction)
 }
 
+function handleAskReaders() {
+  void readers.ask()
+}
+
+/** The library's own shelves come first; the readers' shelf opens by itself only when it is all there is. */
+function firstShelf(): Section | null {
+  const local = (['series', 'author', 'similar'] as const).find((s) => booksForSection(s).length > 0)
+  return local ?? (readers.offered.value ? 'readers' : null)
+}
+
 async function initSection() {
   if (hasEditions.value) activeSection.value = 'editions'
   const candidates: FetchedSection[] = []
@@ -185,7 +208,7 @@ async function initSection() {
   candidates.push('similar')
   await Promise.all(candidates.map((s) => fetchSection(s)))
   // A tab picked while the shelves loaded, or the Editions tab, stays.
-  if (activeSection.value === null) activeSection.value = candidates.find((s) => booksForSection(s).length > 0) ?? null
+  if (activeSection.value === null) activeSection.value = firstShelf()
 }
 
 onMounted(initSection)
@@ -208,8 +231,14 @@ watch(
 watch(hasEditions, (has) => {
   if (has && activeSection.value === null) activeSection.value = 'editions'
   if (!has && activeSection.value === 'editions') {
-    activeSection.value = (['series', 'author', 'similar'] as const).find((s) => booksForSection(s).length > 0) ?? null
+    activeSection.value = firstShelf()
   }
+})
+
+// Its answer can arrive after the library's shelves have all come back empty, and it goes when a book has nothing to offer.
+watch(readers.offered, (offered) => {
+  if (offered && activeSection.value === null && !Object.values(loading.value).some(Boolean)) activeSection.value = 'readers'
+  if (!offered && activeSection.value === 'readers') activeSection.value = firstShelf()
 })
 
 const hasAnyContent = computed(() => availablePills.value.length > 0 || Object.values(loading.value).some(Boolean))
@@ -218,14 +247,18 @@ const editionCount = computed(() => formatNumber(props.editions.length))
 
 <template>
   <div v-if="hasAnyContent" :class="flush ? 'flex h-full min-h-0 flex-col' : 'mt-8 pt-6 border-t border-border'">
-    <div class="flex items-center justify-between mb-4">
-      <div class="inline-flex items-center gap-1 rounded-lg bg-muted/55 p-1">
+    <div class="mb-4 flex items-center justify-between gap-2">
+      <!-- Four tabs are wider than a phone, so the bar scrolls sideways there instead of wrapping its labels. -->
+      <div
+        class="inline-flex min-w-0 items-center gap-1 overflow-x-auto rounded-lg bg-muted/55 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        data-testid="discover-pills"
+      >
         <button
           v-for="pill in availablePills"
           :key="pill"
           :ref="(element) => setPillRef(pill, element)"
           type="button"
-          class="flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           :class="
             activeSection === pill
               ? 'bg-background text-foreground shadow-sm ring-1 ring-border'
@@ -245,7 +278,7 @@ const editionCount = computed(() => formatNumber(props.editions.length))
         </button>
       </div>
 
-      <div v-if="activeSection === 'editions'" class="flex items-center">
+      <div v-if="activeSection === 'editions'" class="flex shrink-0 items-center">
         <button
           v-if="canAddEdition"
           type="button"
@@ -258,7 +291,7 @@ const editionCount = computed(() => formatNumber(props.editions.length))
           <span class="max-sm:hidden">{{ t('book.editions.table.add') }}</span>
         </button>
       </div>
-      <div v-else class="flex items-center gap-1">
+      <div v-else class="flex shrink-0 items-center gap-1">
         <button
           class="h-6 w-6 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
           @click="handleScroll('left')"
@@ -315,6 +348,16 @@ const editionCount = computed(() => formatNumber(props.editions.length))
           :books="booksForSection('similar')"
           :loading="loading.similar"
           :show-header="false"
+        />
+        <DiscoverReadersShelf
+          v-else-if="activeSection === 'readers'"
+          ref="readersShelfRef"
+          :size="size"
+          :books="readers.books.value"
+          :state="readers.state.value"
+          :asking="readers.asking.value"
+          :ask-failed="readers.askFailed.value"
+          @ask="handleAskReaders"
         />
       </div>
     </Transition>

@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { hash } from 'bcryptjs';
 import { and, eq } from 'drizzle-orm';
-import type { DiscoveryOverview, DiscoveryRunStatus } from '@bookorbit/types';
+import type { DiscoveryBookSimilar, DiscoveryOverview, DiscoveryRunStatus } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
 import type { DiscoverySimilarBook } from '../src/db/schema';
@@ -322,5 +322,109 @@ describe('Discovery (docker e2e)', { timeout: TIMEOUT }, () => {
     expect(body.lastOutcome).toBe('blocked');
     expect(body.seeds).toEqual({ total: 3, used: 1, pending: 1, unmatched: 1 });
     expect(titles(body)).toContain('Hyperion');
+  });
+
+  describe('for one book', () => {
+    function bookSimilar(method: 'GET' | 'POST', bookId: number | string, token?: string) {
+      return call(method, `/books/${bookId}/similar`, token);
+    }
+
+    async function stored(bookId: number, token: string): Promise<DiscoveryBookSimilar> {
+      const response = await bookSimilar('GET', bookId, token);
+      expect(response.statusCode).toBe(200);
+      return response.json();
+    }
+
+    it('needs a signed-in reader and a numeric book id', async () => {
+      expect((await bookSimilar('GET', dune)).statusCode).toBe(401);
+      expect((await bookSimilar('POST', dune)).statusCode).toBe(401);
+      expect((await bookSimilar('GET', 'abc', reader.token)).statusCode).toBe(400);
+      expect((await bookSimilar('POST', 'abc', reader.token)).statusCode).toBe(400);
+    });
+
+    it('answers from what a refresh stored, leaving out what each reader already has', async () => {
+      findWorkId.mockClear();
+      fetchSimilar.mockClear();
+
+      const forReader = await stored(dune, reader.token);
+      const forWide = await stored(dune, wide.token);
+
+      expect(forReader).toMatchObject({ state: 'ready', canFetch: true });
+      // Hyperion and its sequel are in the reader's library; Foundation is in one only `wide` can open.
+      expect(forReader.books.map((entry) => entry.title)).toEqual(['Foundation', 'Neuromancer', 'Dune Messiah']);
+      expect(forReader.books[0]).toEqual({
+        workId: FOUNDATION.workId,
+        goodreadsBookId: FOUNDATION.bookId,
+        title: 'Foundation',
+        author: 'Isaac Asimov',
+        coverUrl: FOUNDATION.imageUrl,
+        rating: 4.2,
+        ratingsCount: 90_000,
+        pageCount: 400,
+        description: 'About Foundation.',
+      });
+      expect(forWide.books.map((entry) => entry.title)).toEqual(['Neuromancer', 'Dune Messiah']);
+      expect(findWorkId).not.toHaveBeenCalled();
+      expect(fetchSimilar).not.toHaveBeenCalled();
+    });
+
+    it('leaves out a book the reader dismissed from Discover', async () => {
+      await call('POST', '/dismissals', reader.token, { workId: NEUROMANCER.workId, title: 'Neuromancer' });
+      try {
+        expect((await stored(dune, reader.token)).books.map((entry) => entry.title)).toEqual(['Foundation', 'Dune Messiah']);
+        expect((await stored(dune, wide.token)).books.map((entry) => entry.title)).toContain('Neuromancer');
+      } finally {
+        await call('DELETE', '/dismissals', reader.token);
+      }
+    });
+
+    it('asks Goodreads only on request, and remembers a book it does not have', async () => {
+      findWorkId.mockClear();
+
+      expect(await stored(hyperion, reader.token)).toEqual({ state: 'not_fetched', canFetch: true, books: [] });
+      expect(findWorkId).not.toHaveBeenCalled();
+
+      const asked = await bookSimilar('POST', hyperion, reader.token);
+
+      expect(asked.statusCode).toBe(200);
+      expect(asked.json()).toEqual({ state: 'unmatched', canFetch: true, books: [] });
+      expect(findWorkId).toHaveBeenCalledTimes(1);
+      expect(findWorkId).toHaveBeenCalledWith({ title: 'Hyperion', author: 'Dan Simmons', isbn: null });
+      expect((await stored(hyperion, stranger.token)).state).toBe('unmatched');
+      expect((await bookSimilar('POST', hyperion, stranger.token)).statusCode).toBe(200);
+      expect(findWorkId).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not found for a magazine issue or a book in a library the reader cannot open', async () => {
+      const hiddenBook = await createBook(hidden, `Hidden Book ${RUN}`, 'Hidden Author');
+      const issue = await createBook(magazines, `Wired ${RUN}`, 'Wired');
+
+      expect((await bookSimilar('GET', hiddenBook, reader.token)).statusCode).toBe(404);
+      expect((await bookSimilar('POST', hiddenBook, reader.token)).statusCode).toBe(404);
+      expect((await bookSimilar('GET', issue, reader.token)).statusCode).toBe(404);
+      expect((await bookSimilar('GET', 2_000_000_000, reader.token)).statusCode).toBe(404);
+      expect((await stored(hiddenBook, wide.token)).state).toBe('not_fetched');
+    });
+
+    it('answers 503 and stores nothing when Goodreads does not answer', async () => {
+      const blockedBook = await createBook(main, `Blocked Solo ${RUN}`, 'Someone Else');
+
+      expect((await bookSimilar('POST', blockedBook, reader.token)).statusCode).toBe(503);
+      expect((await stored(blockedBook, reader.token)).state).toBe('not_fetched');
+    });
+
+    it('refuses to ask while the Goodreads provider is turned off, and still shows what is stored', async () => {
+      const providerConfig = ctx.app.get(ProviderConfigService);
+      const real = await providerConfig.getConfig();
+      const off = vi.spyOn(providerConfig, 'getConfig').mockResolvedValue({ ...real, goodreads: { ...real.goodreads, enabled: false } });
+      try {
+        expect((await bookSimilar('POST', hyperion, reader.token)).statusCode).toBe(409);
+        const body = await stored(dune, reader.token);
+        expect(body).toMatchObject({ state: 'ready', canFetch: false });
+        expect(body.books).toHaveLength(3);
+      } finally {
+        off.mockRestore();
+      }
+    });
   });
 });

@@ -8,6 +8,12 @@ export const SCROLLER_TYPE = {
   UP_NEXT_IN_SERIES: "up-next-in-series",
   RANDOM: "random",
   SMART_SCOPE: "smart-scope",
+  /**
+   * Books the reader does not have, from Discover. It is a shelf so it can be placed, moved and
+   * removed like the others, but it holds no library books: clients fill it from `GET /discovery`,
+   * and the scroller routes answer it with an empty list.
+   */
+  SUGGESTED: "suggested",
 } as const;
 
 export type ScrollerType = (typeof SCROLLER_TYPE)[keyof typeof SCROLLER_TYPE];

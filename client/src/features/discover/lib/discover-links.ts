@@ -1,21 +1,21 @@
 import type { RouteLocationRaw } from 'vue-router'
-import type { DiscoverySuggestion } from '@bookorbit/types'
+import type { DiscoveryBook, DiscoverySuggestion } from '@bookorbit/types'
 
-export function goodreadsUrl(suggestion: Pick<DiscoverySuggestion, 'goodreadsBookId'>): string {
-  return `https://www.goodreads.com/book/show/${encodeURIComponent(suggestion.goodreadsBookId)}`
+export function goodreadsUrl(book: Pick<DiscoveryBook, 'goodreadsBookId'>): string {
+  return `https://www.goodreads.com/book/show/${encodeURIComponent(book.goodreadsBookId)}`
 }
 
 /** Hardcover has no id for a Goodreads book, so the link is a search for it there. */
-export function hardcoverSearchUrl(suggestion: Pick<DiscoverySuggestion, 'title' | 'author'>): string {
-  const query = [suggestion.title, suggestion.author].filter(Boolean).join(' ')
+export function hardcoverSearchUrl(book: Pick<DiscoveryBook, 'title' | 'author'>): string {
+  const query = [book.title, book.author].filter(Boolean).join(' ')
   return `https://hardcover.app/search?q=${encodeURIComponent(query)}`
 }
 
 /** Opens the request search already looking for the book. */
-export function requestRoute(suggestion: Pick<DiscoverySuggestion, 'title' | 'author'>): RouteLocationRaw {
+export function requestRoute(book: Pick<DiscoveryBook, 'title' | 'author'>): RouteLocationRaw {
   return {
     name: 'book-requests',
-    query: { tab: 'search', title: suggestion.title, ...(suggestion.author ? { author: suggestion.author } : {}) },
+    query: { tab: 'search', title: book.title, ...(book.author ? { author: book.author } : {}) },
   }
 }
 

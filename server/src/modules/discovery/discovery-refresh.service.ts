@@ -8,13 +8,8 @@ import { DiscoveryHardcoverShelfService } from './discovery-hardcover-shelf.serv
 import { DiscoveryProfileService } from './discovery-profile.service';
 import { DiscoveryRepository } from './discovery.repository';
 import { GoodreadsSimilarClient } from './goodreads-similar.client';
+import { listIsStale, lookupNeedsAsking } from './lib/discovery-freshness';
 import type { DiscoverySeed } from './lib/discovery-seeds';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** A book Goodreads had no match for is asked about again after this long, in case it has been added. */
-const LOOKUP_RETRY_MS = 30 * DAY_MS;
-/** Reader lists drift slowly, so a stored one is read again only after this long. */
-const LIST_MAX_AGE_MS = 90 * DAY_MS;
 
 const IDLE: DiscoveryRunStatus = { running: false, phase: null, done: 0, total: 0 };
 
@@ -26,10 +21,6 @@ interface Run {
 interface RunCounters {
   lookups: number;
   lists: number;
-}
-
-function olderThan(date: Date, ms: number): boolean {
-  return Date.now() - date.getTime() > ms;
 }
 
 /**
@@ -108,10 +99,7 @@ export class DiscoveryRefreshService implements OnModuleDestroy {
 
   private async resolveWorks(seeds: DiscoverySeed[], run: Run, counters: RunCounters): Promise<DiscoveryRunOutcome> {
     const known = new Map((await this.repo.findLookups(seeds.map((seed) => seed.key))).map((row) => [row.lookupKey, row]));
-    const pending = seeds.filter((seed) => {
-      const row = known.get(seed.key);
-      return !row || (row.workId === null && olderThan(row.checkedAt, LOOKUP_RETRY_MS));
-    });
+    const pending = seeds.filter((seed) => lookupNeedsAsking(known.get(seed.key)));
     this.enter(run, 'lookups', pending.length);
 
     for (const seed of pending) {
@@ -132,7 +120,7 @@ export class DiscoveryRefreshService implements OnModuleDestroy {
     const stored = new Map((await this.repo.findSimilarLists(workIds)).map((row) => [row.workId, row]));
     const pending = workIds.filter((workId) => {
       const list = stored.get(workId);
-      return !list || olderThan(list.fetchedAt, LIST_MAX_AGE_MS);
+      return !list || listIsStale(list);
     });
     this.enter(run, 'lists', pending.length);
 

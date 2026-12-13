@@ -1,7 +1,8 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post } from '@nestjs/common';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
+import { DiscoveryBookService } from './discovery-book.service';
 import { DiscoveryRefreshService } from './discovery-refresh.service';
 import { DiscoveryService } from './discovery.service';
 import { DISCOVERY_WORK_ID_PATTERN, DismissSuggestionDto } from './dto/dismiss-suggestion.dto';
@@ -12,6 +13,7 @@ export class DiscoveryController {
   constructor(
     private readonly service: DiscoveryService,
     private readonly refreshService: DiscoveryRefreshService,
+    private readonly bookService: DiscoveryBookService,
   ) {}
 
   @Get()
@@ -28,6 +30,18 @@ export class DiscoveryController {
   @HttpCode(HttpStatus.ACCEPTED)
   refresh(@CurrentUser() user: RequestUser) {
     return this.refreshService.start(user);
+  }
+
+  @Get('books/:bookId/similar')
+  bookSimilar(@CurrentUser() user: RequestUser, @Param('bookId', ParseIntPipe) bookId: number) {
+    return this.bookService.getSimilar(user, bookId);
+  }
+
+  /** Asks Goodreads about one book, on the reader's request. Answers once it has, so it can take a few seconds. */
+  @Post('books/:bookId/similar')
+  @HttpCode(HttpStatus.OK)
+  fetchBookSimilar(@CurrentUser() user: RequestUser, @Param('bookId', ParseIntPipe) bookId: number) {
+    return this.bookService.fetchSimilar(user, bookId);
   }
 
   @Post('dismissals')

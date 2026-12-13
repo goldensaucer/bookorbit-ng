@@ -159,6 +159,7 @@ export class DashboardService {
         return this.dashboardRepo.countWantToReadBooks(accessibleLibraryIds, user.id, contentFilters);
       case ScrollerType.UP_NEXT_IN_SERIES:
       case ScrollerType.RANDOM:
+      case ScrollerType.SUGGESTED:
         return null;
     }
   }
@@ -229,6 +230,9 @@ export class DashboardService {
         return this.dashboardRepo.findUpNextInSeriesBookIds(accessibleLibraryIds, user.id, clampedLimit, contentFilters, options);
       case ScrollerType.RANDOM:
         return this.dashboardRepo.findRandomBookIds(accessibleLibraryIds, user.id, clampedLimit, contentFilters, options);
+      // Suggestions are books no library holds, so there are none to select. See `SCROLLER_TYPE.SUGGESTED`.
+      case ScrollerType.SUGGESTED:
+        return [];
     }
   }
 }

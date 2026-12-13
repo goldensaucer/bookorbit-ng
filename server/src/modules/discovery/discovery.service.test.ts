@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DiscoverySimilarBook } from '../../db/schema';
+import { DiscoveryLibraryService } from './discovery-library.service';
 import { DiscoveryService } from './discovery.service';
 import { BookIdentityIndex } from './lib/discovery-keys';
 import type { DiscoverySeed } from './lib/discovery-seeds';
@@ -24,7 +25,13 @@ const user = { id: 4, isSuperuser: false } as any;
 const scope = { userId: 4, libraryIds: [1], contentFilters: undefined };
 
 function makeService() {
-  return new DiscoveryService(repo as any, profiles as any, refresh as any, shelves as any, userBookStatus as any);
+  return new DiscoveryService(
+    repo as any,
+    profiles as any,
+    refresh as any,
+    shelves as any,
+    new DiscoveryLibraryService(repo as any, userBookStatus as any),
+  );
 }
 
 function seed(key: string, extra: Partial<DiscoverySeed> = {}): DiscoverySeed {

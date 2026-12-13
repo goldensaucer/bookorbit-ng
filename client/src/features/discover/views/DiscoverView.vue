@@ -4,13 +4,12 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { Compass, RefreshCw } from '@lucide/vue'
-import { Permission, type DiscoverySuggestion } from '@bookorbit/types'
+import type { DiscoverySuggestion } from '@bookorbit/types'
 import PageTitleRow from '@/components/page-header/PageTitleRow.vue'
-import { usePermissions } from '@/features/auth/composables/usePermissions'
-import { useBookRequestVisibility } from '@/features/book-requests/composables/useBookRequestVisibility'
 import { formatNumber, formatRelativeTimeFromNow } from '@/i18n/formatters'
 import DiscoverStatus from '../components/DiscoverStatus.vue'
 import DiscoverSuggestionCard from '../components/DiscoverSuggestionCard.vue'
+import { useCanRequestBooks } from '../composables/useCanRequestBooks'
 import { useDiscover } from '../composables/useDiscover'
 import { DISCOVER_FILTERS, matchesFilter, type DiscoverFilter } from '../lib/discover-links'
 
@@ -18,13 +17,11 @@ const TOGGLE =
   'inline-flex h-7 items-center gap-1.5 rounded-xs px-2.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
 
 const { t } = useI18n()
-const { hasPermission } = usePermissions()
-const { showBookRequests } = useBookRequestVisibility()
+const canRequest = useCanRequestBooks()
 const { overview, loading, failed, run, open, load, refresh, dismiss, restore, restoreAll } = useDiscover()
 
 const filter = ref<DiscoverFilter>('all')
 
-const canRequest = computed(() => hasPermission(Permission.BookRequestAccess) && showBookRequests.value)
 const suggestions = computed(() => overview.value?.suggestions ?? [])
 const shown = computed(() => suggestions.value.filter((suggestion) => matchesFilter(suggestion, filter.value)))
 const filterCounts = computed<Record<DiscoverFilter, number>>(() => {

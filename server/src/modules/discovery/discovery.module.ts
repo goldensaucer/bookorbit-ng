@@ -3,8 +3,10 @@ import { Module } from '@nestjs/common';
 import { HardcoverModule } from '../hardcover/hardcover.module';
 import { MetadataPreferencesModule } from '../metadata-preferences/metadata-preferences.module';
 import { UserBookStatusModule } from '../user-book-status/user-book-status.module';
+import { DiscoveryBookService } from './discovery-book.service';
 import { DiscoveryController } from './discovery.controller';
 import { DiscoveryHardcoverShelfService } from './discovery-hardcover-shelf.service';
+import { DiscoveryLibraryService } from './discovery-library.service';
 import { DiscoveryProfileService } from './discovery-profile.service';
 import { DiscoveryRefreshService } from './discovery-refresh.service';
 import { DiscoveryRepository } from './discovery.repository';
@@ -20,7 +22,9 @@ import { GoodreadsSimilarClient } from './goodreads-similar.client';
     DiscoveryHardcoverShelfService,
     GoodreadsSimilarClient,
     DiscoveryRefreshService,
+    DiscoveryLibraryService,
     DiscoveryService,
+    DiscoveryBookService,
   ],
 })
 export class DiscoveryModule {}

@@ -9,18 +9,16 @@ import {
 } from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
-import { UserBookStatusService } from '../user-book-status/user-book-status.service';
 import { DiscoveryHardcoverShelfService } from './discovery-hardcover-shelf.service';
+import { DiscoveryLibraryService } from './discovery-library.service';
 import { DiscoveryProfileService, type ReadingProfile } from './discovery-profile.service';
 import { DiscoveryRefreshService } from './discovery-refresh.service';
-import { DiscoveryRepository, type DiscoveryScope } from './discovery.repository';
-import { BookIdentityIndex, titleForms } from './lib/discovery-keys';
+import { DiscoveryRepository } from './discovery.repository';
+import { toDiscoveryBook } from './lib/discovery-book';
 import { rankSuggestions, type RankSeed, type RankedSuggestion } from './lib/discovery-rank';
 
 /** Ranked a little past the limit, so suggestions that turn out to be read library books can drop out. */
 const RANK_HEADROOM = 20;
-/** Library books looked at when telling which suggestions are already owned. */
-const LIBRARY_MATCH_LIMIT = 3_000;
 
 interface SeedTally {
   seeds: RankSeed[];
@@ -36,7 +34,7 @@ export class DiscoveryService {
     private readonly profiles: DiscoveryProfileService,
     private readonly refresh: DiscoveryRefreshService,
     private readonly shelves: DiscoveryHardcoverShelfService,
-    private readonly userBookStatus: UserBookStatusService,
+    private readonly library: DiscoveryLibraryService,
   ) {}
 
   /**
@@ -59,7 +57,10 @@ export class DiscoveryService {
       isRead: (title, author) => profile.read.find(title, author) !== undefined,
       limit: DISCOVERY_SUGGESTION_LIMIT + RANK_HEADROOM,
     });
-    const owned = await this.findLibraryCopies(profile.scope, ranked);
+    const owned = await this.library.findCopies(
+      profile.scope,
+      ranked.map((entry) => entry.book),
+    );
 
     const suggestions = ranked
       .filter((entry) => owned.get(entry.book.workId)?.readStatus !== 'read')
@@ -119,51 +120,10 @@ export class DiscoveryService {
     return tally;
   }
 
-  /** The library book that is each suggestion, where the viewer has one, with their status on it. */
-  private async findLibraryCopies(scope: DiscoveryScope, ranked: RankedSuggestion[]): Promise<Map<string, DiscoveryLibraryBook>> {
-    const copies = new Map<string, DiscoveryLibraryBook>();
-    if (ranked.length === 0) return copies;
-
-    const titles = ranked.flatMap(({ book }) => {
-      const stem = book.title.split(/\s*[:;]\s+/)[0] ?? book.title;
-      return stem === book.title ? [book.title] : [book.title, stem];
-    });
-    const authorNames = ranked.flatMap(({ book }) => (book.author ? [book.author] : []));
-    const rows = await this.repo.findLibraryBooksByTitleOrAuthor(scope, titles, authorNames, LIBRARY_MATCH_LIMIT);
-    if (rows.length === 0) return copies;
-
-    const library = new BookIdentityIndex<number>();
-    for (const row of rows) {
-      library.add(row.title, row.authors, row.bookId);
-      if (row.subtitle && titleForms(row.subtitle).full) library.add(`${row.title}: ${row.subtitle}`, row.authors, row.bookId);
-    }
-
-    const matched = new Map<string, number>();
-    for (const { book } of ranked) {
-      const bookId = library.find(book.title, book.author);
-      if (bookId !== undefined) matched.set(book.workId, bookId);
-    }
-    if (matched.size === 0) return copies;
-
-    const statuses = await this.userBookStatus.findByBookIds(scope.userId, [...new Set(matched.values())]);
-    for (const [workId, bookId] of matched) {
-      copies.set(workId, { id: bookId, readStatus: statuses.get(bookId)?.status ?? null });
-    }
-    return copies;
-  }
-
   private toSuggestion(entry: RankedSuggestion, libraryBook: DiscoveryLibraryBook | null, profile: ReadingProfile): DiscoverySuggestion {
     const { book } = entry;
     return {
-      workId: book.workId,
-      goodreadsBookId: book.bookId,
-      title: book.title,
-      author: book.author,
-      coverUrl: book.imageUrl,
-      rating: book.rating,
-      ratingsCount: book.ratingsCount,
-      pageCount: book.pageCount,
-      description: book.description,
+      ...toDiscoveryBook(book),
       becauseOf: entry.becauseOf,
       becauseOfCount: entry.becauseOfCount,
       libraryBook,

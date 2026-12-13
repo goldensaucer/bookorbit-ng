@@ -11,6 +11,7 @@ import { useLibraries } from '@/features/library/composables/useLibraries'
 import PageTitleRow from '@/components/page-header/PageTitleRow.vue'
 import DashboardScroller from '@/features/dashboard/components/DashboardScroller.vue'
 import DashboardSettingsSheet from '@/features/dashboard/components/DashboardSettingsSheet.vue'
+import DashboardSuggestionsShelf from '@/features/dashboard/components/DashboardSuggestionsShelf.vue'
 import DashboardWelcome from '@/features/dashboard/components/DashboardWelcome.vue'
 import DashboardWidgetRow from '@/features/dashboard/components/DashboardWidgetRow.vue'
 import { SHELF_LAYOUT, useDashboardConfig } from '@/features/dashboard/composables/useDashboardConfig'
@@ -164,7 +165,16 @@ onUnmounted(() => {
           <DashboardWidgetRow :key="`widgets-${dashboardRevision}`" class="animate-fade-up" />
           <div v-if="enabledScrollers.length > 0" :class="shelfLayoutClass">
             <template v-for="(shelf, index) in shelves" :key="`${dashboardRevision}-${shelf.key}`">
+              <DashboardSuggestionsShelf
+                v-if="shelf.type === 'suggested'"
+                :title="shelf.title"
+                :limit="shelf.limit"
+                :rows="shelf.rows"
+                class="min-w-0 animate-fade-up"
+                :style="{ animationDelay: `${index * 100}ms` }"
+              />
               <DashboardScroller
+                v-else
                 :type="shelf.type"
                 :title="shelf.title"
                 :limit="shelf.limit"

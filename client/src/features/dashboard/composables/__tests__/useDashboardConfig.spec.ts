@@ -195,16 +195,17 @@ describe('useDashboardConfig', () => {
     expect(DEFAULT_SCROLLERS.map((scroller) => [scroller.type, scroller.label, scroller.enabled, scroller.order])).toEqual([
       ['recently-added', 'Recently Added', true, 1],
       ['random', 'Discover Something New', true, 2],
-      ['continue-reading', 'Continue Reading', true, 3],
-      ['continue-listening', 'Continue Listening', true, 4],
-      ['want-to-read', 'Want to Read', false, 5],
-      ['up-next-in-series', 'Up Next in Series', false, 6],
+      ['suggested', 'Suggested for You', true, 3],
+      ['continue-reading', 'Continue Reading', true, 4],
+      ['continue-listening', 'Continue Listening', true, 5],
+      ['want-to-read', 'Want to Read', false, 6],
+      ['up-next-in-series', 'Up Next in Series', false, 7],
     ])
 
     addScroller('smart-scope')
 
-    expect(scrollers.value).toHaveLength(7)
-    expect(DEFAULT_SCROLLERS).toHaveLength(6)
+    expect(scrollers.value).toHaveLength(8)
+    expect(DEFAULT_SCROLLERS).toHaveLength(7)
   })
 
   it('drops stored shelves of a type this client no longer has and never writes them back', async () => {
@@ -416,7 +417,7 @@ describe('useDashboardConfig', () => {
     const { DEFAULT_SCROLLERS, useDashboardConfig } = await import('../useDashboardConfig')
     const { scrollers, addScroller } = useDashboardConfig()
 
-    expect(DEFAULT_SCROLLERS.map((scroller) => scroller.rows)).toEqual([1, 1, 1, 1, 1, 1])
+    expect(DEFAULT_SCROLLERS.map((scroller) => scroller.rows)).toEqual([1, 1, 1, 1, 1, 1, 1])
 
     addScroller('random')
 

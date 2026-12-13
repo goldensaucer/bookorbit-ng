@@ -1,4 +1,4 @@
-import type { DiscoveryOverview, DiscoveryRunStatus, DismissDiscoverySuggestionPayload } from '@bookorbit/types'
+import type { DiscoveryBookSimilar, DiscoveryOverview, DiscoveryRunStatus, DismissDiscoverySuggestionPayload } from '@bookorbit/types'
 import { api } from '@/lib/api'
 
 async function readJson<T>(res: Response, what: string): Promise<T> {
@@ -37,4 +37,14 @@ export async function restoreDiscoverySuggestion(workId: string): Promise<void> 
 
 export async function restoreAllDiscoverySuggestions(): Promise<void> {
   expectOk(await api('/api/v1/discovery/dismissals', { method: 'DELETE' }), 'discovery restore all')
+}
+
+/** What is stored about one book's readers. Sends nothing to Goodreads. */
+export async function fetchBookSimilar(bookId: number, signal?: AbortSignal): Promise<DiscoveryBookSimilar> {
+  return readJson(await api(`/api/v1/discovery/books/${bookId}/similar`, { signal }), 'discovery book similar')
+}
+
+/** Has the server ask Goodreads about one book. Answers once it has, which takes a few seconds. */
+export async function requestBookSimilar(bookId: number): Promise<DiscoveryBookSimilar> {
+  return readJson(await api(`/api/v1/discovery/books/${bookId}/similar`, { method: 'POST' }), 'discovery book similar request')
 }

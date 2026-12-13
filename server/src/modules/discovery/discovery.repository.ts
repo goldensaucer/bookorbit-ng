@@ -55,6 +55,12 @@ export interface LibraryBookRow {
   authors: string[];
 }
 
+export interface LookupBookRow {
+  title: string | null;
+  authors: string[];
+  isbn: string | null;
+}
+
 export interface WorkLookupRow {
   lookupKey: string;
   workId: string | null;
@@ -185,6 +191,40 @@ export class DiscoveryRepository {
     return rows.flatMap((row) =>
       row.title ? [{ bookId: row.bookId, title: row.title, subtitle: row.subtitle, authors: parseNames(row.authors) }] : [],
     );
+  }
+
+  /**
+   * One book the viewer can open, as the text a Goodreads lookup needs. Null for a magazine issue
+   * and for a book outside their libraries or content filters.
+   */
+  async findBookForLookup(scope: DiscoveryScope, bookId: number): Promise<LookupBookRow | null> {
+    if (scope.libraryIds !== null && scope.libraryIds.length === 0) return null;
+    const contentFilters = scope.contentFilters ? buildContentFilterClauses(scope.contentFilters, this.db) : [];
+
+    const [row] = await this.db
+      .select({
+        title: bookMetadata.title,
+        authors: sql<unknown>`(
+          select json_agg(${authors.name} order by ${bookAuthors.displayOrder})
+          from ${bookAuthors} inner join ${authors} on ${authors.id} = ${bookAuthors.authorId}
+          where ${bookAuthors.bookId} = ${books.id}
+        )`,
+        isbn: sql<string | null>`coalesce(${bookMetadata.isbn13}, ${bookMetadata.isbn10})`,
+      })
+      .from(books)
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(
+        and(
+          eq(books.id, bookId),
+          scope.libraryIds === null ? undefined : inArray(books.libraryId, scope.libraryIds),
+          ne(libraries.contentType, 'magazines'),
+          ...contentFilters,
+        ),
+      )
+      .limit(1);
+
+    return row ? { title: row.title, authors: parseNames(row.authors), isbn: row.isbn } : null;
   }
 
   async findLookups(keys: string[]): Promise<WorkLookupRow[]> {

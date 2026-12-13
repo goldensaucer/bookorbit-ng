@@ -18,9 +18,9 @@ export type DiscoveryLibraryBook = {
   readStatus: ReadStatus | null;
 };
 
-/** A book other readers of the viewer's finished books also enjoyed. */
-export type DiscoverySuggestion = {
-  /** The Goodreads work id: one suggestion per work, whatever the edition. */
+/** A book as Goodreads describes it, taken from a "readers also enjoyed" list. */
+export type DiscoveryBook = {
+  /** The Goodreads work id: one entry per work, whatever the edition. */
   workId: string;
   goodreadsBookId: string;
   title: string;
@@ -32,6 +32,10 @@ export type DiscoverySuggestion = {
   pageCount: number | null;
   /** Plain text, shortened. */
   description: string | null;
+};
+
+/** A book other readers of the viewer's finished books also enjoyed. */
+export type DiscoverySuggestion = DiscoveryBook & {
   /** The finished books whose readers enjoyed this one, strongest first, three at most. */
   becauseOf: DiscoverySeedRef[];
   /** How many finished books point at this one, `becauseOf` included. */
@@ -79,6 +83,21 @@ export type DiscoveryOverview = {
   goodreadsEnabled: boolean;
   hardcover: DiscoveryHardcoverState;
   dismissedCount: number;
+};
+
+/**
+ * How far Goodreads has been asked about one library book. `not_fetched`: not yet. `unmatched`: it
+ * was asked and names no such book. `ready`: its reader list is stored.
+ */
+export const DISCOVERY_BOOK_SIMILAR_STATES = ["ready", "not_fetched", "unmatched"] as const;
+export type DiscoveryBookSimilarState = (typeof DISCOVERY_BOOK_SIMILAR_STATES)[number];
+
+/** What readers of one library book also enjoyed, leaving out what the viewer already has, finished or dismissed. */
+export type DiscoveryBookSimilar = {
+  state: DiscoveryBookSimilarState;
+  /** False while the server's Goodreads metadata provider is turned off, when nothing new can be asked. */
+  canFetch: boolean;
+  books: DiscoveryBook[];
 };
 
 export type DismissDiscoverySuggestionPayload = {

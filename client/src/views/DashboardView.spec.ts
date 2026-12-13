@@ -6,6 +6,7 @@ import type { Library, SmartScope } from '@bookorbit/types'
 import DashboardView from './DashboardView.vue'
 import DashboardScroller from '@/features/dashboard/components/DashboardScroller.vue'
 import DashboardSettingsSheet from '@/features/dashboard/components/DashboardSettingsSheet.vue'
+import DashboardSuggestionsShelf from '@/features/dashboard/components/DashboardSuggestionsShelf.vue'
 import DashboardWelcome from '@/features/dashboard/components/DashboardWelcome.vue'
 import DashboardWidgetRow from '@/features/dashboard/components/DashboardWidgetRow.vue'
 
@@ -191,6 +192,19 @@ describe('DashboardView library loading states', () => {
     // A shelf snapshots its fetch limit on setup, so the row count has to be part
     // of the key or three rows would re-flow the books fetched for one.
     expect(after.element).not.toBe(before)
+  })
+
+  it('gives the suggestions shelf its own component, since it holds no library books', async () => {
+    mocks.libraries.value = [{ id: 7 } as Library]
+    mocks.librariesLoaded.value = true
+    mocks.scrollers = ref([
+      { id: '1', type: 'recently-added', label: 'Recently Added', enabled: true, order: 1, limit: 20, rows: 1 },
+      { id: '2', type: 'suggested', label: 'Suggested for You', enabled: true, order: 2, limit: 12, rows: 2 },
+    ]) as Ref<never[]>
+    wrapper = await mountView()
+
+    expect(wrapper.findAllComponents(DashboardScroller).map((shelf) => shelf.props('type'))).toEqual(['recently-added'])
+    expect(wrapper.getComponent(DashboardSuggestionsShelf).props()).toMatchObject({ limit: 12, rows: 2 })
   })
 
   it('moves from the error state to dashboard content after a successful retry', async () => {
