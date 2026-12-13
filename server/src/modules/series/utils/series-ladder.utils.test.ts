@@ -51,6 +51,8 @@ describe('buildVolumeLadder', () => {
       { members: [member(1, '1'), member(2, 'x')], expected: 3 },
       { members: [member(1, '0'), member(2, '2')], expected: null },
       { members: [member(1, '1'), member(2, '1.5'), member(3, '2')], expected: null },
+      { members: [member(1, '1'), member(2, '2.0'), member(3, '4')], expected: null },
+      { members: [member(1, '1.0'), member(2, '2')], expected: 4 },
     ];
 
     for (const { members, expected } of cases) {
@@ -60,6 +62,27 @@ describe('buildVolumeLadder', () => {
       expect(gapsFromLadder).toEqual(computeSeriesGaps(indices, members.length, expected));
       expect(ladder.gaps).toEqual(computeSeriesGaps(indices, members.length, expected));
     }
+  });
+
+  it('puts a number written with a zero fraction on its whole-numbered rung', () => {
+    const ladder = build([member(1, '4', 'read'), member(2, '5.0'), member(3, '6.00')]);
+
+    expect(ladder.volumes.map((v) => v.index)).toEqual([4, 5, 6]);
+    expect(marks(ladder)).toBe('read,unread,unread');
+    expect(ladder.gaps).toEqual([]);
+    expect(ladder.next).toMatchObject({ bookId: 2, index: '5.0' });
+  });
+
+  it('still keeps a half-numbered extra off the rungs', () => {
+    const ladder = build([member(1, '3'), member(2, '3.5'), member(3, '3.05'), member(4, '5')]);
+
+    expect(ladder.volumes.map((v) => v.index)).toEqual([3, 4, 5, null, null]);
+    expect(ladder.gaps).toEqual([4]);
+  });
+
+  it('trusts a provider total when a volume is numbered with a zero fraction', () => {
+    expect(computeSeriesGaps(['1', '2.0'], 2, 3)).toEqual([3]);
+    expect(computeSeriesGaps(['1', '2.5'], 2, 3)).toEqual([]);
   });
 
   it('runs the ladder from one when a provider total can be trusted', () => {

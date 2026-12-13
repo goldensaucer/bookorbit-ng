@@ -37,7 +37,7 @@ describe('Series gaps book filter (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
   let reader!: TestUserSession;
   let admin!: TestUserSession;
 
-  const seriesIds = { gapped: 0, complete: 0, split: 0, shortOfTotal: 0, lone: 0 };
+  const seriesIds = { gapped: 0, complete: 0, split: 0, shortOfTotal: 0, lone: 0, wholeAsDecimal: 0, gappedAsDecimal: 0 };
   const booksBySeries = new Map<number, number[]>();
   let gappedFirst = 0;
   let splitMiddle = 0;
@@ -151,6 +151,13 @@ describe('Series gaps book filter (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
 
     seriesIds.lone = await createSeries('Lone');
     await seedBook(shelf, seriesIds.lone, 'Lone 2', '2');
+
+    // Files write volume two as `2` or `2.0`; either fills the rung, with a trusted total or without.
+    seriesIds.wholeAsDecimal = await createSeries('Whole as decimal', 3);
+    for (const index of ['1', '2.0', '3']) await seedBook(shelf, seriesIds.wholeAsDecimal, `Decimal ${index}`, index);
+
+    seriesIds.gappedAsDecimal = await createSeries('Gapped as decimal');
+    for (const index of ['1.0', '2.5', '3.00']) await seedBook(shelf, seriesIds.gappedAsDecimal, `Decimal gap ${index}`, index);
   });
 
   afterAll(async () => {
@@ -159,7 +166,7 @@ describe('Series gaps book filter (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
 
   it('keeps the books of the series the Gaps tab lists, judged on the libraries the reader can see', async () => {
     const bookIds = await filteredBookIds(reader.accessToken, group(HAS_GAPS));
-    const expected = booksOf(seriesIds.gapped, seriesIds.split, seriesIds.shortOfTotal).filter((id) => id !== splitMiddle);
+    const expected = booksOf(seriesIds.gapped, seriesIds.split, seriesIds.shortOfTotal, seriesIds.gappedAsDecimal).filter((id) => id !== splitMiddle);
 
     expect(bookIds).toEqual(expected);
     expect(seriesOfBooks(bookIds)).toEqual(await gapsTabSeriesIds(reader.accessToken));
@@ -168,13 +175,13 @@ describe('Series gaps book filter (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () =
   it('lets a volume the asker can see fill the gap', async () => {
     const bookIds = await filteredBookIds(admin.accessToken, group(HAS_GAPS));
 
-    expect(bookIds).toEqual(booksOf(seriesIds.gapped, seriesIds.shortOfTotal));
+    expect(bookIds).toEqual(booksOf(seriesIds.gapped, seriesIds.shortOfTotal, seriesIds.gappedAsDecimal));
     expect(seriesOfBooks(bookIds)).toEqual(await gapsTabSeriesIds(admin.accessToken));
   });
 
   it('judges a series on the library being browsed, as the Series page does for that library', async () => {
     const bookIds = await filteredBookIds(admin.accessToken, group(HAS_GAPS), shelf.libraryId);
-    const expected = booksOf(seriesIds.gapped, seriesIds.split, seriesIds.shortOfTotal).filter((id) => id !== splitMiddle);
+    const expected = booksOf(seriesIds.gapped, seriesIds.split, seriesIds.shortOfTotal, seriesIds.gappedAsDecimal).filter((id) => id !== splitMiddle);
 
     expect(bookIds).toEqual(expected);
     expect(seriesOfBooks(bookIds)).toEqual(await gapsTabSeriesIds(admin.accessToken, shelf.libraryId));

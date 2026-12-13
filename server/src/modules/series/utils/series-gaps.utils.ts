@@ -44,11 +44,20 @@ function collectMissing(integerIndices: number[], from: number, to: number): num
   return gaps;
 }
 
+/**
+ * The whole number an index names, or null for a half-numbered extra such as 3.5. Files write
+ * volume five as `5` or as `5.0`, and the label is kept as written, so a zero fraction has to count
+ * as the whole number here or the volume would be reported missing while it sits on the shelf.
+ */
+export function wholeIndexOf(index: string): number | null {
+  const match = /^(\d+)(?:\.0+)?$/.exec(index);
+  if (!match) return null;
+  const whole = Number(match[1]);
+  return Number.isSafeInteger(whole) ? whole : null;
+}
+
 export function toIntegerIndices(indices: string[]): number[] {
-  return indices
-    .filter((idx) => /^\d+$/.test(idx))
-    .map((idx) => Number(idx))
-    .filter(Number.isSafeInteger);
+  return indices.map(wholeIndexOf).filter((index): index is number => index !== null);
 }
 
 /**

@@ -2,7 +2,7 @@ import type { SeriesGapPosition, SeriesIndex, SeriesUnit, SeriesVolumeSlot, Seri
 import { SERIES_VOLUME_SLOT_LIMIT, isUnplacedInSeries, seriesRunOf, seriesUnitClass } from '@bookorbit/types';
 
 import type { SeriesMemberRow, SeriesVolumeMember } from '../series.repository';
-import { computeSeriesClassGaps, computeSeriesGaps, hasOnlyChapters, resolveLadderRange, splitSeriesRuns } from './series-gaps.utils';
+import { computeSeriesClassGaps, computeSeriesGaps, hasOnlyChapters, resolveLadderRange, splitSeriesRuns, wholeIndexOf } from './series-gaps.utils';
 
 export type SeriesVolumeCounts = {
   ownedVolumeCount: number;
@@ -31,12 +31,6 @@ function memberStatus(status: string | null): SeriesVolumeStatus {
   return 'unread';
 }
 
-function integerIndexOf(value: string | null): number | null {
-  if (value === null || !/^\d+$/.test(value)) return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? parsed : null;
-}
-
 type GroupedRun<T> = {
   run: string | null;
   gaps: number[];
@@ -58,7 +52,7 @@ function groupRun<T extends SeriesVolumeMember>(
   const unnumbered: T[] = [];
 
   for (const member of members) {
-    const index = integerIndexOf(member.seriesIndex);
+    const index = member.seriesIndex === null ? null : wholeIndexOf(member.seriesIndex);
     if (index === null || !range || index < range.from || index > range.to) {
       unnumbered.push(member);
       continue;
