@@ -7,15 +7,21 @@ import { ArrowRight, ChevronLeft, ChevronRight, Compass, RefreshCw } from '@luci
 
 import DiscoverCoverCard from '@/features/discover/components/DiscoverCoverCard.vue'
 import { useCanRequestBooks } from '@/features/discover/composables/useCanRequestBooks'
+import { useDiscoverGroupShelf, type DiscoverGroupKind } from '@/features/discover/composables/useDiscoverGroupShelf'
 import { useDiscoverShelf } from '@/features/discover/composables/useDiscoverShelf'
 import { formatNumber } from '@/i18n/formatters'
 import { MIN_SHELF_ROWS, chunkIntoBands, effectiveShelfRows, shelfBookLimit } from '../lib/shelf-rows'
 
-/** The dashboard shelf of Discover suggestions the reader does not have. Unlike the other shelves it holds no library books. */
+/**
+ * A dashboard shelf of Discover suggestions the reader does not have. Unlike the other shelves it
+ * holds no library books. With `group` it is about one finished book or one genre: the one in that
+ * place among the shelves of its kind, which also names it.
+ */
 const props = defineProps<{
   title: string
   limit?: number
   rows?: number
+  group?: { kind: DiscoverGroupKind; position: number }
 }>()
 
 const DEFAULT_BOOKS_PER_ROW = 20
@@ -29,7 +35,24 @@ const { sm } = useBreakpoints(breakpointsTailwind)
 
 const shelfRows = computed(() => effectiveShelfRows(props.rows ?? MIN_SHELF_ROWS, !sm.value))
 const bookLimit = computed(() => shelfBookLimit(props.limit ?? DEFAULT_BOOKS_PER_ROW, shelfRows.value))
-const { books, emptyReason, loading, failed, load } = useDiscoverShelf(bookLimit)
+// A shelf keeps its kind for as long as it is mounted: the dashboard keys each one by its type.
+const groupShelf = props.group ? useDiscoverGroupShelf(props.group.kind, () => props.group?.position ?? 0, bookLimit) : null
+const { books, emptyReason, loading, failed, load } = groupShelf ?? useDiscoverShelf(bookLimit)
+
+const heading = computed(() => {
+  const subject = groupShelf?.subject.value
+  if (!subject) return props.title
+  return props.group?.kind === 'because-you-read'
+    ? t('discover.shelf.becauseYouRead', { title: subject })
+    : t('discover.shelf.suggestedGenre', { genre: subject })
+})
+
+const emptyMessage = computed(() => {
+  const reason = emptyReason.value
+  if (!reason) return ''
+  if (reason !== 'noGroup') return t(`discover.shelf.empty.${reason}`)
+  return props.group?.kind === 'because-you-read' ? t('discover.shelf.empty.noBook') : t('discover.shelf.empty.noGenre')
+})
 
 const bands = computed(() => chunkIntoBands(books.value, shelfRows.value))
 const skeletonBands = computed(() => Array.from({ length: shelfRows.value }, () => Array.from({ length: SKELETONS_PER_BAND })))
@@ -67,7 +90,9 @@ function coverAnimationDelay(index: number): string {
         <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/50">
           <Compass :size="14" class="text-foreground" aria-hidden="true" />
         </div>
-        <h2 class="truncate text-[15px] font-bold tracking-tight">{{ title }}</h2>
+        <h2 class="min-w-0 text-[15px] font-bold tracking-tight max-sm:line-clamp-2 max-sm:leading-tight sm:truncate" :title="heading">
+          {{ heading }}
+        </h2>
         <span
           v-if="!loading && !failed && books.length > 0"
           class="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-bold tabular-nums text-foreground"
@@ -133,7 +158,7 @@ function coverAnimationDelay(index: number): string {
       <div class="flex h-12 w-12 animate-scale-in items-center justify-center rounded-full bg-muted">
         <Compass :size="20" class="text-muted-foreground" aria-hidden="true" />
       </div>
-      <p class="max-w-md text-sm text-muted-foreground">{{ t(`discover.shelf.empty.${emptyReason}`) }}</p>
+      <p class="max-w-md text-sm text-muted-foreground">{{ emptyMessage }}</p>
       <RouterLink
         v-if="emptyReason === 'notLookedUp'"
         :to="DISCOVER_ROUTE"

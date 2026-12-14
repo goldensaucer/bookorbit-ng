@@ -20,7 +20,8 @@ import { rankSuggestions, type RankSeed, type RankedSuggestion } from './lib/dis
 /** Ranked a little past the limit, so suggestions that turn out to be read library books can drop out. */
 const RANK_HEADROOM = 20;
 
-interface SeedTally {
+export interface SeedTally {
+  /** The seeds whose reader lists are stored, strongest first. */
   seeds: RankSeed[];
   used: number;
   pending: number;
@@ -92,7 +93,7 @@ export class DiscoveryService {
   }
 
   /** Pairs the strongest seeds with their stored reader lists, and counts those still without one. */
-  private async tallySeeds(profile: ReadingProfile): Promise<SeedTally> {
+  async tallySeeds(profile: ReadingProfile): Promise<SeedTally> {
     const chosen = profile.seeds.slice(0, DISCOVERY_SEED_LIMIT);
     const lookups = new Map((await this.repo.findLookups(chosen.map((seed) => seed.key))).map((row) => [row.lookupKey, row.workId]));
     const workIds = [...new Set([...lookups.values()].flatMap((workId) => (workId ? [workId] : [])))];

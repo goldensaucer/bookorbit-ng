@@ -14,6 +14,14 @@ export const SCROLLER_TYPE = {
    * and the scroller routes answer it with an empty list.
    */
   SUGGESTED: "suggested",
+  /**
+   * What readers of one finished book also enjoyed, and what readers of the finished books in one
+   * genre did. Like `suggested` they hold no library books: clients fill them from
+   * `GET /discovery/shelves`, the first shelf of a kind with the first entry, the second with the
+   * next, and the scroller routes answer them with an empty list.
+   */
+  BECAUSE_YOU_READ: "because-you-read",
+  SUGGESTED_GENRE: "suggested-genre",
 } as const;
 
 export type ScrollerType = (typeof SCROLLER_TYPE)[keyof typeof SCROLLER_TYPE];

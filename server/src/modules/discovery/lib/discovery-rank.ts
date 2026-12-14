@@ -65,7 +65,7 @@ function familiarityFactor(book: DiscoverySimilarBook): number {
 }
 
 /** One seed per work, the heaviest, keeping a link to the library book when any of them has one. */
-function uniqueSeeds(seeds: readonly RankSeed[]): RankSeed[] {
+export function uniqueSeeds(seeds: readonly RankSeed[]): RankSeed[] {
   const byWork = new Map<string, RankSeed>();
   for (const seed of seeds) {
     const existing = byWork.get(seed.workId);

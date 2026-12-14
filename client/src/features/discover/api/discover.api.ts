@@ -1,4 +1,10 @@
-import type { DiscoveryBookSimilar, DiscoveryOverview, DiscoveryRunStatus, DismissDiscoverySuggestionPayload } from '@bookorbit/types'
+import type {
+  DiscoveryBookSimilar,
+  DiscoveryOverview,
+  DiscoveryRunStatus,
+  DiscoveryShelves,
+  DismissDiscoverySuggestionPayload,
+} from '@bookorbit/types'
 import { api } from '@/lib/api'
 
 async function readJson<T>(res: Response, what: string): Promise<T> {
@@ -12,6 +18,11 @@ function expectOk(res: Response, what: string): void {
 
 export async function fetchDiscoveryOverview(signal?: AbortSignal): Promise<DiscoveryOverview> {
   return readJson(await api('/api/v1/discovery', { signal }), 'discovery overview')
+}
+
+/** The reader's suggestions grouped by finished book and by genre. Sends nothing to Goodreads. */
+export async function fetchDiscoveryShelves(signal?: AbortSignal): Promise<DiscoveryShelves> {
+  return readJson(await api('/api/v1/discovery/shelves', { signal }), 'discovery shelves')
 }
 
 export async function fetchDiscoveryStatus(signal?: AbortSignal): Promise<DiscoveryRunStatus> {

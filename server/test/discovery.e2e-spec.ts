@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { hash } from 'bcryptjs';
 import { and, eq } from 'drizzle-orm';
-import type { DiscoveryBookSimilar, DiscoveryOverview, DiscoveryRunStatus } from '@bookorbit/types';
+import type { DiscoveryBookSimilar, DiscoveryOverview, DiscoveryRunStatus, DiscoveryShelves } from '@bookorbit/types';
 
 import * as schema from '../src/db/schema';
 import type { DiscoverySimilarBook } from '../src/db/schema';
@@ -34,6 +34,10 @@ const FALL = similar(1, 'The Fall of Hyperion', 'Dan Simmons');
 const FOUNDATION = similar(2, 'Foundation', 'Isaac Asimov');
 const NEUROMANCER = similar(3, 'Neuromancer', 'William Gibson');
 const MESSIAH = similar(4, 'Dune Messiah', 'Frank Herbert');
+
+/** What the stand-in Goodreads knows: a work for a title, and a reader list for a work. */
+const WORKS = new Map<string, string>([['Dune', DUNE_WORK]]);
+const LISTS = new Map<string, DiscoverySimilarBook[]>([[DUNE_WORK, [HYPERION, FALL, FOUNDATION, NEUROMANCER, MESSIAH]]]);
 
 describe('Discovery (docker e2e)', { timeout: TIMEOUT }, () => {
   let ctx: E2EContext;
@@ -149,15 +153,12 @@ describe('Discovery (docker e2e)', { timeout: TIMEOUT }, () => {
     goodreads = ctx.app.get(GoodreadsSimilarClient);
     findWorkId = vi.spyOn(goodreads, 'findWorkId').mockImplementation((query: WorkLookupQuery): Promise<GoodreadsAnswer<string | null>> => {
       if (query.title.startsWith('Blocked')) return Promise.resolve({ outcome: 'blocked' });
-      return Promise.resolve({ outcome: 'ok', value: query.title === 'Dune' ? DUNE_WORK : null });
+      return Promise.resolve({ outcome: 'ok', value: WORKS.get(query.title) ?? null });
     });
-    fetchSimilar = vi
-      .spyOn(goodreads, 'fetchSimilar')
-      .mockImplementation((workId: string): Promise<GoodreadsAnswer<DiscoverySimilarBook[]>> =>
-        Promise.resolve(
-          workId === DUNE_WORK ? { outcome: 'ok', value: [HYPERION, FALL, FOUNDATION, NEUROMANCER, MESSIAH] } : { outcome: 'unavailable' },
-        ),
-      );
+    fetchSimilar = vi.spyOn(goodreads, 'fetchSimilar').mockImplementation((workId: string): Promise<GoodreadsAnswer<DiscoverySimilarBook[]>> => {
+      const list = LISTS.get(workId);
+      return Promise.resolve(list ? { outcome: 'ok', value: list } : { outcome: 'unavailable' });
+    });
   });
 
   afterAll(async () => {
@@ -425,6 +426,102 @@ describe('Discovery (docker e2e)', { timeout: TIMEOUT }, () => {
       } finally {
         off.mockRestore();
       }
+    });
+  });
+
+  describe('grouped for shelves', () => {
+    const CRIME = `Crime ${RUN}`;
+    const FIRST = `Shelf Seed One ${RUN}`;
+    const SECOND = `Shelf Seed Two ${RUN}`;
+    const firstList = Array.from({ length: 5 }, (_, index) => similar(20 + index, `After One ${index} ${RUN}`, `Shelf Author A${index}`));
+    const secondList = Array.from({ length: 5 }, (_, index) => similar(30 + index, `After Two ${index} ${RUN}`, `Shelf Author B${index}`));
+    let shelver: { id: number; token: string };
+    let first: number;
+
+    async function shelves(token: string): Promise<DiscoveryShelves> {
+      const response = await call('GET', '/shelves', token);
+      expect(response.statusCode).toBe(200);
+      return response.json();
+    }
+
+    beforeAll(async () => {
+      shelver = await createUser([main.libraryId]);
+      first = await createBook(main, FIRST, 'Shelf Seed Author');
+      const second = await createBook(main, SECOND, 'Another Seed Author');
+      const untagged = await createBook(main, `Shelf Seed Three ${RUN}`, 'Third Seed Author');
+      // In the reader's library already, so no shelf offers it.
+      await createBook(main, firstList[1].title, 'Shelf Author A1');
+
+      const [genre] = await ctx.db.insert(schema.genres).values({ name: CRIME }).returning({ id: schema.genres.id });
+      await ctx.db.insert(schema.bookGenres).values([
+        { bookId: first, genreId: genre.id },
+        { bookId: second, genreId: genre.id },
+      ]);
+      await addRead(shelver.id, first, '2026-11-20', 5);
+      await addRead(shelver.id, second, '2026-06-01');
+      await addRead(shelver.id, untagged, '2026-01-05');
+
+      WORKS.set(FIRST, `${RUN}91`).set(SECOND, `${RUN}92`);
+      LISTS.set(`${RUN}91`, firstList).set(`${RUN}92`, secondList);
+    });
+
+    it('needs a signed-in reader', async () => {
+      expect((await call('GET', '/shelves')).statusCode).toBe(401);
+    });
+
+    it('counts finished books and has no shelves before anything has been looked up', async () => {
+      expect(await shelves(shelver.token)).toEqual({ becauseYouRead: [], suggestedGenres: [], finishedCount: 3, lastRefreshedAt: null });
+    });
+
+    it('makes a shelf for each finished book and each genre, of books the reader does not have', async () => {
+      await refreshAndWait(shelver.token);
+      findWorkId.mockClear();
+      fetchSimilar.mockClear();
+
+      const body = await shelves(shelver.token);
+
+      expect(body.finishedCount).toBe(3);
+      expect(body.lastRefreshedAt).not.toBeNull();
+      expect(body.becauseYouRead.map((shelf) => shelf.seed.title)).toEqual([FIRST, SECOND]);
+      expect(body.becauseYouRead[0]?.seed.bookId).toBe(first);
+      expect(body.becauseYouRead[0]?.books.map((book) => book.title)).toEqual([0, 2, 3, 4].map((index) => firstList[index].title));
+      expect(body.becauseYouRead[1]?.books.map((book) => book.title)).toEqual(secondList.map((book) => book.title));
+      expect(body.becauseYouRead[1]?.books[0]).toEqual({
+        workId: secondList[0].workId,
+        goodreadsBookId: secondList[0].bookId,
+        title: secondList[0].title,
+        author: 'Shelf Author B0',
+        coverUrl: null,
+        rating: 4.2,
+        ratingsCount: 90_000,
+        pageCount: 400,
+        description: `About ${secondList[0].title}.`,
+      });
+
+      // The genre comes from the library's own tags; the finished book without one counts for none.
+      expect(body.suggestedGenres.map((shelf) => shelf.genre)).toEqual([CRIME]);
+      const genreTitles = body.suggestedGenres[0]?.books.map((book) => book.title) ?? [];
+      expect([...genreTitles].sort()).toEqual([...firstList.filter((_, index) => index !== 1), ...secondList].map((book) => book.title).sort());
+      // The better rated, later read leads its genre's shelf.
+      expect(genreTitles[0]).toBe(firstList[0].title);
+
+      expect(findWorkId).not.toHaveBeenCalled();
+      expect(fetchSimilar).not.toHaveBeenCalled();
+    });
+
+    it('leaves out a book the reader dismissed, for that reader only', async () => {
+      await call('POST', '/dismissals', shelver.token, { workId: secondList[2].workId, title: secondList[2].title });
+      try {
+        const body = await shelves(shelver.token);
+        expect(body.becauseYouRead[1]?.books.map((book) => book.title)).not.toContain(secondList[2].title);
+        expect(body.suggestedGenres[0]?.books.map((book) => book.title)).not.toContain(secondList[2].title);
+      } finally {
+        await call('DELETE', '/dismissals', shelver.token);
+      }
+    });
+
+    it('has none of them for a reader who has finished nothing', async () => {
+      expect(await shelves(stranger.token)).toEqual({ becauseYouRead: [], suggestedGenres: [], finishedCount: 0, lastRefreshedAt: null });
     });
   });
 });

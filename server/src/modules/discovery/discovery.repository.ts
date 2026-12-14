@@ -10,6 +10,7 @@ import * as schema from '../../db/schema';
 import {
   authors,
   bookAuthors,
+  bookGenres,
   bookMetadata,
   books,
   discoveryDismissals,
@@ -17,6 +18,7 @@ import {
   discoverySimilarLists,
   discoveryUserState,
   discoveryWorkLookups,
+  genres,
   libraries,
   readingAttempts,
   userBookRatings,
@@ -225,6 +227,24 @@ export class DiscoveryRepository {
       .limit(1);
 
     return row ? { title: row.title, authors: parseNames(row.authors), isbn: row.isbn } : null;
+  }
+
+  /** The genres each of these books carries. The ids are the caller's to scope: a reader's own finished books. */
+  async findGenresByBookIds(bookIds: number[]): Promise<Map<number, string[]>> {
+    const byBook = new Map<number, string[]>();
+    if (bookIds.length === 0) return byBook;
+    const rows = await this.db
+      .select({ bookId: bookGenres.bookId, name: genres.name })
+      .from(bookGenres)
+      .innerJoin(genres, eq(genres.id, bookGenres.genreId))
+      .where(inArray(bookGenres.bookId, bookIds))
+      .orderBy(bookGenres.bookId, genres.name);
+    for (const row of rows) {
+      const names = byBook.get(row.bookId);
+      if (names) names.push(row.name);
+      else byBook.set(row.bookId, [row.name]);
+    }
+    return byBook;
   }
 
   async findLookups(keys: string[]): Promise<WorkLookupRow[]> {

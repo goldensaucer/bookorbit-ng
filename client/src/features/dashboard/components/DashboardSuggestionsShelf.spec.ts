@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
-import type { DiscoveryOverview, DiscoverySuggestion } from '@bookorbit/types'
+import type { DiscoveryBook, DiscoveryOverview, DiscoveryShelves, DiscoverySuggestion } from '@bookorbit/types'
 
 const mocks = vi.hoisted(() => ({
   fetchDiscoveryOverview: vi.fn<() => Promise<DiscoveryOverview>>(),
+  fetchDiscoveryShelves: vi.fn<() => Promise<DiscoveryShelves>>(),
   startDiscoveryRefresh: vi.fn<() => Promise<unknown>>(),
   wide: { value: true },
 }))
 
 vi.mock('@/features/discover/api/discover.api', () => ({
   fetchDiscoveryOverview: mocks.fetchDiscoveryOverview,
+  fetchDiscoveryShelves: mocks.fetchDiscoveryShelves,
   startDiscoveryRefresh: mocks.startDiscoveryRefresh,
 }))
 
@@ -59,13 +61,44 @@ function overview(patch: Partial<DiscoveryOverview> = {}): DiscoveryOverview {
   }
 }
 
-async function mountShelf(props: { limit?: number; rows?: number } = {}) {
+type ShelfGroup = { kind: 'because-you-read' | 'suggested-genre'; position: number }
+
+const mounted: Array<{ unmount: () => void }> = []
+
+async function mountShelf(props: { title?: string; limit?: number; rows?: number; group?: ShelfGroup } = {}) {
   const wrapper = mount(DashboardSuggestionsShelf, {
     props: { title: 'Suggested for You', ...props },
     global: { stubs: { RouterLink: RouterLinkStub } },
   })
+  mounted.push(wrapper)
   await flushPromises()
   return wrapper
+}
+
+function groupBooks(prefix: string, count: number): DiscoveryBook[] {
+  return Array.from({ length: count }, (_, index) => {
+    const {
+      becauseOf: _because,
+      becauseOfCount: _count,
+      libraryBook: _copy,
+      onHardcoverWantToRead: _wanted,
+      ...book
+    } = suggestion(`${prefix}${index + 1}`)
+    return book
+  })
+}
+
+function groupShelves(patch: Partial<DiscoveryShelves> = {}): DiscoveryShelves {
+  return {
+    becauseYouRead: [
+      { seed: { title: 'Dune', bookId: 11 }, books: groupBooks('d', 5) },
+      { seed: { title: 'Emma', bookId: null }, books: groupBooks('e', 4) },
+    ],
+    suggestedGenres: [{ genre: 'Crime', books: groupBooks('c', 6) }],
+    finishedCount: 9,
+    lastRefreshedAt: '2026-12-01T10:00:00.000Z',
+    ...patch,
+  }
 }
 
 function cardLinks(wrapper: Awaited<ReturnType<typeof mountShelf>>) {
@@ -78,8 +111,11 @@ function many(count: number): DiscoverySuggestion[] {
 
 describe('DashboardSuggestionsShelf', () => {
   beforeEach(() => {
+    // The grouped shelves share what they loaded for as long as one of them is mounted.
+    for (const wrapper of mounted.splice(0)) wrapper.unmount()
     mocks.wide.value = true
     mocks.fetchDiscoveryOverview.mockReset().mockResolvedValue(overview())
+    mocks.fetchDiscoveryShelves.mockReset().mockResolvedValue(groupShelves())
     mocks.startDiscoveryRefresh.mockReset()
   })
 
@@ -175,5 +211,101 @@ describe('DashboardSuggestionsShelf', () => {
 
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     expect(cardLinks(wrapper)).toHaveLength(2)
+  })
+
+  describe('about one finished book or one genre', () => {
+    it('names the finished book and shows what its readers also enjoyed', async () => {
+      const wrapper = await mountShelf({ title: 'Because You Read', group: { kind: 'because-you-read', position: 0 } })
+
+      expect(wrapper.get('h2').text()).toBe('Because You Read Dune')
+      expect(wrapper.get('h2').attributes('title')).toBe('Because You Read Dune')
+      expect(cardLinks(wrapper)).toHaveLength(5)
+      expect(cardLinks(wrapper)[0]).toBe('https://www.goodreads.com/book/show/grd1')
+      expect(wrapper.get('h2 + span').text()).toBe('5')
+      expect(wrapper.text()).toContain('Not in your library')
+    })
+
+    it('names the genre on a genre shelf', async () => {
+      const wrapper = await mountShelf({ title: 'Suggested by Genre', group: { kind: 'suggested-genre', position: 0 } })
+
+      expect(wrapper.get('h2').text()).toBe('Suggested Crime for You')
+      expect(cardLinks(wrapper)).toHaveLength(6)
+    })
+
+    it('gives the second shelf of a kind the next book, from the same request', async () => {
+      const first = await mountShelf({ title: 'Because You Read', group: { kind: 'because-you-read', position: 0 } })
+      const second = await mountShelf({ title: 'Because You Read', group: { kind: 'because-you-read', position: 1 } })
+      const genre = await mountShelf({ title: 'Suggested by Genre', group: { kind: 'suggested-genre', position: 0 } })
+
+      expect([first, second, genre].map((wrapper) => wrapper.get('h2').text())).toEqual([
+        'Because You Read Dune',
+        'Because You Read Emma',
+        'Suggested Crime for You',
+      ])
+      expect(mocks.fetchDiscoveryOverview).not.toHaveBeenCalled()
+      expect(mocks.startDiscoveryRefresh).not.toHaveBeenCalled()
+    })
+
+    it('fills shelves that appear together from one request', async () => {
+      const wrappers = [0, 1].map((position) =>
+        mount(DashboardSuggestionsShelf, {
+          props: { title: 'Because You Read', group: { kind: 'because-you-read' as const, position } },
+          global: { stubs: { RouterLink: RouterLinkStub } },
+        }),
+      )
+      mounted.push(...wrappers)
+      await flushPromises()
+
+      expect(mocks.fetchDiscoveryShelves).toHaveBeenCalledTimes(1)
+      expect(wrappers.map((wrapper) => wrapper.get('h2').text())).toEqual(['Because You Read Dune', 'Because You Read Emma'])
+    })
+
+    it('holds as many books as its rows allow', async () => {
+      mocks.fetchDiscoveryShelves.mockResolvedValue(groupShelves({ suggestedGenres: [{ genre: 'Crime', books: groupBooks('c', 30) }] }))
+
+      const wrapper = await mountShelf({ title: 'Suggested by Genre', limit: 4, rows: 2, group: { kind: 'suggested-genre', position: 0 } })
+
+      expect(cardLinks(wrapper)).toHaveLength(8)
+      expect(wrapper.findAll('[data-testid="shelf-band"]')).toHaveLength(2)
+    })
+
+    it.each([
+      ['because-you-read', 'Because You Read', 'No other finished book has enough new suggestions'],
+      ['suggested-genre', 'Suggested by Genre', 'No other genre has enough new suggestions'],
+    ] as const)('keeps its plain name and says so when there is no %s group for its place', async (kind, title, message) => {
+      const wrapper = await mountShelf({ title, group: { kind, position: 4 } })
+
+      expect(wrapper.get('h2').text()).toBe(title)
+      const empty = wrapper.get('[data-testid="dashboard-suggestions-empty"]')
+      expect(empty.text()).toContain(message)
+      expect(empty.findComponent(RouterLinkStub).exists()).toBe(false)
+    })
+
+    it.each([
+      ['a reader who has finished nothing', groupShelves({ becauseYouRead: [], finishedCount: 0, lastRefreshedAt: null }), 'Finish a book', false],
+      ['finished books that were never looked up', groupShelves({ becauseYouRead: [], lastRefreshedAt: null }), 'have not been looked up yet', true],
+    ])('explains an empty shelf for %s', async (_name, stored, message, linksToDiscover) => {
+      mocks.fetchDiscoveryShelves.mockResolvedValue(stored)
+
+      const wrapper = await mountShelf({ title: 'Because You Read', group: { kind: 'because-you-read', position: 0 } })
+
+      const empty = wrapper.get('[data-testid="dashboard-suggestions-empty"]')
+      expect(empty.text()).toContain(message)
+      expect(empty.findComponent(RouterLinkStub).exists()).toBe(linksToDiscover)
+    })
+
+    it('says when its suggestions could not load and loads them on retry', async () => {
+      mocks.fetchDiscoveryShelves.mockRejectedValueOnce(new Error('500'))
+      const wrapper = await mountShelf({ title: 'Because You Read', group: { kind: 'because-you-read', position: 0 } })
+
+      const alert = wrapper.get('[role="alert"]')
+      expect(wrapper.get('h2').text()).toBe('Because You Read')
+
+      await alert.get('button').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(wrapper.get('h2').text()).toBe('Because You Read Dune')
+    })
   })
 })

@@ -100,6 +100,37 @@ export type DiscoveryBookSimilar = {
   books: DiscoveryBook[];
 };
 
+/** Shelves of each kind returned by `GET /discovery/shelves`: as many as a dashboard has room for. */
+export const DISCOVERY_SHELF_LIMIT = 8;
+
+/** Books on one such shelf. */
+export const DISCOVERY_SHELF_BOOK_LIMIT = 40;
+
+/** What readers of one finished book also enjoyed. */
+export type DiscoverySeedShelf = {
+  seed: DiscoverySeedRef;
+  books: DiscoveryBook[];
+};
+
+/** What readers of the finished books in one genre also enjoyed. The genre is the library's own name for it. */
+export type DiscoveryGenreShelf = {
+  genre: string;
+  books: DiscoveryBook[];
+};
+
+/**
+ * A reader's suggestions grouped for shelves, the most telling group first. Every book is one the
+ * viewer does not have in a library, has not finished and has not dismissed. A group that mostly
+ * repeats an earlier one is left out, so two books of one series do not make two shelves.
+ */
+export type DiscoveryShelves = {
+  becauseYouRead: DiscoverySeedShelf[];
+  suggestedGenres: DiscoveryGenreShelf[];
+  /** Finished books that could shape suggestions. */
+  finishedCount: number;
+  lastRefreshedAt: string | null;
+};
+
 export type DismissDiscoverySuggestionPayload = {
   workId: string;
   title: string;

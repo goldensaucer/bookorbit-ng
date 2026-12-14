@@ -307,18 +307,21 @@ describe('DashboardService', () => {
     expect(bookReadService.findCardsByBookIds).not.toHaveBeenCalled();
   });
 
-  it('answers the suggestions shelf with no books and no total, since it holds none from a library', async () => {
-    const { service, dashboardRepo, bookReadService, libraryService } = makeService();
-    libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
-    bookReadService.findCardsByBookIds.mockResolvedValue(makeFindCardsResult([]));
+  it.each([ScrollerType.SUGGESTED, ScrollerType.BECAUSE_YOU_READ, ScrollerType.SUGGESTED_GENRE] as const)(
+    'answers the %s shelf with no books and no total, since it holds none from a library',
+    async (type) => {
+      const { service, dashboardRepo, bookReadService, libraryService } = makeService();
+      libraryService.findAccessibleLibraryIds.mockResolvedValue([1, 2]);
+      bookReadService.findCardsByBookIds.mockResolvedValue(makeFindCardsResult([]));
 
-    await expect(service.getScroller(ScrollerType.SUGGESTED, makeUser(), 20)).resolves.toEqual({ books: [], total: null });
-    await expect(service.getScrollerBookIds(ScrollerType.SUGGESTED, makeUser(), 20)).resolves.toEqual([]);
-    await expect(service.getScrollers({ items: [{ id: 'a', type: ScrollerType.SUGGESTED, limit: 20 }] }, makeUser())).resolves.toEqual({
-      items: [{ id: 'a', books: [], failed: false }],
-    });
-    for (const query of Object.values(dashboardRepo)) expect(query).not.toHaveBeenCalled();
-  });
+      await expect(service.getScroller(type, makeUser(), 20)).resolves.toEqual({ books: [], total: null });
+      await expect(service.getScrollerBookIds(type, makeUser(), 20)).resolves.toEqual([]);
+      await expect(service.getScrollers({ items: [{ id: 'a', type, limit: 20 }] }, makeUser())).resolves.toEqual({
+        items: [{ id: 'a', books: [], failed: false }],
+      });
+      for (const query of Object.values(dashboardRepo)) expect(query).not.toHaveBeenCalled();
+    },
+  );
 
   it('batches shelf selection and hydrates overlapping books once', async () => {
     const { service, dashboardRepo, bookReadService, libraryService } = makeService();

@@ -9,6 +9,7 @@ import { DiscoveryHardcoverShelfService } from './discovery-hardcover-shelf.serv
 import { DiscoveryLibraryService } from './discovery-library.service';
 import { DiscoveryProfileService } from './discovery-profile.service';
 import { DiscoveryRefreshService } from './discovery-refresh.service';
+import { DiscoveryShelvesService } from './discovery-shelves.service';
 import { DiscoveryRepository } from './discovery.repository';
 import { DiscoveryService } from './discovery.service';
 import { GoodreadsSimilarClient } from './goodreads-similar.client';
@@ -25,6 +26,7 @@ import { GoodreadsSimilarClient } from './goodreads-similar.client';
     DiscoveryLibraryService,
     DiscoveryService,
     DiscoveryBookService,
+    DiscoveryShelvesService,
   ],
 })
 export class DiscoveryModule {}

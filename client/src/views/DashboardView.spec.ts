@@ -204,7 +204,27 @@ describe('DashboardView library loading states', () => {
     wrapper = await mountView()
 
     expect(wrapper.findAllComponents(DashboardScroller).map((shelf) => shelf.props('type'))).toEqual(['recently-added'])
-    expect(wrapper.getComponent(DashboardSuggestionsShelf).props()).toMatchObject({ limit: 12, rows: 2 })
+    expect(wrapper.getComponent(DashboardSuggestionsShelf).props()).toMatchObject({ limit: 12, rows: 2, group: undefined })
+  })
+
+  it('gives each shelf about a finished book or a genre the next one of its kind', async () => {
+    mocks.libraries.value = [{ id: 7 } as Library]
+    mocks.librariesLoaded.value = true
+    mocks.scrollers = ref([
+      { id: '1', type: 'because-you-read', label: 'Because You Read', enabled: true, order: 1, limit: 20, rows: 1 },
+      { id: '2', type: 'suggested-genre', label: 'Suggested by Genre', enabled: true, order: 2, limit: 20, rows: 1 },
+      { id: '3', type: 'because-you-read', label: 'Because You Read', enabled: false, order: 3, limit: 20, rows: 1 },
+      { id: '4', type: 'because-you-read', label: 'Because You Read', enabled: true, order: 4, limit: 16, rows: 2 },
+    ]) as Ref<never[]>
+    wrapper = await mountView()
+
+    expect(wrapper.findAllComponents(DashboardScroller)).toHaveLength(0)
+    // The shelf that is turned off takes no place: the next one moves up to the second book.
+    expect(wrapper.findAllComponents(DashboardSuggestionsShelf).map((shelf) => [shelf.props('group'), shelf.props('limit')])).toEqual([
+      [{ kind: 'because-you-read', position: 0 }, 20],
+      [{ kind: 'suggested-genre', position: 0 }, 20],
+      [{ kind: 'because-you-read', position: 1 }, 16],
+    ])
   })
 
   it('moves from the error state to dashboard content after a successful retry', async () => {

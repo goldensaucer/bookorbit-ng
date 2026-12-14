@@ -15,6 +15,7 @@ import DashboardSuggestionsShelf from '@/features/dashboard/components/Dashboard
 import DashboardWelcome from '@/features/dashboard/components/DashboardWelcome.vue'
 import DashboardWidgetRow from '@/features/dashboard/components/DashboardWidgetRow.vue'
 import { SHELF_LAYOUT, useDashboardConfig } from '@/features/dashboard/composables/useDashboardConfig'
+import { discoverShelvesOf, type DiscoverShelfPlace } from '@/features/dashboard/lib/discover-shelves'
 import { useDashboardLabels } from '@/features/dashboard/composables/useDashboardLabels'
 import { useOnboardingTour } from '@/features/onboarding/composables/useOnboardingTour'
 import { useSmartScopes } from '@/features/smart-scope/composables/useSmartScopes'
@@ -44,18 +45,22 @@ interface DashboardShelf {
   rows: number
   type: ScrollerType
   smartScopeId?: number
+  /** Set for a shelf of Discover suggestions, which holds no library books. */
+  discover?: DiscoverShelfPlace
 }
 
-const shelves = computed<DashboardShelf[]>(() =>
-  enabledScrollers.value.map((scroller) => ({
+const shelves = computed<DashboardShelf[]>(() => {
+  const discoverShelves = discoverShelvesOf(enabledScrollers.value)
+  return enabledScrollers.value.map((scroller) => ({
     key: `${scroller.id}-${scroller.type}-${scroller.smartScopeId ?? 0}-${scroller.rows}`,
     title: shelfTitle(scroller),
     limit: scroller.limit,
     rows: scroller.rows,
     type: scroller.type,
     smartScopeId: scroller.smartScopeId,
-  })),
-)
+    discover: discoverShelves.get(scroller.id),
+  }))
+})
 
 const shelfLayoutClass = computed(() =>
   shelfLayout.value === SHELF_LAYOUT.TWO_COLUMNS ? 'grid min-w-0 items-start gap-5 xl:grid-cols-2' : 'space-y-5',
@@ -166,10 +171,11 @@ onUnmounted(() => {
           <div v-if="enabledScrollers.length > 0" :class="shelfLayoutClass">
             <template v-for="(shelf, index) in shelves" :key="`${dashboardRevision}-${shelf.key}`">
               <DashboardSuggestionsShelf
-                v-if="shelf.type === 'suggested'"
+                v-if="shelf.discover"
                 :title="shelf.title"
                 :limit="shelf.limit"
                 :rows="shelf.rows"
+                :group="shelf.discover.group"
                 class="min-w-0 animate-fade-up"
                 :style="{ animationDelay: `${index * 100}ms` }"
               />

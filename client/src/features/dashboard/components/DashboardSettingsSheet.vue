@@ -92,6 +92,8 @@ const ALL_TYPES: ScrollerType[] = [
   'recently-added',
   'random',
   'suggested',
+  'because-you-read',
+  'suggested-genre',
   'smart-scope',
 ]
 

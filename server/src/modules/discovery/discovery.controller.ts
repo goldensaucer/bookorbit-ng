@@ -4,6 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { DiscoveryBookService } from './discovery-book.service';
 import { DiscoveryRefreshService } from './discovery-refresh.service';
+import { DiscoveryShelvesService } from './discovery-shelves.service';
 import { DiscoveryService } from './discovery.service';
 import { DISCOVERY_WORK_ID_PATTERN, DismissSuggestionDto } from './dto/dismiss-suggestion.dto';
 
@@ -14,6 +15,7 @@ export class DiscoveryController {
     private readonly service: DiscoveryService,
     private readonly refreshService: DiscoveryRefreshService,
     private readonly bookService: DiscoveryBookService,
+    private readonly shelvesService: DiscoveryShelvesService,
   ) {}
 
   @Get()
@@ -24,6 +26,11 @@ export class DiscoveryController {
   @Get('status')
   status(@CurrentUser() user: RequestUser) {
     return this.refreshService.status(user.id);
+  }
+
+  @Get('shelves')
+  shelves(@CurrentUser() user: RequestUser) {
+    return this.shelvesService.getShelves(user);
   }
 
   @Post('refresh')

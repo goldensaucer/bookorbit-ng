@@ -69,6 +69,8 @@ const SHELF_KEY_BY_TYPE: Record<ScrollerType, string> = {
   random: 'random',
   'smart-scope': 'smartScope',
   suggested: 'suggested',
+  'because-you-read': 'becauseYouRead',
+  'suggested-genre': 'suggestedGenre',
 }
 
 function smartScopeShelf(overrides: Partial<ScrollerConfig> = {}): ScrollerConfig {

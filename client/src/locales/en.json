@@ -13538,7 +13538,9 @@
         "upNextInSeries": "Up Next in Series",
         "random": "Discover Something New",
         "smartScope": "Smart Scope",
-        "suggested": "Suggested for You"
+        "suggested": "Suggested for You",
+        "becauseYouRead": "Because You Read",
+        "suggestedGenre": "Suggested by Genre"
       },
       "shelfLayout": {
         "title": "Shelf layout",
@@ -16438,10 +16440,14 @@
       "seeAll": "See all",
       "seeAllLabel": "See every suggestion in Discover",
       "openDiscover": "Open Discover",
+      "becauseYouRead": "Because You Read {title}",
+      "suggestedGenre": "Suggested {genre} for You",
       "empty": {
         "noReads": "Finish a book and what its readers also enjoyed appears here.",
         "notLookedUp": "Your finished books have not been looked up yet. Open Discover to find suggestions.",
-        "nothing": "No suggestions outside your library right now."
+        "nothing": "No suggestions outside your library right now.",
+        "noBook": "No other finished book has enough new suggestions to fill this shelf yet.",
+        "noGenre": "No other genre has enough new suggestions to fill this shelf yet. Genres come from the finished books in your library."
       }
     }
   },

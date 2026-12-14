@@ -42,6 +42,8 @@ export const SCROLLER_LABELS: Record<ScrollerType, string> = {
   random: 'Discover Something New',
   'smart-scope': 'Smart Scope',
   suggested: 'Suggested for You',
+  'because-you-read': 'Because You Read',
+  'suggested-genre': 'Suggested by Genre',
 }
 
 /** Stored configs can name shelves this client no longer has; those are dropped on read and never written back. */
