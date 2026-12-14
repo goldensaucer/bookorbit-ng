@@ -4,7 +4,7 @@ import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { QueryBuilder } from 'drizzle-orm/pg-core';
 
 import type { ContentFilterRules } from '@bookorbit/types';
-import { isAudioFormat, isComicFormat } from '@bookorbit/types';
+import { isAudioFormat, isComicFormat, isPeriodicalLibrary } from '@bookorbit/types';
 import { DB } from '../../db';
 import { bookLastReadSql } from '../../db/book-last-read';
 import { workKeySql } from '../../db/book-work-key';
@@ -174,7 +174,7 @@ export class RecommendationRepository {
       rating: meta.rating,
       authorNames: candidateMetadata?.authorNames ?? [],
       genreTagNames: candidateMetadata?.genreTagNames ?? [],
-      magazine: meta.contentType === 'magazines',
+      magazine: isPeriodicalLibrary(meta.contentType),
     };
   }
 
@@ -188,7 +188,7 @@ export class RecommendationRepository {
       .limit(1);
 
     if (row?.seriesId == null) return null;
-    return { id: row.seriesId, name: row.seriesName?.trim() || null, magazine: row.contentType === 'magazines' };
+    return { id: row.seriesId, name: row.seriesName?.trim() || null, magazine: isPeriodicalLibrary(row.contentType) };
   }
 
   async findAnnCandidates(

@@ -60,6 +60,20 @@ describe('magazineIssueLabel', () => {
     expect(magazineIssueLabel({ issueDate: null, precision: null, issueNumber: null, issueVolume: null })).toBeNull();
   });
 
+  it('names both halves of a double issue', () => {
+    const month = { issueDate: '2026-11-01', precision: 'month' as const, issueNumber: null, issueVolume: null };
+    const day = { issueDate: '2025-11-08', precision: 'day' as const, issueNumber: null, issueVolume: null };
+
+    expect(magazineIssueLabel({ ...month, issueEndDate: '2026-12-01' })).toBe('November-December 2026');
+    expect(magazineIssueLabel({ ...month, issueDate: '2026-12-01', issueEndDate: '2027-01-01' })).toBe('December-January 2026-27');
+    expect(magazineIssueLabel({ ...day, issueEndDate: '2025-11-14' })).toBe('8-14 November 2025');
+    expect(magazineIssueLabel({ ...day, issueDate: '2025-11-29', issueEndDate: '2025-12-05' })).toBe('29 November-5 December 2025');
+    expect(magazineIssueLabel({ ...month, issueNumber: '7', issueNumberEnd: '8' })).toBe('November 2026 #7-8');
+    expect(magazineIssueLabel({ ...month, issueVolume: '5', issueNumber: '7', issueNumberEnd: '8' })).toBe('November 2026 Vol. 5 No. 7-8');
+    // An end that does not follow its start is not a double issue.
+    expect(magazineIssueLabel({ ...month, issueEndDate: '2026-10-01' })).toBe('November 2026');
+  });
+
   it('agrees with the labels the path parser writes', () => {
     for (const path of [
       'Wired/Wired - 2024-03.pdf',
@@ -103,6 +117,8 @@ describe('readManualMagazineIssue', () => {
           kind: 'regular',
           label: 'February 2024',
           source: 'manual',
+          issueEndDate: null,
+          issueNumberEnd: null,
         },
         sortKey: '2024.0200',
       },
@@ -119,6 +135,31 @@ describe('readManualMagazineIssue', () => {
       issue: expect.objectContaining({ issueVolume: '3', kind: 'special', label: 'Holiday Special' }),
       sortKey: '3',
     });
+  });
+
+  it('stores both halves of a double issue, labelled from them', () => {
+    const months = readManualMagazineIssue({ ...NO_FACTS, issueDate: '2026-11-01', precision: 'month', issueEndDate: '2026-12-01' }, false);
+    const numbers = readManualMagazineIssue({ ...NO_FACTS, issueNumber: '07', issueNumberEnd: '08' }, true);
+
+    expect(months.ok && months.value).toEqual({
+      issue: expect.objectContaining({ issueEndDate: '2026-12-01', label: 'November-December 2026' }),
+      sortKey: '2026.1100',
+    });
+    expect(numbers.ok && numbers.value).toEqual({
+      issue: expect.objectContaining({ issueNumber: '7', issueNumberEnd: '8', label: '#7-8' }),
+      sortKey: '7',
+    });
+  });
+
+  it('refuses an end that does not follow what it ends', () => {
+    const month = { ...NO_FACTS, issueDate: '2026-11-01', precision: 'month' as const };
+
+    expect(readManualMagazineIssue({ ...month, issueEndDate: '2026-11-01' }, false).ok).toBe(false);
+    expect(readManualMagazineIssue({ ...month, issueEndDate: '2026-12-15' }, false).ok).toBe(false);
+    expect(readManualMagazineIssue({ ...NO_FACTS, issueEndDate: '2026-12-01' }, false).ok).toBe(false);
+    expect(readManualMagazineIssue({ ...NO_FACTS, issueDate: '2026-01-01', precision: 'year', issueEndDate: '2027-01-01' }, false).ok).toBe(false);
+    expect(readManualMagazineIssue({ ...NO_FACTS, issueNumber: '8', issueNumberEnd: '7' }, true).ok).toBe(false);
+    expect(readManualMagazineIssue({ ...NO_FACTS, issueNumberEnd: '8' }, true).ok).toBe(false);
   });
 
   it('orders by date when a run ordered by number gives the issue no number', () => {
@@ -175,6 +216,8 @@ describe('manualIssueAsParse', () => {
       issueVolume: '3',
       kind: 'regular',
       label: 'November 1988 Vol. 3',
+      issueEndDate: null,
+      issueNumberEnd: null,
       sortKey: '3',
     });
     expect(manualIssueAsParse(edited, 'Nintendo Power', '1988.1100').sortKey).toBe('1988.1100');

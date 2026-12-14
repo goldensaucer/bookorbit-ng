@@ -1,56 +1,94 @@
 import {
+  foldWord,
+  ISSUE_MONTHS,
+  ISSUE_SEASONS,
+  ISSUE_VOLUME_MARKERS,
+  ISSUE_WEEK_WORDS,
+  isMagazineIssueEnd,
+  isMagazineIssueNumberEnd,
+  isNewspaperSupplementName,
+  MAGAZINE_ISSUE_EDITION_MAX_LENGTH,
+  MAGAZINE_ISSUE_EDITION_PATTERN,
+  MAGAZINE_ISSUE_EDITION_SEPARATOR,
+  MAGAZINE_ISSUE_NUMBER_PATTERN,
+  magazineIssueDateLabel,
   magazineIssueNumberLabel,
   magazineIssueSortKey,
+  parseIssueDate,
+  readIssuePath,
+  type IssueDate,
+  type IssueNameReading,
+  type IssueNameShape,
+  type IssueNaming,
   type MagazineIssueDatePrecision,
   type MagazineIssueKind,
   type MagazineIssueParse,
+  type PeriodicalKind,
 } from '@bookorbit/types';
 
 export { magazineIssueSortKey };
 
-import { isPublishedYear } from '../../../common/utils/published-date.utils';
-
-const MONTHS: ReadonlyArray<{ month: number; label: string; names: readonly string[] }> = [
-  { month: 1, label: 'January', names: ['january', 'jan'] },
-  { month: 2, label: 'February', names: ['february', 'feb'] },
-  { month: 3, label: 'March', names: ['march', 'mar'] },
-  { month: 4, label: 'April', names: ['april', 'apr'] },
-  { month: 5, label: 'May', names: ['may'] },
-  { month: 6, label: 'June', names: ['june', 'jun'] },
-  { month: 7, label: 'July', names: ['july', 'jul'] },
-  { month: 8, label: 'August', names: ['august', 'aug'] },
-  { month: 9, label: 'September', names: ['september', 'sept', 'sep'] },
-  { month: 10, label: 'October', names: ['october', 'oct'] },
-  { month: 11, label: 'November', names: ['november', 'nov'] },
-  { month: 12, label: 'December', names: ['december', 'dec'] },
-];
-const MONTH_BY_NAME = new Map(MONTHS.flatMap(({ month, names }) => names.map((name) => [name, month] as const)));
-const MONTH_LABELS = MONTHS.map(({ label }) => label);
-// Longest first, so "march" is tried before "mar".
-const MONTH = `(${[...MONTH_BY_NAME.keys()].sort((a, b) => b.length - a.length).join('|')})`;
-
-const SEASONS: Readonly<Record<string, { month: number; label: string }>> = {
-  spring: { month: 3, label: 'Spring' },
-  summer: { month: 6, label: 'Summer' },
-  autumn: { month: 9, label: 'Autumn' },
-  fall: { month: 9, label: 'Fall' },
-  winter: { month: 1, label: 'Winter' },
+/**
+ * How a name that can be read two ways is read when the title's other names prove nothing: a lone number
+ * beside a year is its month, a lone number below a year folder is the issue, and the day comes first in
+ * "05.03.2024". A name that only one way fits keeps that way: "25-2024" is issue 25, "03-25-2024" 25 March.
+ * A newspaper issue is a day, so its names read as dates: the number below a year folder is a month too.
+ */
+const NAMING: Readonly<Record<PeriodicalKind, IssueNaming>> = {
+  magazine: { 'NN-YYYY': 'month', 'YYYY-NN': 'month', 'YYYY/NN': 'issue', 'NN-NN-YYYY': 'day-first', 'YYYY-NN-NN': 'day' },
+  newspaper: { 'NN-YYYY': 'month', 'YYYY-NN': 'month', 'YYYY/NN': 'month', 'NN-NN-YYYY': 'day-first', 'YYYY-NN-NN': 'day' },
 };
+
+/**
+ * The shapes a newspaper's other names may settle: only whether the day or the month comes first. A
+ * "2024-13" beside it never makes "2024-03" an issue number, nor is "2025-07-08" ever July-August.
+ */
+const NEWSPAPER_SHAPES_SETTLED_BY_NAMES: readonly IssueNameShape[] = ['NN-NN-YYYY'];
+
+/** Where the year sits in a newspaper's six-digit day: "251108" as 8 November 2025, or "081125" with it last. */
+export type SixDigitOrder = 'year-first' | 'year-last';
+
+/** What a title's names prove: the shared two-way shapes, and for a newspaper the order of its six-digit days. */
+export interface IssueNamingProof extends IssueNaming {
+  sixDigits?: SixDigitOrder;
+}
+
+/**
+ * A six-digit day in a newspaper's file name that no year folder settles: the day each order reads it as,
+ * `YYYY-MM-DD`, or null where that order gives no real day.
+ */
+export type SixDigitName = Readonly<Record<SixDigitOrder, string | null>>;
+
+/** The month a season issue is dated here, by the month the name reader files that season under. */
+const SEASON_START_MONTHS: Readonly<Record<number, number>> = { 1: 1, 4: 3, 7: 6, 10: 9 };
 
 // A letter or digit on either side ends a token, so "Mar" never matches inside "Market".
 const B = '(?<![\\p{L}\\p{N}])';
 const E = '(?![\\p{L}\\p{N}])';
-const SEP = '[\\s,.\\-]*';
-const RANGE = '\\s*(?:-|&|\\+|and|to)\\s*';
-const NOT_DATE_TAIL = '(?![-./]\\d)';
+
+const anyOf = (words: ReadonlySet<string>): string => [...words].join('|');
+const WEEK_RE = new RegExp(`(?:${B}(?:${anyOf(ISSUE_WEEK_WORDS)})\\.?[\\s._-]*|(?<!\\p{L})w)0*(\\d{1,2})${E}`, 'gu');
+const VOLUME_RE = new RegExp(`${B}(?:${anyOf(ISSUE_VOLUME_MARKERS)})\\.?\\s*0*(\\d{1,9})${E}`, 'gu');
+const QUARTER_LABEL_RE = /^Q([1-4])(?![\p{L}\p{N}])/u;
+const RENAMED_MONTHS_RE = /(?<!\d)(\d{4})[-._ ](\d{1,2})\s+(\p{L}+\.?\s*[-&+]\s*\p{L}+)/u;
 
 const BOOK_EXTENSION_RE = /\.(?:pdf|cbz|cbr|cb7|cbt|epub|kepub|mobi|azw3?|djvu|fb2)$/i;
 // Browsers save a second download of "Wired - March 2024.pdf" as "Wired - March 2024 (1).pdf".
 const DOWNLOAD_COPY_RE = /\s+\(\d{1,2}\)$/;
-const YEAR_FOLDER_RE = /^((?:18|19|20|21)\d{2})$/;
+const YEAR_FOLDER_RE = /^(?:18|19|20|21)\d{2}$/;
+const MONTH_FOLDER_RE = /^(?:0[1-9]|1[0-2])$/;
+const MONTH_DAY_FILE_RE = /^(\d{2})(\d{2})(\.[^./]+)?$/;
+// A day file that also names its edition: "1108 Sport.pdf" below a year folder, "08 Sport.pdf" below a month folder.
+const MONTH_DAY_WORDS_FILE_RE = /^(\d{2})(\d{2})(?=[\s._-]+\p{L})/u;
+const DAY_WORDS_FILE_RE = /^(\d{2})(?=[\s._-]+\p{L})/u;
+const DAY_MONTH_YEAR_RUN_RE = /(?<!\d)(\d{2})(\d{2})((?:18|19|20|21)\d{2})(?!\d)/g;
+const SIX_DIGIT_RUN_RE = /(?<!\d)(\d{2})(\d{2})(\d{2})(?!\d)/gu;
+const YEAR_OR_LONGER_RUN_RE = /(?<!\d)(?:(?:18|19|20|21)\d{2}|\d{7,})(?!\d)/;
+const NUMBER_MARKER_BEFORE_RE = /(?:#|\b(?:no|nr|num|issue|vol|volume)\.?)\s*$/iu;
+const EDITION_EDGE_RE = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}.]+$/gu;
+/** Words dropped off the end of a name looking for where its date ends; an edition is a few words, never a sentence. */
+const EDITION_MAX_WORDS = 10;
 const GROUPING_FOLDER_RE = /^(?:(specials?)|(annuals?)|(supplements?)|extras?|one[- ]?shots?|issues?|back issues)$/i;
-const TRAILING_YEAR_RE = /[\s-]*\(?(?:18|19|20|21)\d{2}\)?$/;
-const GLUED_MONTHS_RE = new RegExp(`${B}${MONTH}(?=${MONTH}${E})`, 'giu');
 
 const KIND_PATTERNS: ReadonlyArray<readonly [MagazineIssueKind, RegExp]> = [
   ['compilation', pattern(`${B}(?:best\\s+of|compilation|collection|anthology|collector'?s\\s+edition)${E}`)],
@@ -59,98 +97,22 @@ const KIND_PATTERNS: ReadonlyArray<readonly [MagazineIssueKind, RegExp]> = [
   ['special', pattern(`${B}special(?:\\s+(?:edition|issue))?${E}`)],
 ];
 
-interface DateHit {
+interface IssueDateReading {
   date: string;
   precision: MagazineIssueDatePrecision;
   label: string;
-  /** Set when the token was "issue N of year Y" rather than a month. */
-  issueNumber?: string;
+  /** Where a double issue ends, as an issue stores it. */
+  endDate: string | null;
 }
 
-/** The text being parsed; claimed tokens are blanked out so later patterns cannot reuse them. */
-interface Scan {
-  work: string;
-  firstTokenAt: number;
+interface IssueNumbers {
+  issueNumber: string | null;
+  issueVolume: string | null;
+  issueNumberEnd: string | null;
 }
 
 function pattern(source: string): RegExp {
-  return new RegExp(source, 'giu');
-}
-
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-function isoDate(year: number, month: number, day: number): string {
-  return `${year}-${pad(month)}-${pad(day)}`;
-}
-
-function isIssueYear(year: number): boolean {
-  return isPublishedYear(year) && year >= 1800 && year <= 2199;
-}
-
-function isValidDay(year: number, month: number, day: number): boolean {
-  if (!isIssueYear(year) || month < 1 || month > 12 || day < 1) return false;
-  return day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
-
-function monthOf(name: string): number | undefined {
-  return MONTH_BY_NAME.get(name.toLowerCase());
-}
-
-function monthDate(year: number, month: number, label: string, precision: MagazineIssueDatePrecision = 'month'): DateHit | null {
-  return isIssueYear(year) && month >= 1 && month <= 12 ? { date: isoDate(year, month, 1), precision, label } : null;
-}
-
-function dayDate(year: number, month: number, day: number): DateHit | null {
-  return isValidDay(year, month, day)
-    ? { date: isoDate(year, month, day), precision: 'day', label: `${day} ${MONTH_LABELS[month - 1]} ${year}` }
-    : null;
-}
-
-function isoWeekDate(year: number, week: number): DateHit | null {
-  if (!isIssueYear(year) || week < 1 || week > 53) return null;
-  const day = 86_400_000;
-  const jan4 = Date.UTC(year, 0, 4);
-  const weekOneMonday = jan4 - ((new Date(jan4).getUTCDay() + 6) % 7) * day;
-  // 28 December always falls in the last ISO week of its year, so week 53 exists only when it lands there.
-  const lastWeek = Math.floor((Date.UTC(year, 11, 28) - weekOneMonday) / (7 * day)) + 1;
-  if (week > lastWeek) return null;
-  const monday = new Date(weekOneMonday + (week - 1) * 7 * day);
-  return {
-    date: isoDate(monday.getUTCFullYear(), monday.getUTCMonth() + 1, monday.getUTCDate()),
-    precision: 'week',
-    label: `Week ${week}, ${year}`,
-  };
-}
-
-function blank(scan: Scan, start: number, length: number): void {
-  scan.work = scan.work.slice(0, start) + ' '.repeat(length) + scan.work.slice(start + length);
-  scan.firstTokenAt = Math.min(scan.firstTokenAt, start);
-}
-
-/** Claims the first match that `read` accepts; invalid matches (month 13) are skipped, not claimed. */
-function claimFirst<T>(scan: Scan, re: RegExp, read: (groups: string[]) => T | null): T | null {
-  for (const match of scan.work.matchAll(re)) {
-    const value = read(match.slice(1));
-    if (value !== null && value !== undefined) {
-      blank(scan, match.index, match[0].length);
-      return value;
-    }
-  }
-  return null;
-}
-
-function claimLast<T>(scan: Scan, re: RegExp, read: (groups: string[]) => T | null): T | null {
-  const matches = [...scan.work.matchAll(re)].reverse();
-  for (const match of matches) {
-    const value = read(match.slice(1));
-    if (value !== null && value !== undefined) {
-      blank(scan, match.index, match[0].length);
-      return value;
-    }
-  }
-  return null;
+  return new RegExp(source, 'iu');
 }
 
 function cleanSegment(segment: string): string {
@@ -162,172 +124,350 @@ function cleanSegment(segment: string): string {
   if (!/\s/.test(text) && (text.match(/\./g)?.length ?? 0) >= 2) {
     text = text.replace(/(?<!\d)\.|\.(?!\d)/g, ' ');
   }
-  return text.replace(GLUED_MONTHS_RE, '$1-').replace(/\s+/g, ' ').trim();
+  return text.replace(/\s+/g, ' ').trim();
 }
 
-function claimNumbers(scan: Scan): { issueNumber: string | null; issueVolume: string | null } {
-  const volumeAndNumber = claimFirst(
-    scan,
-    pattern(`${B}vol(?:ume)?\\.?\\s*(\\d{1,4})\\s*[,.\\-]?\\s*(?:no|nr|n[°º]|issue|iss|#)\\.?\\s*(\\d{1,5})${E}${NOT_DATE_TAIL}`),
-    ([volume, number]) => ({ volume, number }),
-  );
-  if (volumeAndNumber) return { issueVolume: String(Number(volumeAndNumber.volume)), issueNumber: String(Number(volumeAndNumber.number)) };
-
-  // "No. 3-2024" is issue 3 of 2024: the year is left in place for the date pass.
-  const yearTail = `(?=\\s*[-/]\\s*(?:18|19|20|21)\\d{2}${E})`;
-  const number =
-    claimFirst(
-      scan,
-      pattern(`${B}(?:issue|iss|number|no|nr|n[°º])\\.?\\s*#?\\s*(\\d{1,5})${E}(?:${yearTail}|${NOT_DATE_TAIL})`),
-      ([value]) => value,
-    ) ?? claimFirst(scan, pattern(`#\\s*(\\d{1,5})${E}${NOT_DATE_TAIL}`), ([value]) => value);
-  const volume = claimFirst(scan, pattern(`${B}vol(?:ume)?\\.?\\s*(\\d{1,4})${E}${NOT_DATE_TAIL}`), ([value]) => value);
-  return {
-    issueNumber: number === null ? null : String(Number(number)),
-    issueVolume: volume === null ? null : String(Number(volume)),
-  };
+/** "novemberdecember" is two months run together; the name reader splits them only at a capital letter. */
+function splitGluedMonths(text: string): string {
+  return text.replace(/\p{L}{6,}/gu, (word) => {
+    for (let at = 3; at <= word.length - 3; at++) {
+      if (ISSUE_MONTHS.has(foldWord(word.slice(0, at))) && ISSUE_MONTHS.has(foldWord(word.slice(at)))) {
+        return `${word.slice(0, at)}-${word.slice(at)}`;
+      }
+    }
+    return word;
+  });
 }
 
-function claimKind(scan: Scan): MagazineIssueKind | null {
-  for (const [kind, re] of KIND_PATTERNS) {
-    if (claimFirst(scan, re, () => true)) return kind;
+function isRealDay(year: number, month: number, day: number): boolean {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** The latest year ending in these two digits that is not in the future: 87 is 1987, 25 is 2025. */
+function fullYearOf(twoDigits: number): number {
+  const thisYear = new Date().getUTCFullYear();
+  const century = Math.floor(thisYear / 100) * 100;
+  return century + twoDigits <= thisYear ? century + twoDigits : century - 100 + twoDigits;
+}
+
+const isoDayOf = (year: number, month: number, day: number): string => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+/** Year last reads day first where that is a real day, the way "08-11-2025" reads on its own. */
+function sixDigitDays(first: number, middle: number, last: number): SixDigitName {
+  const [early, late] = [fullYearOf(first), fullYearOf(last)];
+  const yearLast = isRealDay(late, middle, first)
+    ? isoDayOf(late, middle, first)
+    : isRealDay(late, first, middle)
+      ? isoDayOf(late, first, middle)
+      : null;
+  return { 'year-first': isRealDay(early, middle, last) ? isoDayOf(early, middle, last) : null, 'year-last': yearLast };
+}
+
+/** The folder nearest the file that names a year, as that year. */
+function yearFolderOf(folders: readonly string[]): number | null {
+  for (let index = folders.length - 1; index >= 0; index--) {
+    const folder = cleanSegment(folders[index]!);
+    if (YEAR_FOLDER_RE.test(folder)) return Number(folder);
   }
   return null;
 }
 
-function claimDate(scan: Scan, folderYear: number | null, hasIssueNumber: boolean): DateHit | null {
-  const year = (value: string) => Number(value);
-  const attempts: Array<() => DateHit | null> = [
-    () => claimFirst(scan, pattern(`${B}(\\d{4})[-\\s]?W(\\d{1,2})${E}`), ([y, w]) => isoWeekDate(year(y), Number(w))),
-    () => claimFirst(scan, pattern(`${B}(?:week|wk)\\.?\\s*(\\d{1,2})${SEP}(\\d{4})${E}`), ([w, y]) => isoWeekDate(year(y), Number(w))),
-    () => claimFirst(scan, pattern(`${B}(\\d{4})${SEP}(?:week|wk)\\.?\\s*(\\d{1,2})${E}`), ([y, w]) => isoWeekDate(year(y), Number(w))),
-    () => claimFirst(scan, pattern(`${B}(\\d{4})[-._ ](\\d{1,2})[-._ ](\\d{1,2})${E}`), ([y, m, d]) => dayDate(year(y), Number(m), Number(d))),
-    // The renamed forms `formatMagazineIssueKey` writes: "2026-11 November-December" and "2023-12 Winter".
-    () =>
-      claimFirst(scan, pattern(`${B}(\\d{4})[-._ ](\\d{1,2})\\s+${MONTH}\\.?${RANGE}${MONTH}${E}`), ([y, m, from, to]) =>
-        monthOf(from) === Number(m) ? monthRange(year(y), from, to) : null,
-      ),
-    () =>
-      claimFirst(scan, pattern(`${B}(\\d{4})[-._ ](\\d{1,2})\\s+(spring|summer|autumn|fall|winter)${E}`), ([y, m, name]) =>
-        keyedSeasonDate(name, year(y), Number(m)),
-      ),
-    () =>
-      claimFirst(scan, pattern(`${B}(\\d{1,2})[-._ ](\\d{1,2})[-._ ](\\d{4})${E}`), ([first, second, y]) => {
-        const [day, month] = Number(second) > 12 && Number(first) <= 12 ? [Number(second), Number(first)] : [Number(first), Number(second)];
-        return dayDate(year(y), month, day);
-      }),
-    () =>
-      claimFirst(scan, pattern(`${B}(\\d{1,2})(?:st|nd|rd|th)?[\\s.\\-]+${MONTH}\\.?${SEP}(\\d{4})${E}`), ([d, m, y]) =>
-        dayDate(year(y), monthOf(m) ?? 0, Number(d)),
-      ),
-    () =>
-      claimFirst(scan, pattern(`${B}${MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s*,?\\s+(\\d{4})${E}`), ([m, d, y]) =>
-        dayDate(year(y), monthOf(m) ?? 0, Number(d)),
-      ),
-    () => claimFirst(scan, pattern(`${B}${MONTH}\\.?${RANGE}${MONTH}\\.?${SEP}(\\d{4})${E}`), ([from, to, y]) => monthRange(year(y), from, to)),
-    () => claimFirst(scan, pattern(`${B}(\\d{4})${SEP}${MONTH}\\.?${RANGE}${MONTH}${E}`), ([y, from, to]) => monthRange(year(y), from, to)),
-    () =>
-      claimFirst(scan, pattern(`${B}${MONTH}\\.?${SEP}(\\d{4})${E}`), ([m, y]) => {
-        const month = monthOf(m) ?? 0;
-        return monthDate(year(y), month, `${MONTH_LABELS[month - 1]} ${y}`);
-      }),
-    () =>
-      claimFirst(scan, pattern(`${B}(\\d{4})${SEP}${MONTH}${E}`), ([y, m]) => {
-        const month = monthOf(m) ?? 0;
-        return monthDate(year(y), month, `${MONTH_LABELS[month - 1]} ${y}`);
-      }),
-    () =>
-      claimFirst(scan, pattern(`${B}(spring|summer|autumn|fall|winter)${SEP}(\\d{4})(?:\\s*[-/]\\s*(\\d{4}|\\d{2}))?${E}`), ([name, y, end]) =>
-        seasonDate(name, year(y), end),
-      ),
-    () => claimFirst(scan, pattern(`${B}Q([1-4])${SEP}(\\d{4})${E}`), ([q, y]) => quarterDate(year(y), Number(q))),
-    () => claimFirst(scan, pattern(`${B}(\\d{4})${SEP}Q([1-4])${E}`), ([y, q]) => quarterDate(year(y), Number(q))),
-    () =>
-      claimFirst(scan, pattern(`${B}(\\d{4})[-._ ](\\d{1,2})${E}`), ([y, m]) => monthDate(year(y), Number(m), `${MONTH_LABELS[Number(m) - 1]} ${y}`)),
-    () =>
-      claimFirst(scan, pattern(`${B}(\\d{1,2})[-._ ](\\d{4})${E}`), ([first, y]) => {
-        const value = Number(first);
-        if (value >= 1 && value <= 12) return monthDate(year(y), value, `${MONTH_LABELS[value - 1]} ${y}`);
-        if (value > 12 && !hasIssueNumber && isIssueYear(year(y))) {
-          return { date: isoDate(year(y), 1, 1), precision: 'year', label: y, issueNumber: String(value) };
-        }
-        return null;
-      }),
-    () =>
-      folderYear === null
-        ? null
-        : claimFirst(scan, pattern(`${B}${MONTH}${E}`), ([m]) => {
-            const month = monthOf(m) ?? 0;
-            return monthDate(folderYear, month, `${MONTH_LABELS[month - 1]} ${folderYear}`);
-          }),
-    () =>
-      claimLast(scan, pattern(`${B}(\\d{4})${E}`), ([y]) =>
-        isIssueYear(year(y)) ? { date: isoDate(year(y), 1, 1), precision: 'year', label: y } : null,
-      ),
-  ];
-  for (const attempt of attempts) {
-    const hit = attempt();
-    if (hit) return hit;
+/** The one run of six digits in a file name that can be a day: none beside a year or a longer number, or after "No.". */
+function sixDigitRunOf(file: string): RegExpMatchArray | null {
+  const runs = [...file.matchAll(SIX_DIGIT_RUN_RE)];
+  if (runs.length !== 1 || YEAR_OR_LONGER_RUN_RE.test(file)) return null;
+  return NUMBER_MARKER_BEFORE_RE.test(file.slice(0, runs[0]!.index)) ? null : runs[0]!;
+}
+
+/**
+ * A six-digit day written the way the name reader reads a day. A year folder above says which pair is the
+ * year. Without one, an order only one reading fits stands, and `order` (what the title's other names
+ * prove) settles a name that fits both. Year last becomes "08-11-2025", which then reads day first unless
+ * the title's names prove the month comes first. Null when nothing settles the digits.
+ */
+function spellSixDigits(run: RegExpMatchArray, folderYear: number | null, order: SixDigitOrder | undefined): string | null {
+  const [, a, b, c] = run as unknown as [string, string, string, string];
+  const [first, middle, last] = [Number(a), Number(b), Number(c)];
+  if (folderYear !== null) {
+    const ending = folderYear % 100;
+    if (first === ending && isRealDay(folderYear, middle, last)) return `${folderYear}-${b}-${c}`;
+    if (last === ending && (isRealDay(folderYear, middle, first) || isRealDay(folderYear, first, middle))) return `${a}-${b}-${folderYear}`;
+    return null;
   }
-  return folderYear === null ? null : { date: isoDate(folderYear, 1, 1), precision: 'year', label: String(folderYear) };
+  const days = sixDigitDays(first, middle, last);
+  const settled = days['year-first'] && days['year-last'] ? order : days['year-first'] ? 'year-first' : days['year-last'] ? 'year-last' : undefined;
+  if (settled === 'year-first') return `${fullYearOf(first)}-${b}-${c}`;
+  if (settled === 'year-last') return `${a}-${b}-${fullYearOf(last)}`;
+  return null;
 }
 
-function monthRange(year: number, fromName: string, toName: string): DateHit | null {
-  const from = monthOf(fromName);
-  const to = monthOf(toName);
-  if (!from || !to || to === from) return null;
-  return monthDate(year, from, `${MONTH_LABELS[from - 1]}-${MONTH_LABELS[to - 1]} ${year}`);
+/** A newspaper file's six-digit day that only the title's other names can settle or confirm; null when it has none. */
+export function sixDigitNameOf(relativePath: string): SixDigitName | null {
+  const folders = relativePath.replace(/\\/g, '/').split('/');
+  const run = sixDigitRunOf(folders.pop() ?? '');
+  if (!run || yearFolderOf(folders) !== null) return null;
+  return sixDigitDays(Number(run[1]), Number(run[2]), Number(run[3]));
 }
 
-function keyedSeasonDate(name: string, year: number, month: number): DateHit | null {
-  if (name.toLowerCase() === 'winter' && month === 12) return seasonDate(name, year, String(year + 1));
-  const hit = seasonDate(name, year, undefined);
-  return hit && Number(hit.date.slice(5, 7)) === month ? hit : null;
-}
-
-function seasonDate(name: string, year: number, end: string | undefined): DateHit | null {
-  const season = SEASONS[name.toLowerCase()];
-  if (!season) return null;
-  if (end !== undefined) {
-    const endYear = end.length === 2 ? Math.floor(year / 100) * 100 + Number(end) : Number(end);
-    if (endYear !== year + 1) return null;
-    const month = name.toLowerCase() === 'winter' ? 12 : season.month;
-    return monthDate(year, month, `${season.label} ${year}-${String(endYear).slice(-2)}`, 'season');
+/**
+ * A newspaper's compact days, written the way the name reader reads a day. Four digits below a year folder
+ * are a month and day ("2025/1108" becomes "2025/11/08"), the day first when only that is a real day, and
+ * may be followed by the edition ("2025/1108 Sport", "2025/11/08 Sport"). Eight digits that are no year,
+ * month and day are day, month and year ("08112025" becomes "08-11-2025"), which the reader then reads day
+ * first unless the title's other names prove the month comes first. Six digits are spelled out where a
+ * year folder or `sixDigits` settles them (see `spellSixDigits`).
+ */
+function spellOutNewspaperDays(path: string, sixDigits?: SixDigitOrder): string {
+  const folders = path.split('/');
+  let file = folders.pop() ?? '';
+  const parent = cleanSegment(folders.at(-1) ?? '');
+  const [, first, second, extension = ''] = MONTH_DAY_FILE_RE.exec(file) ?? [];
+  // A year folder at the top of a library names no title, and the reader reads the path another way.
+  if (first && second && folders.length > 1 && YEAR_FOLDER_RE.test(parent)) {
+    const [month, day] = [Number(first), Number(second)];
+    if (isRealDay(Number(parent), month, day)) return [...folders, first, second + extension].join('/');
+    if (isRealDay(Number(parent), day, month)) return [...folders, second, first + extension].join('/');
+    return path;
   }
-  return monthDate(year, season.month, `${season.label} ${year}`, 'season');
+  const monthDay = folders.length > 1 && YEAR_FOLDER_RE.test(parent) ? MONTH_DAY_WORDS_FILE_RE.exec(file) : null;
+  if (monthDay) {
+    const [digits, a, b] = monthDay as unknown as [string, string, string];
+    const rest = file.slice(digits.length);
+    if (isRealDay(Number(parent), Number(a), Number(b))) return [...folders, `${parent}-${a}-${b}${rest}`].join('/');
+    if (isRealDay(Number(parent), Number(b), Number(a))) return [...folders, `${parent}-${b}-${a}${rest}`].join('/');
+  }
+  const year = cleanSegment(folders.at(-2) ?? '');
+  const dayOnly = folders.length > 2 && MONTH_FOLDER_RE.test(parent) && YEAR_FOLDER_RE.test(year) ? DAY_WORDS_FILE_RE.exec(file) : null;
+  if (dayOnly && isRealDay(Number(year), Number(parent), Number(dayOnly[1]))) {
+    return [...folders, `${year}-${parent}-${dayOnly[1]}${file.slice(dayOnly[0].length)}`].join('/');
+  }
+  file = file.replace(DAY_MONTH_YEAR_RUN_RE, (digits, a: string, b: string, y: string) => {
+    const isYearFirst = isRealDay(Number(digits.slice(0, 4)), Number(digits.slice(4, 6)), Number(digits.slice(6)));
+    const [one, two, fullYear] = [Number(a), Number(b), Number(y)];
+    return !isYearFirst && (isRealDay(fullYear, two, one) || isRealDay(fullYear, one, two)) ? `${a}-${b}-${y}` : digits;
+  });
+  const run = sixDigitRunOf(file);
+  const spelled = run ? spellSixDigits(run, yearFolderOf(folders), sixDigits) : null;
+  if (run && spelled) file = file.slice(0, run.index) + spelled + file.slice(run.index! + run[0].length);
+  return [...folders, file].join('/');
 }
 
-function quarterDate(year: number, quarter: number): DateHit | null {
-  return monthDate(year, (quarter - 1) * 3 + 1, `Q${quarter} ${year}`, 'quarter');
+function readWith(path: string, naming: IssueNaming, kind: PeriodicalKind, sixDigits?: SixDigitOrder): IssueNameReading {
+  const spelled = kind === 'newspaper' ? spellOutNewspaperDays(path, sixDigits) : path;
+  const cut = spelled.lastIndexOf('/') + 1;
+  return readIssuePath(spelled.slice(0, cut) + splitGluedMonths(spelled.slice(cut)), { naming });
 }
 
-function folderFacts(folders: string[]): { name: string | null; year: number | null; kind: MagazineIssueKind | null } {
-  let name: string | null = null;
-  let year: number | null = null;
-  let kind: MagazineIssueKind | null = null;
+/**
+ * A name before any answer is given, the way a title's names are settled together. `sixDigits` is the
+ * order already proven for the title's six-digit days, so such a name can add to what settles day and month.
+ */
+export function readUnsettledIssueName(relativePath: string, kind: PeriodicalKind = 'magazine', sixDigits?: SixDigitOrder): IssueNameReading {
+  return readWith(relativePath.replace(/\\/g, '/'), {}, kind, sixDigits);
+}
+
+/** What a title's other names prove about the shared two-way shapes, as far as it counts for this kind of title. */
+export function provenNamingFor(kind: PeriodicalKind, proven: IssueNaming): IssueNaming {
+  if (kind === 'magazine') {
+    const shapes: IssueNamingProof = { ...proven };
+    delete shapes.sixDigits;
+    return shapes;
+  }
+  return Object.fromEntries(NEWSPAPER_SHAPES_SETTLED_BY_NAMES.flatMap((shape) => (proven[shape] ? [[shape, proven[shape]]] : [])));
+}
+
+/** Whether a folder only sorts a magazine's issues, by year or as its specials, and names no magazine. */
+export function isIssueGroupingFolder(name: string): boolean {
+  const folder = cleanSegment(name);
+  return YEAR_FOLDER_RE.test(folder) || GROUPING_FOLDER_RE.test(folder);
+}
+
+function readName(path: string, proven: IssueNamingProof = {}, kind: PeriodicalKind = 'magazine'): IssueNameReading {
+  const reading = readWith(path, { ...NAMING[kind], ...provenNamingFor(kind, proven) }, kind, proven.sixDigits);
+  // "2023-24" fits one reading only, issue 24 of 2023, yet the name reader leaves it open because it can also
+  // be a span of two years. One file gives nothing else to go by, so that reading stands.
+  const fitting = reading.twoWay?.applied === null ? Object.values(reading.twoWay.readings) : [];
+  return fitting.length === 1 ? { ...reading, ...fitting[0]! } : reading;
+}
+
+/** The name reader gives a week as its Monday; here the issue stays a week when its name counts weeks. */
+function weekOf({ date, precision, endDate }: IssueDate, stem: string): IssueDateReading | null {
+  if (precision !== 'day' || endDate !== null) return null;
+  const label = magazineIssueDateLabel(date, 'week');
+  if (!label) return null;
+  for (const [, week] of foldWord(stem).matchAll(WEEK_RE)) {
+    if (label.startsWith(`Week ${Number(week)},`)) return { date, precision: 'week', label, endDate: null };
+  }
+  return null;
+}
+
+function quarterOf({ date: issueDate, label }: IssueNameReading): IssueDateReading | null {
+  const quarter = QUARTER_LABEL_RE.exec(label ?? '');
+  if (!quarter || issueDate?.precision !== 'month') return null;
+  const dateLabel = magazineIssueDateLabel(issueDate.date, 'quarter');
+  return dateLabel?.startsWith(`Q${quarter[1]} `) ? { date: issueDate.date, precision: 'quarter', label: dateLabel, endDate: null } : null;
+}
+
+/**
+ * A season keeps its name and its own precision, dated the 1st of its first month. A winter that runs into the
+ * next year ("Winter 2023-24", or "2023-12 Winter" as a rename writes it) starts in December of the first year.
+ */
+function seasonOf({ date: issueDate, label }: IssueNameReading, stem: string): IssueDateReading | null {
+  if (issueDate?.precision !== 'month' || !label) return null;
+  const names: string[] = [];
+  for (const word of label.split(/[\s&/-]+/u)) {
+    if (!ISSUE_SEASONS.has(foldWord(word))) break;
+    names.push(word.charAt(0).toUpperCase() + word.slice(1).toLowerCase());
+  }
+  if (names.length === 0) return null;
+
+  const filedUnder = ISSUE_SEASONS.get(foldWord(names[0]!))!;
+  const name = names.join('-');
+  const year = Number(issueDate.date.slice(0, 4));
+  const month = Number(issueDate.date.slice(5, 7));
+  const winterFrom = (first: number): IssueDateReading => ({
+    date: `${first}-12-01`,
+    precision: 'season',
+    label: `${name} ${first}-${String((first + 1) % 100).padStart(2, '0')}`,
+    endDate: null,
+  });
+  if (filedUnder === 1 && month === 12) return winterFrom(year);
+  const yearPair = new RegExp(`(?<!\\d)${year - 1}\\s*[-/]\\s*(?:${year}|${String(year).slice(-2)})(?!\\d)`);
+  if (filedUnder === 1 && month === 1 && yearPair.test(stem)) return winterFrom(year - 1);
+
+  const start = SEASON_START_MONTHS[filedUnder]!;
+  if (month !== filedUnder && month !== start) return null;
+  return { date: `${year}-${String(start).padStart(2, '0')}-01`, precision: 'season', label: `${name} ${year}`, endDate: null };
+}
+
+/** The last month of "2026-11 November-December", the form a rename writes a double issue in. */
+function renamedRangeEnd(date: string, stem: string): string | null {
+  const [, year, month, months] = RENAMED_MONTHS_RE.exec(stem) ?? [];
+  if (!year || !month || !months || `${year}-${month.padStart(2, '0')}-01` !== date) return null;
+  // A range that ends in January is written with the year it ends in.
+  for (const endYear of [Number(year), Number(year) + 1]) {
+    const range = parseIssueDate(`${months} ${endYear}`);
+    if (range?.date === date && range.precision === 'month' && range.endDate) return range.endDate;
+  }
+  return null;
+}
+
+/** A double issue: "November-December 2026" by its months, "8-14 November 2025" by its days. */
+function doubleOf({ date, precision, endDate }: IssueDate, stem: string): IssueDateReading | null {
+  if (precision !== 'month' && precision !== 'day') return null;
+  const end = endDate ?? (precision === 'month' ? renamedRangeEnd(date, stem) : null);
+  if (!end || !isMagazineIssueEnd(date, precision, end)) return null;
+  const label = magazineIssueDateLabel(date, precision, end);
+  return label ? { date, precision, label, endDate: end } : null;
+}
+
+function dateOf(reading: IssueNameReading, stem: string): IssueDateReading | null {
+  const issueDate = reading.date;
+  if (!issueDate) return null;
+  const refined = weekOf(issueDate, stem) ?? quarterOf(reading) ?? seasonOf(reading, stem) ?? doubleOf(issueDate, stem);
+  if (refined) return refined;
+  const label = magazineIssueDateLabel(issueDate.date, issueDate.precision);
+  return label ? { date: issueDate.date, precision: issueDate.precision, label, endDate: null } : null;
+}
+
+function numbersOf(reading: IssueNameReading, stem: string): IssueNumbers {
+  const whole = (value: string | null) => (value !== null && MAGAZINE_ISSUE_NUMBER_PATTERN.test(value) ? value : null);
+  const issueNumber = whole(reading.number);
+  const issueVolume = whole(reading.volume);
+  // The name reader files a volume printed alone ("Volume 22") as the number; here it stays the volume it is called.
+  if (issueNumber !== null && issueVolume === null && reading.numberEnd === null) {
+    const printsVolume = [...foldWord(stem).matchAll(VOLUME_RE)].some(([, value]) => Number(value) === Number(issueNumber));
+    if (printsVolume) return { issueNumber: null, issueVolume: issueNumber, issueNumberEnd: null };
+  }
+  const numberEnd = whole(reading.numberEnd);
+  // Stored the way an edit stores it, without leading zeros, so "07-08" and "7-8" are one issue.
+  const issueNumberEnd = numberEnd !== null && isMagazineIssueNumberEnd(issueNumber, numberEnd) ? String(Number(numberEnd)) : null;
+  return { issueNumber, issueVolume, issueNumberEnd };
+}
+
+function folderKind(folders: readonly string[]): MagazineIssueKind | null {
   for (const raw of [...folders].reverse()) {
     const folder = cleanSegment(raw);
-    const yearMatch = YEAR_FOLDER_RE.exec(folder);
-    if (yearMatch) {
-      year ??= Number(yearMatch[1]);
-      continue;
-    }
+    if (YEAR_FOLDER_RE.test(folder)) continue;
     const grouping = GROUPING_FOLDER_RE.exec(folder);
-    if (grouping) {
-      kind ??= grouping[1] ? 'special' : grouping[2] ? 'annual' : grouping[3] ? 'supplement' : null;
-      continue;
-    }
-    const withoutYear = folder.replace(TRAILING_YEAR_RE, '').trim();
-    if (withoutYear) {
-      name = withoutYear;
-      break;
-    }
+    if (!grouping) return null;
+    if (grouping[1]) return 'special';
+    if (grouping[2]) return 'annual';
+    if (grouping[3]) return 'supplement';
   }
-  return { name, year: year !== null && isIssueYear(year) ? year : null, kind };
+  return null;
 }
 
-function issueLabel(date: DateHit | null, issueNumber: string | null, issueVolume: string | null): string | null {
-  return [date?.label, magazineIssueNumberLabel(issueNumber, issueVolume)].filter(Boolean).join(' ') || null;
+/**
+ * The kind of issue and the magazine's name, which depend on each other. Inside a folder that names the
+ * magazine, kind words count only after that name, so an issue of "Annual Review" is a regular one. A name
+ * the file itself leads with ends where its kind words begin: "Wired - Best of 2023" is a compilation of Wired.
+ */
+function nameAndKind(reading: IssueNameReading, stem: string, folders: readonly string[]): Pick<MagazineIssueParse, 'magazineName' | 'kind'> {
+  const name = reading.seriesName;
+  const lowerName = name?.toLowerCase() ?? null;
+  const lead = lowerName !== null && stem.toLowerCase().startsWith(lowerName) ? lowerName.length : 0;
+  const isFolderName = lowerName !== null && folders.some((folder) => cleanSegment(folder).toLowerCase().startsWith(lowerName));
+  const from = isFolderName ? lead : 0;
+  for (const [kind, re] of KIND_PATTERNS) {
+    const match = re.exec(stem.slice(from));
+    if (!match) continue;
+    const at = from + match.index;
+    return { magazineName: at < lead ? stem.slice(0, at).replace(/[\s\-:,;([]+$/u, '') || null : name, kind };
+  }
+  return { magazineName: name, kind: folderKind(folders) ?? (reading.special ? 'special' : 'regular') };
+}
+
+function issueLabel(date: IssueDateReading | null, numbers: IssueNumbers, edition: string | null = null): string | null {
+  const numberLabel = magazineIssueNumberLabel(numbers.issueNumber, numbers.issueVolume, numbers.issueNumberEnd);
+  const facts = [date?.label, numberLabel].filter(Boolean).join(' ');
+  return [facts, edition].filter(Boolean).join(MAGAZINE_ISSUE_EDITION_SEPARATOR) || null;
+}
+
+function isSameIssue(a: IssueNameReading, b: IssueNameReading): boolean {
+  const sameDate = a.date?.date === b.date?.date && a.date?.precision === b.date?.precision && a.date?.endDate === b.date?.endDate;
+  return sameDate && a.number === b.number && a.numberEnd === b.numberEnd && a.volume === b.volume;
+}
+
+/** An edition as it is stored: plain words, no longer than its column, or null when nothing readable is left. */
+function tidyEdition(words: string): string | null {
+  let edition = words
+    .replace(/[^\p{L}\p{N} &'.,+-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(EDITION_EDGE_RE, '');
+  if (edition.length > MAGAZINE_ISSUE_EDITION_MAX_LENGTH) {
+    edition = edition
+      .slice(0, MAGAZINE_ISSUE_EDITION_MAX_LENGTH + 1)
+      .replace(/\s+\S*$/, '')
+      .replace(EDITION_EDGE_RE, '');
+  }
+  return MAGAZINE_ISSUE_EDITION_PATTERN.test(edition) && edition.length <= MAGAZINE_ISSUE_EDITION_MAX_LENGTH ? edition : null;
+}
+
+/**
+ * A newspaper file's edition or supplement: the words after its date ("Sport", "Evening Edition"). Words
+ * are dropped off the end of the name for as long as it still reads as the same issue, so the reader that
+ * found the date also says where it ends. The paper's own name is not an edition: "2025-11-08 The Daily
+ * Courier" has none.
+ */
+function editionOf(folders: readonly string[], stem: string, reading: IssueNameReading, proven: IssueNamingProof): string | null {
+  if (!reading.date) return null;
+  const words = stem.split(' ');
+  const folderPath = folders.length > 0 ? `${folders.join('/')}/` : '';
+  const read = (count: number) => readName(`${folderPath}${words.slice(0, count).join(' ')}.pdf`, proven, 'newspaper');
+  if (!isSameIssue(read(words.length), reading)) return null;
+
+  let kept = words.length;
+  const fewest = Math.max(1, words.length - EDITION_MAX_WORDS);
+  while (kept > fewest && isSameIssue(read(kept - 1), reading)) kept -= 1;
+  if (kept === fewest && fewest > 1 && isSameIssue(read(kept - 1), reading)) return null;
+  // A first word without a digit holds no date: the date sits in the folders, and the whole name is the paper's and the edition's.
+  const tail = kept === 1 && !/\d/.test(words[0]!) ? words : words.slice(kept);
+
+  const ownName = new Set((reading.seriesName ?? '').split(/[^\p{L}\p{N}]+/u).map(foldWord));
+  while (tail.length > 0 && (ownName.has(foldWord(tail[0]!.replace(/[^\p{L}\p{N}]+/gu, ''))) || !/[\p{L}\p{N}]/u.test(tail[0]!))) tail.shift();
+  return tidyEdition(tail.join(' '));
 }
 
 /**
@@ -341,13 +481,14 @@ export function withArchiveFolderDate(issue: MagazineIssueParse, folders: readon
   const pathYear = issue.precision === 'year' && issue.issueDate ? issue.issueDate.slice(0, 4) : null;
   for (const folder of folders) {
     const text = cleanSegment(folder);
-    const date = claimDate({ work: text, firstTokenAt: text.length }, null, true);
+    const date = dateOf(readName(text.replace(/\//g, ' ')), text);
     if (!date || date.precision === 'year' || (pathYear !== null && date.date.slice(0, 4) !== pathYear)) continue;
     const dated: MagazineIssueParse = {
       ...issue,
       issueDate: date.date,
       precision: date.precision,
-      label: issueLabel(date, issue.issueNumber, issue.issueVolume),
+      issueEndDate: date.endDate,
+      label: issueLabel(date, { issueNumber: issue.issueNumber, issueVolume: issue.issueVolume, issueNumberEnd: issue.issueNumberEnd ?? null }),
     };
     const undated = { ...issue, issueDate: null, precision: null };
     dated.sortKey =
@@ -358,38 +499,36 @@ export function withArchiveFolderDate(issue: MagazineIssueParse, folders: readon
 }
 
 /**
- * Reads a magazine issue from its path relative to the library folder. Folders name the magazine; the
- * file name gives the issue date, number and kind. Pure and synchronous: safe to run per file in a scan.
+ * Reads a magazine issue from its path relative to the library folder. The shared name reader finds the
+ * magazine, the date and the numbers; this adds what an issue keeps here on top: a week, season or quarter
+ * as its own precision, the kind of issue, and a volume printed alone. `proven` holds what the magazine's
+ * other names prove about a name that reads two ways. `periodical` is the library's kind: a newspaper's names
+ * read as dates wherever they can, and the words after the date are the file's edition or supplement.
+ * Synchronous, and safe to run per file in a scan.
  */
-export function parseMagazinePath(relativePath: string): MagazineIssueParse {
-  const segments = relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
-  const fileName = (segments.pop() ?? '').replace(BOOK_EXTENSION_RE, '').replace(DOWNLOAD_COPY_RE, '');
-  const folder = folderFacts(segments);
+export function parseMagazinePath(relativePath: string, proven: IssueNamingProof = {}, periodical: PeriodicalKind = 'magazine'): MagazineIssueParse {
+  const path = relativePath.replace(/\\/g, '/');
+  const folders = path.split('/').filter(Boolean);
+  const stem = cleanSegment((folders.pop() ?? '').replace(BOOK_EXTENSION_RE, '').replace(DOWNLOAD_COPY_RE, ''));
 
-  const text = cleanSegment(fileName);
-  const scan: Scan = { work: text, firstTokenAt: text.length };
-  const numbers = claimNumbers(scan);
-  const kind = claimKind(scan) ?? folder.kind ?? 'regular';
-  const date = claimDate(scan, folder.year, numbers.issueNumber !== null);
-  // "Private Eye 1617": a bare number ending the name is the issue, unless a finer date already places it.
-  const trailingNumber =
-    numbers.issueNumber === null && date?.issueNumber === undefined && (date === null || date.precision === 'year')
-      ? claimLast(scan, pattern(`${B}(\\d{1,5})${E}(?=[\\s)\\]]*$)`), ([value]) => String(Number(value)))
-      : null;
-  const issueNumber = numbers.issueNumber ?? date?.issueNumber ?? trailingNumber;
-
-  const prefix = text
-    .slice(0, scan.firstTokenAt)
-    .replace(/[\s\-:,;([]+$/u, '')
-    .trim();
+  const reading = readName(path, proven, periodical);
+  const date = dateOf(reading, stem);
+  const numbers = numbersOf(reading, stem);
+  // A file that names no issue at all still joins the magazine its own name gives.
+  const saysNothing = date === null && numbers.issueNumber === null && numbers.issueVolume === null;
+  const { magazineName, kind } = nameAndKind(reading, stem, folders);
+  const edition = periodical === 'newspaper' ? editionOf(folders, stem, reading, proven) : null;
   const parse: MagazineIssueParse = {
-    magazineName: folder.name ?? (prefix || null),
+    magazineName: magazineName ?? (saysNothing ? stem || null : null),
     issueDate: date?.date ?? null,
     precision: date?.precision ?? null,
-    issueNumber,
+    issueNumber: numbers.issueNumber,
     issueVolume: numbers.issueVolume,
-    kind,
-    label: issueLabel(date, issueNumber, numbers.issueVolume),
+    kind: kind === 'regular' && isNewspaperSupplementName(edition) ? 'supplement' : kind,
+    label: issueLabel(date, numbers, edition),
+    issueEndDate: date?.endDate ?? null,
+    issueNumberEnd: numbers.issueNumberEnd,
+    ...(edition ? { issueEdition: edition } : {}),
     sortKey: null,
   };
   parse.sortKey = magazineIssueSortKey(parse);

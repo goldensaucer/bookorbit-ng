@@ -92,6 +92,8 @@ describe('MagazineIssueCoverService', () => {
         issueVolume: '22',
         kind: 'regular',
         label: 'November-December 2020 Vol. 22',
+        issueEndDate: '2020-12-01',
+        issueNumberEnd: null,
       },
     });
     const request = complete.mock.calls[0]![0];

@@ -8,12 +8,19 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { resolveRegexMetadataConfig, type RegexMetadataReapplyFailureCode, type RegexMetadataReapplyJob } from '@bookorbit/types';
+import {
+  isPeriodicalLibrary,
+  periodicalKindOf,
+  resolveRegexMetadataConfig,
+  type RegexMetadataReapplyFailureCode,
+  type RegexMetadataReapplyJob,
+} from '@bookorbit/types';
 
 import type { RequestUser } from '../../common/types/request-user';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { LIBRARY_METADATA_PRECEDENCE_DEFAULT } from '../library/library.constants';
+import { MagazineNamingReader } from '../magazine/lib/magazine-issue-naming';
 import { ScannerRepository } from './scanner.repository';
 import { ScannerService, type LibraryRules, type LibraryRulesOutcome } from './scanner.service';
 
@@ -48,7 +55,7 @@ export class RegexMetadataReapplyService implements OnModuleDestroy {
     const settings = await this.scannerRepo.findLibrarySettings(libraryId);
     if (!settings) throw new NotFoundException('Library not found');
     const config = resolveRegexMetadataConfig(settings.regexMetadata);
-    const magazines = settings.contentType === 'magazines';
+    const magazines = isPeriodicalLibrary(settings.contentType);
     if (!config?.rules.length && !magazines) {
       throw new BadRequestException({ errorCode: 'REGEX_METADATA_NOT_CONFIGURED', message: 'Save path rules for this library first.' });
     }
@@ -82,6 +89,7 @@ export class RegexMetadataReapplyService implements OnModuleDestroy {
       config: config?.rules.length ? config : null,
       precedence: settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
       magazines,
+      ...(magazines ? { naming: new MagazineNamingReader(undefined, periodicalKindOf(settings.contentType) ?? 'magazine') } : {}),
     };
     this.jobs.set(libraryId, entry);
     const run = new Promise<void>((resolve) => setImmediate(resolve)).then(() => this.run(entry, rules));

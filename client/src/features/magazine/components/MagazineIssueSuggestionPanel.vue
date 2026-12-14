@@ -17,6 +17,8 @@ const props = defineProps<{
   libraryId: number | null
   /** The magazine's name, for the issue editor. */
   magazine: string | null
+  /** The title is a newspaper, so the issue editor offers an edition. */
+  newspaper?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -333,6 +335,7 @@ function handleEditorSaved() {
       :issue="editing.book.magazineIssue ?? null"
       :fallback-year="editing.book.publishedYear"
       :reading="editing.reading"
+      :newspaper="newspaper"
       @close="handleEditorClose"
       @saved="handleEditorSaved"
     />

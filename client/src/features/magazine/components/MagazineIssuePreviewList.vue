@@ -8,15 +8,21 @@ const props = defineProps<{
   samples: MagazineIssuePreviewSample[]
   loading: boolean
   failed: boolean
+  /** The files are a newspaper library's, so a missing name is a missing newspaper name. */
+  newspapers?: boolean
 }>()
 
 const { t } = useI18n()
+
+const unnamedLabel = computed(() =>
+  t(props.newspapers ? 'library.creator.folders.magazinePreview.unnamedNewspaper' : 'library.creator.folders.magazinePreview.unnamed'),
+)
 
 const rows = computed(() =>
   props.samples.map((sample) => ({
     key: `${sample.folder}\n${sample.relativePath}`,
     path: sample.relativePath,
-    magazine: sample.issue.magazineName ?? t('library.creator.folders.magazinePreview.unnamed'),
+    magazine: sample.issue.magazineName ?? unnamedLabel.value,
     label: sample.issue.label,
     kind: sample.issue.kind === 'regular' ? null : t(`book.detail.details.issueKinds.${sample.issue.kind}`),
   })),

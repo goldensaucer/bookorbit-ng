@@ -1,5 +1,5 @@
 import { api } from '@/lib/api'
-import type { SeriesBookSort, SeriesBooksPage, SeriesPage, SeriesUnitClass } from '@bookorbit/types'
+import type { IssuePeriod, SeriesBookSort, SeriesBooksPage, SeriesPage, SeriesUnitClass } from '@bookorbit/types'
 import type { CompletionStatus, SeriesListSort, SortDirection } from '../types/series'
 
 type ListSeriesParams = {
@@ -26,6 +26,10 @@ type ListSeriesBooksParams = {
   unit?: SeriesUnitClass | null
   /** Asks for a magazine's year runs with the first page, which read its whole listing. */
   withIssueYears?: boolean
+  /** Lets a long newspaper answer with one month and its month counts, in place of its whole run. */
+  withIssueMonths?: boolean
+  /** The month of a newspaper's run to list, as `2025-11`, or `undated`. */
+  issuePeriod?: IssuePeriod | null
 }
 
 function toQuery(params: Record<string, unknown>): string {
@@ -45,6 +49,7 @@ export async function fetchSeriesBooks(seriesId: number, params: ListSeriesBooks
     ...params,
     collapseLinked: params.collapseLinked ? 'true' : undefined,
     withIssueYears: params.withIssueYears ? 'true' : undefined,
+    withIssueMonths: params.withIssueMonths ? 'true' : undefined,
   })
   const res = await api(`/api/v1/series/${seriesId}/books?${qs}`)
   if (!res.ok) throw new Error(`Failed to fetch series books: ${res.status}`)

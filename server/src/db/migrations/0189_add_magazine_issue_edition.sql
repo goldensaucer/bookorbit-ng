@@ -1,0 +1,1 @@
+ALTER TABLE "magazine_metadata" ADD COLUMN "issue_edition" varchar(60);

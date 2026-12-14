@@ -42,6 +42,9 @@ export class MagazineIssueService {
       const book = await this.bookService.getDetail(bookId, user);
       const previous = book.magazineIssue ?? null;
       const orderedByNumber = editOrdersByNumber(await this.magazineMetadata.runOrdersByDate(bookId), book.seriesIndex, previous);
+      if (dto.issueEdition && !(await this.magazineMetadata.isInNewspaperLibrary(bookId))) {
+        throw new BadRequestException('Only issues in a newspaper library have an edition');
+      }
       const read = readManualMagazineIssue(dto, orderedByNumber);
       if (!read.ok) throw new BadRequestException(read.reason);
       const fields = bookFieldsForEditedIssue(book, previous, read.value);

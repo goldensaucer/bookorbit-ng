@@ -1,5 +1,6 @@
 import { isTransientRegexFailure, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
 import type { LibraryContentType, MagazineIssueParse, RegexMetadataConfig, RegexMetadataPreview } from '@bookorbit/types';
+import { isPeriodicalLibrary, periodicalKindOf } from '@bookorbit/types';
 import { ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { mapWithConcurrency, pipelineWithConcurrency } from '../../common/utils/batch.utils';
@@ -27,6 +28,7 @@ import type {
 } from '@bookorbit/types';
 import { NotificationType, resolveRegexMetadataConfig } from '@bookorbit/types';
 import { isUsefulMagazineIssue } from '../magazine/lib/magazine-issue-metadata';
+import { issueReadsDifferently, libraryFolderOf, MagazineNamingReader, type ProvenMagazineNaming } from '../magazine/lib/magazine-issue-naming';
 import { parseMagazinePath } from '../magazine/lib/magazine-issue-parser';
 import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
@@ -119,17 +121,29 @@ interface ScanLookupMaps {
 
 interface RegexScanContext {
   config: RegexMetadataConfig | null;
-  /** A magazine library reads each issue from its path before any regex rule or file source. */
+  /** A magazine or newspaper library reads each issue from its path before any regex rule or file source. */
   magazines: boolean;
   disabled: boolean;
   /** Books whose rules could not run even after a retry; past the limit the rest of the scan skips regex. */
   failures: number;
+  /** What each magazine's names prove about names that read two ways, listed once for the scan. */
+  naming: MagazineNamingReader;
+  /** Magazines whose earlier issues this scan has already brought in line with such a proof. */
+  namingFollowed: WeakSet<ProvenMagazineNaming>;
 }
 
 const REGEX_SCAN_FAILURE_LIMIT = 3;
+const MAGAZINE_NAMING_FOLLOW_BATCH = 200;
 
 function createRegexScanContext(config: RegexMetadataConfig | null | undefined, contentType?: LibraryContentType | null): RegexScanContext {
-  return { config: resolveRegexMetadataConfig(config), magazines: contentType === 'magazines', disabled: false, failures: 0 };
+  return {
+    config: resolveRegexMetadataConfig(config),
+    magazines: isPeriodicalLibrary(contentType),
+    disabled: false,
+    failures: 0,
+    naming: new MagazineNamingReader(undefined, periodicalKindOf(contentType) ?? 'magazine'),
+    namingFollowed: new WeakSet(),
+  };
 }
 
 interface LibraryScanSettings {
@@ -221,11 +235,13 @@ type StoredBookFile = Awaited<ReturnType<ScannerRepository['findBookFilesByBookI
 
 export type LibraryRulesOutcome = 'updated' | 'unchanged' | 'skipped' | 'file_unavailable' | 'rules_unavailable' | 'rules_invalid';
 
-/** What a library re-reads its books by: its path rules, and for a magazine library the issue in each path first. */
+/** What a library re-reads its books by: its path rules, and for a magazine or newspaper library the issue in each path first. */
 export interface LibraryRules {
   config: RegexMetadataConfig | null;
   precedence: string[];
   magazines: boolean;
+  /** Shared by the books of one run, so each magazine's folder is listed once. It reads names by the library's kind. */
+  naming?: MagazineNamingReader;
 }
 
 /** Files read back from the database, shaped like a scan that found nothing new about them. */
@@ -2508,7 +2524,15 @@ export class ScannerService implements OnApplicationBootstrap {
     if (shouldExtractMetadata && !selfWriteInProgress) {
       const startedAt = Date.now();
       try {
-        const regexApplied = await this.extractRegexMetadata(book.id, libraryId, relativePath, metadataSources, metadataPrecedence, regexContext);
+        const regexApplied = await this.extractRegexMetadata(
+          book.id,
+          libraryId,
+          relativePath,
+          metadataSources,
+          metadataPrecedence,
+          regexContext,
+          winner?.absolutePath,
+        );
         if (!regexApplied) await this.extractFirstAvailableMetadataSource(book.id, metadataSources);
       } catch (error) {
         this.logger.warn(
@@ -2576,7 +2600,7 @@ export class ScannerService implements OnApplicationBootstrap {
     const book = await this.scannerRepo.findBookById(bookId);
     if (!book) return false;
     const settings = await this.scannerRepo.findLibrarySettings(book.libraryId);
-    if (!settings?.regexMetadata && settings?.contentType !== 'magazines') return false;
+    if (!settings?.regexMetadata && !isPeriodicalLibrary(settings?.contentType)) return false;
     const files = await this.scannerRepo.findBookFilesByBookId(bookId);
     if (files.some((file) => this.selfWriteRegistry.isSuppressed(file.absolutePath))) return true;
 
@@ -2586,7 +2610,7 @@ export class ScannerService implements OnApplicationBootstrap {
     const precedence = settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT];
     const sources = this.buildMetadataExtractionSources(registered, winner, precedence);
     const context = createRegexScanContext(settings.regexMetadata, settings.contentType);
-    const regexApplied = await this.extractRegexMetadata(book.id, book.libraryId, relativePath, sources, precedence, context);
+    const regexApplied = await this.extractRegexMetadata(book.id, book.libraryId, relativePath, sources, precedence, context, winner?.absolutePath);
     if (!regexApplied) await this.extractFirstAvailableMetadataSource(book.id, sources);
     return true;
   }
@@ -2606,7 +2630,9 @@ export class ScannerService implements OnApplicationBootstrap {
     if (!primary || !relativePath || files.some((file) => this.selfWriteRegistry.isSuppressed(file.absolutePath))) return 'skipped';
 
     if (rules.magazines) {
-      const issue = parseMagazinePath(relativePath);
+      const naming = rules.naming ?? new MagazineNamingReader();
+      const { proven } = await this.provenMagazineNaming(naming, primary.absolutePath, relativePath);
+      const issue = parseMagazinePath(relativePath, proven.naming, naming.kind);
       if (isUsefulMagazineIssue(issue)) return this.applyMagazineIssueToBook(book, files, primary.absolutePath, issue, rules.precedence);
     }
     if (!rules.config) return 'skipped';
@@ -2637,14 +2663,77 @@ export class ScannerService implements OnApplicationBootstrap {
     const book = await this.scannerRepo.findBookById(bookId);
     if (!book) return 'skipped';
     const settings = await this.scannerRepo.findLibrarySettings(book.libraryId);
-    if (settings?.contentType !== 'magazines') return 'skipped';
+    if (!isPeriodicalLibrary(settings?.contentType)) return 'skipped';
     const files = await this.scannerRepo.findBookFilesByBookId(bookId);
     const context = createRegexScanContext(settings.regexMetadata, settings.contentType);
     return this.applyLibraryRulesToBook(book, files, {
       config: context.config,
       precedence: settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
       magazines: true,
+      naming: context.naming,
     });
+  }
+
+  /** What the names of a file's magazine prove about a name that reads two ways, and the library folder they sit in. */
+  private async provenMagazineNaming(
+    reader: MagazineNamingReader,
+    primaryPath: string | undefined,
+    relativePath: string,
+  ): Promise<{ proven: ProvenMagazineNaming; libraryFolder: string | null }> {
+    const libraryFolder = primaryPath ? libraryFolderOf(primaryPath, relativePath) : null;
+    if (libraryFolder === null) return { proven: { naming: {}, decided: [] }, libraryFolder };
+    return { proven: await reader.read(libraryFolder, relativePath), libraryFolder };
+  }
+
+  /**
+   * A magazine's names prove a reading only once enough of them are there: "2024-03" is issue 3 from
+   * the day a "2024-13" arrives. Issues read before that are read again here, once per magazine and
+   * scan, so the whole magazine follows one reading. Hand-edited issues stay as they are.
+   */
+  private async followProvenMagazineNaming(
+    libraryId: number,
+    libraryFolder: string,
+    proven: ProvenMagazineNaming,
+    precedence: string[],
+    context: RegexScanContext,
+  ): Promise<void> {
+    if (proven.decided.length === 0 || context.namingFollowed.has(proven) || !this.magazineMetadata) return;
+    context.namingFollowed.add(proven);
+    const event = 'scanner.magazine_naming_follow';
+    const startedAt = Date.now();
+    let reread = 0;
+    try {
+      for (let start = 0; start < proven.decided.length; start += MAGAZINE_NAMING_FOLLOW_BATCH) {
+        const relativeByPath = new Map(
+          proven.decided.slice(start, start + MAGAZINE_NAMING_FOLLOW_BATCH).map((path) => [join(libraryFolder, path), path] as const),
+        );
+        const stored = await this.magazineMetadata.findDetectedByPrimaryPaths([...relativeByPath.keys()]);
+        const stale = stored.filter(({ absolutePath, issue }) => {
+          const relativePath = relativeByPath.get(absolutePath);
+          return relativePath !== undefined && issueReadsDifferently(issue, parseMagazinePath(relativePath, proven.naming, context.naming.kind));
+        });
+        if (stale.length === 0) continue;
+        const files = await this.scannerRepo.findBookFilesByBookIds(stale.map(({ bookId }) => bookId));
+        for (const { bookId, primaryFileId } of stale) {
+          const outcome = await this.applyLibraryRulesToBook(
+            { id: bookId, primaryFileId },
+            files.filter((file) => file.bookId === bookId),
+            { config: null, precedence, magazines: true, naming: context.naming },
+          );
+          if (outcome === 'updated') reread++;
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        `[${event}] [fail] libraryId=${libraryId} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.name : 'Error'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - earlier issues not re-read`,
+      );
+      return;
+    }
+    if (reread > 0) {
+      this.logger.log(
+        `[${event}] [end] libraryId=${libraryId} durationMs=${Date.now() - startedAt} decided=${proven.decided.length} reread=${reread} - earlier issues follow what the magazine's names prove`,
+      );
+    }
   }
 
   /**
@@ -2696,15 +2785,18 @@ export class ScannerService implements OnApplicationBootstrap {
     sources: MetadataExtractionSource[],
     precedence: string[],
     context?: RegexScanContext,
+    primaryPath?: string,
   ): Promise<boolean> {
     if (context?.magazines && relativePath) {
-      const issue = parseMagazinePath(relativePath);
+      const { proven, libraryFolder } = await this.provenMagazineNaming(context.naming, primaryPath, relativePath);
+      const issue = parseMagazinePath(relativePath, proven.naming, context.naming.kind);
       if (isUsefulMagazineIssue(issue)) {
         await this.metadataService.extractAndSaveMagazineIssue(
           bookId,
           sources.map((source) => ({ key: source.key, absolutePath: source.file.absolutePath, format: source.format })),
           issue,
         );
+        if (libraryFolder !== null) await this.followProvenMagazineNaming(libraryId, libraryFolder, proven, precedence, context);
         return true;
       }
     }

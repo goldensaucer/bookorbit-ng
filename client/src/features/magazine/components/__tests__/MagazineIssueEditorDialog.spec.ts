@@ -79,8 +79,44 @@ describe('MagazineIssueEditorDialog', () => {
       issueVolume: null,
       kind: 'regular',
       label: null,
+      issueEndDate: null,
+      issueNumberEnd: null,
     })
     expect(wrapper.emitted('saved')).toEqual([[{ id: 7, title: 'Wired - June 2024 #142' }]])
+    wrapper.unmount()
+  })
+
+  it('takes the second half of a double issue: its last month, last day and second number', async () => {
+    mocks.api.mockResolvedValue(response({ id: 7 }))
+    const wrapper = mountDialog({ ...march, issueDate: '2024-11-01', label: 'November 2024' })
+    await flushPromises()
+    const offered = [...field<HTMLSelectElement>('issue-editor-end-month').options].map((option) => option.textContent?.trim())
+    expect(offered.slice(0, 3)).toEqual(['Not a double issue', 'Runs to December 2024', 'Runs to January 2025'])
+    expect(offered).toHaveLength(12)
+
+    await setValue('issue-editor-end-month', '1')
+    await setValue('issue-editor-number', '7')
+    await setValue('issue-editor-number-end', '8')
+    expect(field('issue-editor-shown-as').textContent).toContain('November-January 2024-25 #7-8')
+    await submit()
+    expect(JSON.parse(String(mocks.api.mock.calls[0]![1]!.body))).toMatchObject({ issueEndDate: '2025-01-01', issueNumber: '7', issueNumberEnd: '8' })
+
+    // Moving the first month onto the last leaves a single issue.
+    await setValue('issue-editor-month', '1')
+    expect(field<HTMLSelectElement>('issue-editor-end-month').value).toBe('')
+
+    await setValue('issue-editor-precision', 'day')
+    await setValue('issue-editor-day', '2025-11-08')
+    await setValue('issue-editor-end-day', '2025-11-14')
+    expect(field('issue-editor-shown-as').textContent).toContain('8-14 November 2025 #7-8')
+    await setValue('issue-editor-end-day', '2025-11-01')
+    expect(document.body.textContent).toContain('The last day comes after the first.')
+    expect(field<HTMLButtonElement>('issue-editor-save').disabled).toBe(true)
+
+    await setValue('issue-editor-end-day', '')
+    await setValue('issue-editor-number-end', '3')
+    expect(document.body.textContent).toContain('The second number of a double issue comes after the first.')
+    expect(field<HTMLButtonElement>('issue-editor-save').disabled).toBe(true)
     wrapper.unmount()
   })
 

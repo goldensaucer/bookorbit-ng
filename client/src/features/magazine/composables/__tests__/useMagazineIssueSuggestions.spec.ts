@@ -165,6 +165,8 @@ describe('useMagazineIssueSuggestions', () => {
       issueVolume: null,
       kind: 'regular',
       label: null,
+      issueEndDate: null,
+      issueNumberEnd: null,
     })
     expect(data.value?.suggestions.map((item) => item.book.id)).toEqual([29])
     expect(actionFailed.value).toBe(false)

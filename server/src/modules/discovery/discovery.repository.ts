@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { ContentFilterRules, DiscoveryRunOutcome } from '@bookorbit/types';
 
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { normalizeMetadataTextKeySql } from '../../common/utils/metadata-text-normalize.utils';
 import { DB } from '../../db';
+import { notInPeriodicalLibrary } from '../../db/periodical-library-sql';
 import * as schema from '../../db/schema';
 import {
   authors,
@@ -121,7 +122,7 @@ export class DiscoveryRepository {
           eq(readingAttempts.userId, scope.userId),
           eq(readingAttempts.outcome, 'completed'),
           isNull(readingAttempts.deletedAt),
-          or(isNull(libraries.id), ne(libraries.contentType, 'magazines')),
+          or(isNull(libraries.id), notInPeriodicalLibrary()),
           finishedReadScope(scope.libraryIds, contentFilters),
         ),
       )
@@ -182,7 +183,7 @@ export class DiscoveryRepository {
       .where(
         and(
           scope.libraryIds === null ? undefined : inArray(books.libraryId, scope.libraryIds),
-          ne(libraries.contentType, 'magazines'),
+          notInPeriodicalLibrary(),
           or(...candidates),
           ...contentFilters,
         ),
@@ -220,7 +221,7 @@ export class DiscoveryRepository {
         and(
           eq(books.id, bookId),
           scope.libraryIds === null ? undefined : inArray(books.libraryId, scope.libraryIds),
-          ne(libraries.contentType, 'magazines'),
+          notInPeriodicalLibrary(),
           ...contentFilters,
         ),
       )

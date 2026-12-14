@@ -1,0 +1,128 @@
+import { magazineIssueSortKey, MAGAZINE_ISSUE_GAP_LIMIT } from '@bookorbit/types';
+
+import { possibleIssueGaps, type RunIssue } from './magazine-issue-gaps';
+import { possibleNewspaperIssueGaps } from './newspaper-issue-gaps';
+
+const DAY_MS = 86_400_000;
+const MONDAY_TO_SATURDAY = [0, 1, 2, 3, 4, 5];
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+function issue(issueDate: string, kind: RunIssue['kind'] = 'regular', issueEndDate: string | null = null): RunIssue {
+  const facts = { issueDate, precision: 'day' as const, issueNumber: null, issueVolume: null };
+  return { ...facts, kind, label: null, issueEndDate, issueNumberEnd: null, seriesIndex: magazineIssueSortKey(facts) };
+}
+
+/** An issue on each of `weekdays` (0 is Monday) from `from` to `to`, less the days in `without`. */
+function run(from: string, to: string, weekdays: number[], without: string[] = []): RunIssue[] {
+  const issues: RunIssue[] = [];
+  for (let time = Date.parse(from); time <= Date.parse(to); time += DAY_MS) {
+    const weekday = (new Date(time).getUTCDay() + 6) % 7;
+    if (weekdays.includes(weekday) && !without.includes(iso(time))) issues.push(issue(iso(time)));
+  }
+  return issues;
+}
+
+const gap = (year: number, count: number, firstLabel: string, lastLabel = firstLabel) => ({ year, count, firstLabel, lastLabel });
+
+/** A daily skips fixed weekdays, so a missing day is named only on a weekday the paper comes out on. */
+describe('possibleNewspaperIssueGaps', () => {
+  it('names no Sundays for a Monday to Saturday paper, which the magazine rules would', () => {
+    const issues = run('2024-01-01', '2025-11-08', MONDAY_TO_SATURDAY);
+
+    expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 0, gaps: [] });
+    expect(possibleIssueGaps(issues)!.count).toBeGreaterThan(90);
+  });
+
+  it('names a missing day, and a missing week as one stretch of the days the paper comes out on', () => {
+    const week = ['2025-06-09', '2025-06-10', '2025-06-11', '2025-06-12', '2025-06-13', '2025-06-14'];
+    const issues = run('2025-01-01', '2025-11-08', MONDAY_TO_SATURDAY, ['2025-03-12', ...week]);
+
+    expect(possibleNewspaperIssueGaps(issues)).toEqual({
+      count: 7,
+      gaps: [gap(2025, 1, '12 March 2025'), gap(2025, 6, '9 June 2025', '14 June 2025')],
+    });
+  });
+
+  it('counts only the days the paper comes out on in a long hole, and splits it where the year turns', () => {
+    const lostMonth = run('2025-01-01', '2025-06-30', MONDAY_TO_SATURDAY).filter(({ issueDate }) => !issueDate!.startsWith('2025-04'));
+    const overNewYear = run('2024-10-01', '2025-03-31', [0, 1, 2, 3, 4], ['2024-12-30', '2024-12-31', '2025-01-01', '2025-01-02']);
+
+    expect(possibleNewspaperIssueGaps(lostMonth)).toEqual({ count: 26, gaps: [gap(2025, 26, '1 April 2025', '30 April 2025')] });
+    expect(possibleNewspaperIssueGaps(overNewYear)).toEqual({
+      count: 4,
+      gaps: [gap(2024, 2, '30 December 2024', '31 December 2024'), gap(2025, 2, '1 January 2025', '2 January 2025')],
+    });
+  });
+
+  it('names a day every paper skips, which cannot be told from a lost issue', () => {
+    const issues = run('2024-11-01', '2025-02-28', MONDAY_TO_SATURDAY, ['2024-12-25']);
+
+    expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 1, gaps: [gap(2024, 1, '25 December 2024')] });
+  });
+
+  it('names no Sundays before a paper added its Sunday edition, and a missing one after', () => {
+    const issues = [...run('2025-01-01', '2025-05-31', MONDAY_TO_SATURDAY), ...run('2025-06-01', '2025-11-08', EVERY_DAY, ['2025-09-14'])];
+
+    expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 1, gaps: [gap(2025, 1, '14 September 2025')] });
+  });
+
+  it('has a double issue fill every day it covers', () => {
+    const weekdays = run('2025-01-01', '2025-03-31', [0, 1, 2, 3, 4]);
+    const weekends = run('2025-01-01', '2025-03-31', [5]).map(({ issueDate }) => issue(issueDate!, 'regular', iso(Date.parse(issueDate!) + DAY_MS)));
+
+    expect(possibleNewspaperIssueGaps([...weekdays, ...weekends])).toEqual({ count: 0, gaps: [] });
+  });
+
+  it('lets a supplement neither fill a day nor make a hole, while an edition of the paper fills its day', () => {
+    const issues = run('2025-01-01', '2025-03-31', MONDAY_TO_SATURDAY, ['2025-02-12']);
+
+    expect(possibleNewspaperIssueGaps([...issues, issue('2025-02-12', 'supplement')])!.count).toBe(1);
+    expect(possibleNewspaperIssueGaps([...issues, issue('2025-02-09', 'supplement')])!.count).toBe(1);
+    expect(possibleNewspaperIssueGaps([...issues, issue('2025-02-12')])!.count).toBe(0);
+  });
+
+  it('names nothing from a few scattered issues, which show no weekdays to go by', () => {
+    const scattered = ['2025-01-03', '2025-01-05', '2025-01-09', '2025-01-10', '2025-01-16', '2025-01-18', '2025-01-21'].map((day) => issue(day));
+
+    expect(possibleNewspaperIssueGaps(scattered)).toEqual({ count: 0, gaps: [] });
+    expect(possibleNewspaperIssueGaps(run('2025-01-01', '2025-01-03', MONDAY_TO_SATURDAY))).toBeNull();
+  });
+
+  it('reads a very long hole as a pause, not a gap', () => {
+    const issues = [...run('2015-01-01', '2015-06-30', MONDAY_TO_SATURDAY), ...run('2025-01-01', '2025-06-30', MONDAY_TO_SATURDAY)];
+
+    expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 0, gaps: [] });
+  });
+
+  it('lists a limited number of stretches and counts them all', () => {
+    const wednesdays = run('2021-01-06', '2025-12-24', [2]).map(({ issueDate }) => issueDate!);
+    const everyOther = wednesdays.filter((_, index) => index % 2 === 1);
+    const gaps = possibleNewspaperIssueGaps(run('2021-01-01', '2025-12-31', MONDAY_TO_SATURDAY, everyOther))!;
+
+    expect(everyOther.length).toBeGreaterThan(MAGAZINE_ISSUE_GAP_LIMIT);
+    expect(gaps.gaps).toHaveLength(MAGAZINE_ISSUE_GAP_LIMIT);
+    expect(gaps.count).toBe(everyOther.length);
+  });
+
+  it('follows the magazine rules for a weekly or monthly paper', () => {
+    const weekly = run('2025-01-01', '2025-06-30', [5], ['2025-03-15']);
+    const monthly = ['01', '02', '04', '05', '06', '07'].map((month) => {
+      const facts = { issueDate: `2025-${month}-01`, precision: 'month' as const, issueNumber: null, issueVolume: null };
+      return { ...facts, kind: 'regular' as const, label: null, seriesIndex: magazineIssueSortKey(facts) };
+    });
+
+    expect(possibleNewspaperIssueGaps(weekly)).toEqual(possibleIssueGaps(weekly));
+    expect(possibleNewspaperIssueGaps(weekly)).toEqual({ count: 1, gaps: [gap(2025, 1, '15 March 2025')] });
+    expect(possibleNewspaperIssueGaps(monthly)).toEqual(possibleIssueGaps(monthly));
+    expect(possibleNewspaperIssueGaps(monthly)!.count).toBe(1);
+  });
+
+  it('stays quick over thirty years of dailies', () => {
+    const issues = run('1995-01-01', '2025-11-08', MONDAY_TO_SATURDAY, ['2010-05-05']);
+    const started = performance.now();
+
+    expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 1, gaps: [gap(2010, 1, '5 May 2010')] });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});

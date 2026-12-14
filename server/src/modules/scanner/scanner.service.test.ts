@@ -20,6 +20,7 @@ import { NotificationType } from '@bookorbit/types';
 import type { MockedFunction } from 'vitest';
 import type { Dirent } from 'fs';
 import { readdir, stat } from 'fs/promises';
+import { join } from 'path';
 
 import { LibraryOperationGate } from '../../common/services/library-operation-gate.service';
 import { SelfWriteRegistry } from '../../common/services/self-write-registry.service';
@@ -165,6 +166,7 @@ const mockMetadata = {
   extractAndSaveWithRegex: vi.fn().mockResolvedValue(undefined),
   applyRegexMetadataRules: vi.fn().mockResolvedValue('unchanged'),
   applyMagazineIssue: vi.fn().mockResolvedValue('unchanged'),
+  extractAndSaveMagazineIssue: vi.fn().mockResolvedValue(undefined),
   refreshCoverForBook: vi.fn().mockResolvedValue(false),
   extractAudioFileDuration: vi.fn().mockResolvedValue(undefined),
   measureAudioFile: vi.fn().mockResolvedValue(null),
@@ -5510,6 +5512,97 @@ describe('regex metadata outside a scan', () => {
 
         await expect(service.applyLibraryRulesToBook(book, [issueFile] as never, magazineRules)).resolves.toBe('file_unavailable');
         expect(mockMetadata.applyMagazineIssue).not.toHaveBeenCalled();
+      });
+
+      describe("with a name the magazine's other files settle", () => {
+        const march = { ...primary, format: 'pdf', absolutePath: "/library/c't/c't 2024-03.pdf", relPath: "c't/c't 2024-03.pdf" };
+        const listed = (names: string[]) => names.map((name) => ({ name, isDirectory: () => false })) as never;
+        const asIssueThree = expect.objectContaining({ magazineName: "c't", precision: 'year', issueNumber: '3', label: '2024 #3' });
+
+        it('reads "2024-03" as issue 3 beside a "2024-13", and as March without one', async () => {
+          const { service } = makeService(rulesRepo(null));
+          mockReaddir.mockResolvedValueOnce(listed(["c't 2024-03.pdf", "c't 2024-13.pdf", "c't 2024-14.pdf"]));
+
+          await service.applyLibraryRulesToBook(book, [march] as never, magazineRules);
+          await service.applyLibraryRulesToBook(book, [march] as never, magazineRules);
+
+          expect(mockMetadata.applyMagazineIssue).toHaveBeenNthCalledWith(1, 7, expect.anything(), asIssueThree);
+          expect(mockMetadata.applyMagazineIssue).toHaveBeenNthCalledWith(
+            2,
+            7,
+            expect.anything(),
+            expect.objectContaining({ precision: 'month', issueDate: '2024-03-01', issueNumber: null }),
+          );
+        });
+
+        it('reads a new issue under the proof and brings the issues read before it in line, once', async () => {
+          const thirteen = { ...primary, format: 'pdf', absolutePath: "/library/c't/c't 2024-13.pdf", relPath: "c't/c't 2024-13.pdf" };
+          const earlier = { ...march, id: 21, bookId: 8 };
+          const repo = makeRepo({
+            findBookById: vi.fn().mockResolvedValue(book),
+            findBookFilesByBookId: vi.fn().mockResolvedValue([thirteen]),
+            findBookFilesByBookIds: vi.fn().mockResolvedValue([earlier]),
+            findLibrarySettings: vi.fn().mockResolvedValue({ metadataPrecedence: ['embedded'], regexMetadata: null, contentType: 'magazines' }),
+          });
+          const { service } = makeService(repo);
+          const stored = {
+            issueDate: '2024-03-01',
+            precision: 'month',
+            issueNumber: null,
+            issueVolume: null,
+            kind: 'regular',
+            label: 'March 2024',
+            source: 'path',
+          };
+          const magazineMetadata = {
+            findDetectedByPrimaryPaths: vi
+              .fn()
+              .mockResolvedValue([{ bookId: 8, primaryFileId: 21, absolutePath: join('/library', march.relPath), issue: stored }]),
+          };
+          (service as unknown as { magazineMetadata: typeof magazineMetadata }).magazineMetadata = magazineMetadata;
+          mockReaddir.mockResolvedValue(listed(["c't 2024-03.pdf", "c't 2024-12.pdf", "c't 2024-13.pdf"]));
+          mockMetadata.applyMagazineIssue.mockResolvedValue('updated');
+
+          await expect(service.extractMetadataWithLibraryRules(7)).resolves.toBe(true);
+
+          expect(mockMetadata.extractAndSaveMagazineIssue).toHaveBeenCalledWith(7, expect.anything(), expect.objectContaining({ issueNumber: '13' }));
+          expect(magazineMetadata.findDetectedByPrimaryPaths).toHaveBeenCalledTimes(1);
+          expect(magazineMetadata.findDetectedByPrimaryPaths).toHaveBeenCalledWith([
+            join('/library', march.relPath),
+            join('/library', "c't/c't 2024-12.pdf"),
+          ]);
+          expect(mockMetadata.applyMagazineIssue).toHaveBeenCalledTimes(1);
+          expect(mockMetadata.applyMagazineIssue).toHaveBeenCalledWith(8, expect.anything(), asIssueThree);
+        });
+
+        it('re-reads nothing when the issues read before already follow the proof', async () => {
+          const thirteen = { ...primary, format: 'pdf', absolutePath: "/library/c't/c't 2024-13.pdf", relPath: "c't/c't 2024-13.pdf" };
+          const repo = makeRepo({
+            findBookById: vi.fn().mockResolvedValue(book),
+            findBookFilesByBookId: vi.fn().mockResolvedValue([thirteen]),
+            findLibrarySettings: vi.fn().mockResolvedValue({ metadataPrecedence: ['embedded'], regexMetadata: null, contentType: 'magazines' }),
+          });
+          const { service } = makeService(repo);
+          const stored = {
+            issueDate: '2024-01-01',
+            precision: 'year',
+            issueNumber: '3',
+            issueVolume: null,
+            kind: 'regular',
+            label: '2024 #3',
+            source: 'path',
+          };
+          (service as unknown as { magazineMetadata: unknown }).magazineMetadata = {
+            findDetectedByPrimaryPaths: vi
+              .fn()
+              .mockResolvedValue([{ bookId: 8, primaryFileId: 21, absolutePath: join('/library', march.relPath), issue: stored }]),
+          };
+          mockReaddir.mockResolvedValue(listed(["c't 2024-03.pdf", "c't 2024-12.pdf", "c't 2024-13.pdf"]));
+
+          await service.extractMetadataWithLibraryRules(7);
+
+          expect(mockMetadata.applyMagazineIssue).not.toHaveBeenCalled();
+        });
       });
 
       it('leaves an issue alone while this instance writes its file', async () => {

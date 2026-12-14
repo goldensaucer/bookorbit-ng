@@ -55,6 +55,7 @@ import ActivateLink from '@/components/ActivateLink.vue'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
 import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
 import { coverSeriesIndex, magazineNameWithIssue } from '@/features/magazine/lib/issue-label'
+import { usePeriodicalKind } from '@/features/magazine/composables/usePeriodicalKind'
 
 const COLLAPSED_SERIES_COVER_LIMIT = 3
 
@@ -92,7 +93,11 @@ const collapsedSeries = computed(() => props.book.collapsedSeries ?? null)
 const isCollapsedSeries = computed(() => collapsedSeries.value !== null)
 const canOpenSeries = computed(() => isCollapsedSeries.value && props.book.seriesId != null)
 const collapsedIsMagazine = computed(() => isCollapsedSeries.value && props.book.magazineIssue != null)
-const collapsedTypeLabel = computed(() => t(collapsedIsMagazine.value ? 'book.collapsedSeries.magazineLabel' : 'book.collapsedSeries.label'))
+const { kindOfLibrary } = usePeriodicalKind()
+const collapsedTypeLabel = computed(() => {
+  if (!collapsedIsMagazine.value) return t('book.collapsedSeries.label')
+  return t(kindOfLibrary(props.book.libraryId) === 'newspaper' ? 'book.collapsedSeries.newspaperLabel' : 'book.collapsedSeries.magazineLabel')
+})
 const collapsedSeriesName = computed(() => props.book.seriesName?.trim() || props.book.title?.trim() || collapsedTypeLabel.value)
 const collapsedBookCount = computed(() => collapsedSeries.value?.bookCount ?? 0)
 const collapsedReadCount = computed(() => collapsedSeries.value?.readCount ?? 0)

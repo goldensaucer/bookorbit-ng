@@ -22,6 +22,8 @@ describe('parseMagazinePath', () => {
       issueVolume: null,
       kind: 'regular',
       label: 'November-December 2026',
+      issueEndDate: '2026-12-01',
+      issueNumberEnd: null,
       sortKey: '2026.1100',
     });
   });
@@ -93,9 +95,104 @@ describe('parseMagazinePath', () => {
       ['Wired - 2024 Week 12.pdf', { magazineName: 'Wired', issueDate: '2024-03-18', precision: 'week' }],
       ['Wired - 2025-W01.pdf', { issueDate: '2024-12-30', precision: 'week', label: 'Week 1, 2025', sortKey: '2024.1230' }],
       ['Wired - 2026-W53.pdf', { issueDate: '2026-12-28', precision: 'week' }],
-      ['Wired - 2024-W53.pdf', { issueDate: '2024-01-01', precision: 'year' }],
+      ['Stern/Stern - KW 12 2024.pdf', { magazineName: 'Stern', issueDate: '2024-03-18', precision: 'week', label: 'Week 12, 2024' }],
+      // 2024 has no week 53, so the name dates nothing.
+      ['Wired - 2024-W53.pdf', { magazineName: 'Wired', issueDate: null, precision: null, label: null, sortKey: null }],
     ])('%s', (path, expected) => {
       expect(parseMagazinePath(path)).toMatchObject(expected);
+    });
+  });
+
+  describe('names with two numbers', () => {
+    it.each<Case>([
+      ['Wired - 03.2024.pdf', month('Wired', '2024-03-01', 'March 2024')],
+      ['Der Spiegel/Der Spiegel 12-2024.pdf', month('Der Spiegel', '2024-12-01', 'December 2024')],
+      ['Wired - 05.03.2024.pdf', { issueDate: '2024-03-05', precision: 'day', label: '5 March 2024' }],
+      ['Wired/2024/03.pdf', { magazineName: 'Wired', issueDate: '2024-01-01', precision: 'year', issueNumber: '3', label: '2024 #3' }],
+      ['Wired - 2023-24.pdf', { magazineName: 'Wired', issueDate: '2023-01-01', precision: 'year', issueNumber: '24', label: '2023 #24' }],
+      [
+        'Wired - Issue 7-8 2024.pdf',
+        { magazineName: 'Wired', issueDate: '2024-01-01', precision: 'year', issueNumber: '7', issueNumberEnd: '8', label: '2024 #7-8' },
+      ],
+      ['Wired USA - 2024-03+04.pdf', month('Wired USA', '2024-03-01', 'March-April 2024')],
+      ['Wired - Dec 2024-Jan 2025.pdf', month('Wired', '2024-12-01', 'December-January 2024-25')],
+      ['Wired - Dec-Jan 2025.pdf', month('Wired', '2024-12-01', 'December-January 2024-25')],
+      [
+        'The Economist - 8-14 Nov 2025.pdf',
+        {
+          magazineName: 'The Economist',
+          issueDate: '2025-11-08',
+          precision: 'day',
+          issueEndDate: '2025-11-14',
+          label: '8-14 November 2025',
+          sortKey: '2025.1108',
+        },
+      ],
+      [
+        'New Scientist/2024/New Scientist 3482 - 16 March 2024.pdf',
+        { magazineName: 'New Scientist', issueDate: '2024-03-16', precision: 'day', issueNumber: '3482', label: '16 March 2024 #3482' },
+      ],
+      [
+        'Nintendo Power/Nintendo Power 022 (1991-03).cbz',
+        { magazineName: 'Nintendo Power', issueDate: '1991-03-01', issueNumber: '22', label: 'March 1991 #22', sortKey: '1991.0300' },
+      ],
+      ['Edge 395 (April 2024).pdf', { magazineName: 'Edge', issueDate: '2024-04-01', issueNumber: '395', label: 'April 2024 #395' }],
+    ])('%s', (path, expected) => {
+      expect(parseMagazinePath(path)).toMatchObject(expected);
+    });
+  });
+
+  describe('double issues', () => {
+    it.each<Case>([
+      [
+        'Foreign Affairs/Jan-Feb 2024.pdf',
+        { issueDate: '2024-01-01', precision: 'month', issueEndDate: '2024-02-01', label: 'January-February 2024' },
+      ],
+      ['Wired - Dec 2024-Jan 2025.pdf', { issueDate: '2024-12-01', issueEndDate: '2025-01-01', label: 'December-January 2024-25' }],
+      ['Wired - Jan-Mar 2024.pdf', { issueDate: '2024-01-01', issueEndDate: '2024-03-01', label: 'January-March 2024' }],
+      [
+        'The Economist - 29 Nov-5 Dec 2025.pdf',
+        { issueDate: '2025-11-29', precision: 'day', issueEndDate: '2025-12-05', label: '29 November-5 December 2025' },
+      ],
+      [
+        'The Economist - 27 Dec 2025-2 Jan 2026.pdf',
+        { issueDate: '2025-12-27', precision: 'day', issueEndDate: '2026-01-02', label: '27 December 2025-2 January 2026' },
+      ],
+      ['Nature Vol. 5 No. 7-8.pdf', { issueVolume: '5', issueNumber: '7', issueNumberEnd: '8', label: 'Vol. 5 No. 7-8' }],
+      ['Wired - 2024-07 #07-08.pdf', { issueDate: '2024-07-01', issueNumber: '7', issueNumberEnd: '8', label: 'July 2024 #7-8' }],
+      ['Wired - No. 8-7.pdf', { issueNumber: '8', issueNumberEnd: null, label: '#8' }],
+      ['Wired - March 2024.pdf', { issueEndDate: null, issueNumberEnd: null }],
+    ])('%s', (path, expected) => {
+      expect(parseMagazinePath(path)).toMatchObject(expected);
+    });
+  });
+
+  describe("names the magazine's other files settle", () => {
+    it('reads a name that fits two ways the way the other names prove', () => {
+      expect(parseMagazinePath("c't/c't 2024-03.pdf")).toMatchObject({ issueDate: '2024-03-01', precision: 'month', label: 'March 2024' });
+      expect(parseMagazinePath("c't/c't 2024-03.pdf", { 'YYYY-NN': 'issue' })).toMatchObject({
+        issueDate: '2024-01-01',
+        precision: 'year',
+        issueNumber: '3',
+        label: '2024 #3',
+        sortKey: '2024.0003',
+      });
+      expect(parseMagazinePath('Time/Time 03-05-2024.pdf')).toMatchObject({ issueDate: '2024-05-03', precision: 'day' });
+      expect(parseMagazinePath('Time/Time 03-05-2024.pdf', { 'NN-NN-YYYY': 'month-first' })).toMatchObject({
+        issueDate: '2024-03-05',
+        precision: 'day',
+      });
+      expect(parseMagazinePath('Old/Old 1923-07-08.pdf', { 'YYYY-NN-NN': 'months' })).toMatchObject({
+        issueDate: '1923-07-01',
+        precision: 'month',
+        issueEndDate: '1923-08-01',
+        label: 'July-August 1923',
+      });
+    });
+
+    it('leaves a name that only one reading fits as it is', () => {
+      expect(parseMagazinePath("c't/c't 2024-13.pdf", { 'YYYY-NN': 'month' })).toMatchObject({ precision: 'year', issueNumber: '13' });
+      expect(parseMagazinePath('Wired - March 2024.pdf', { 'YYYY-NN': 'issue' })).toMatchObject({ issueDate: '2024-03-01', precision: 'month' });
     });
   });
 
@@ -114,6 +211,16 @@ describe('parseMagazinePath', () => {
         { magazineName: "Lapham's Quarterly", issueDate: '2023-12-01', precision: 'season', label: 'Winter 2023-24', sortKey: '2023.1200' },
       ],
       ["Lapham's Quarterly - Winter 2023-2024.pdf", { issueDate: '2023-12-01', label: 'Winter 2023-24' }],
+      ['granta_spring_2024.pdf', { magazineName: 'granta', issueDate: '2024-03-01', precision: 'season', label: 'Spring 2024' }],
+      [
+        'Geo/Geo - Herbst 2024.pdf',
+        { magazineName: 'Geo', issueDate: '2024-09-01', precision: 'season', label: 'Herbst 2024', sortKey: '2024.0900' },
+      ],
+      ['Granta - Fall-Winter 2024.pdf', { magazineName: 'Granta', issueDate: '2024-09-01', precision: 'season', label: 'Fall-Winter 2024' }],
+      [
+        'Wired - Summer Special 2024.pdf',
+        { magazineName: 'Wired', kind: 'special', issueDate: '2024-06-01', precision: 'season', label: 'Summer 2024' },
+      ],
       ['Wired - Q2 2024.pdf', { magazineName: 'Wired', issueDate: '2024-04-01', precision: 'quarter', label: 'Q2 2024', sortKey: '2024.0400' }],
       ['Wired - 2024 Q4.pdf', { issueDate: '2024-10-01', precision: 'quarter', label: 'Q4 2024' }],
     ])('%s', (path, expected) => {
@@ -170,6 +277,10 @@ describe('parseMagazinePath', () => {
       ['Wired - Supplement - March 2024.pdf', { magazineName: 'Wired', kind: 'supplement', issueDate: '2024-03-01', label: 'March 2024' }],
       ["Wired - Collector's Edition 2020.pdf", { magazineName: 'Wired', kind: 'compilation' }],
       ['Wired/2024/Wired - Special.pdf', { magazineName: 'Wired', kind: 'special', issueDate: '2024-01-01', precision: 'year', label: '2024' }],
+      ['Wired - Best of 2023.pdf', { magazineName: 'Wired', kind: 'compilation', issueDate: '2023-01-01' }],
+      ['Wired/Wired - Hors-Série 2024.pdf', { magazineName: 'Wired', kind: 'special', issueDate: '2024-01-01' }],
+      ['Annual Review/Annual Review - March 2024.pdf', { magazineName: 'Annual Review', kind: 'regular', issueDate: '2024-03-01' }],
+      ['Best of British/Best of British - June 2024.pdf', { magazineName: 'Best of British', kind: 'regular', issueDate: '2024-06-01' }],
     ])('%s', (path, expected) => {
       expect(parseMagazinePath(path)).toMatchObject(expected);
     });
@@ -189,6 +300,9 @@ describe('parseMagazinePath', () => {
       ['Wired - March 2024 2.pdf', { magazineName: 'Wired', issueNumber: null, label: 'March 2024' }],
       ['Decanter - June 2024.pdf', month('Decanter', '2024-06-01', 'June 2024')],
       ['Marketing Week/Marketing Week - 2024-03.pdf', month('Marketing Week', '2024-03-01', 'March 2024')],
+      ['Magazines/Wired - March 2024.pdf', month('Wired', '2024-03-01', 'March 2024')],
+      ['2000 AD - March 2024.pdf', month('2000 AD', '2024-03-01', 'March 2024')],
+      ['2000 AD/2000 AD 2300.pdf', { magazineName: '2000 AD', issueDate: null, issueNumber: '2300', label: '#2300', sortKey: '2300' }],
       [
         'Some Magazine.pdf',
         { magazineName: 'Some Magazine', issueDate: null, precision: null, issueNumber: null, label: null, sortKey: null, kind: 'regular' },
@@ -237,14 +351,16 @@ describe('magazineIssueSortKey', () => {
 });
 
 describe('formatMagazineIssueKey', () => {
-  const issueFields = ({ issueDate, precision, issueNumber, issueVolume, kind, label, sortKey }: MagazineIssueParse) => ({
-    issueDate,
-    precision,
-    issueNumber,
-    issueVolume,
-    kind,
-    label,
-    sortKey,
+  const issueFields = (issue: MagazineIssueParse) => ({
+    issueDate: issue.issueDate,
+    precision: issue.precision,
+    issueNumber: issue.issueNumber,
+    issueVolume: issue.issueVolume,
+    kind: issue.kind,
+    label: issue.label,
+    issueEndDate: issue.issueEndDate,
+    issueNumberEnd: issue.issueNumberEnd,
+    sortKey: issue.sortKey,
   });
 
   it.each<[path: string, key: string]>([
@@ -270,6 +386,12 @@ describe('formatMagazineIssueKey', () => {
     ['Wired Annual 2023.pdf', '2023 Annual'],
     ['Wired - Supplement - March 2024.pdf', '2024-03 Supplement'],
     ['Foreign Affairs - July & August 2024.pdf', '2024-07 July-August'],
+    ['Wired - Dec 2024-Jan 2025.pdf', '2024-12 December-January'],
+    ['Wired - Issue 7-8 2024.pdf', '2024 #7-8'],
+    ['Nature Vol. 5 No. 7-8.pdf', 'Vol. 5 No. 7-8'],
+    ['Wired - 2024-07 #07-08.pdf', '2024-07 #7-8'],
+    ['The Economist - 8-14 Nov 2025.pdf', '2025-11-08 to 2025-11-14'],
+    ['The Economist - 27 Dec 2025-2 Jan 2026.pdf', '2025-12-27 to 2026-01-02'],
   ])('%s becomes "%s" and reads back as the same issue', (path, key) => {
     const original = parseMagazinePath(path);
     expect(formatMagazineIssueKey(original)).toBe(key);
@@ -278,6 +400,12 @@ describe('formatMagazineIssueKey', () => {
     const renamed = parseMagazinePath(`${original.magazineName}/${yearFolder}${original.magazineName} - ${key}.pdf`);
     expect(issueFields(renamed)).toEqual(issueFields(original));
     expect(renamed.magazineName).toBe(original.magazineName);
+  });
+
+  it('writes a double issue stored before its end was kept from the months its label names', () => {
+    const stored = { ...parseMagazinePath('Foreign Affairs/Jan-Feb 2024.pdf'), issueEndDate: null };
+
+    expect(formatMagazineIssueKey(stored)).toBe('2024-01 January-February');
   });
 
   it('has nothing to write for a file with no issue', () => {
@@ -301,6 +429,11 @@ describe('withArchiveFolderDate', () => {
       issueDate: '1989-01-01',
       label: 'January-February 1989 Vol. 4',
       sortKey: '4',
+    });
+    expect(dated('Nintendo Power/Volume 01.cbr', ['nintendo_power_001_-_1988_jul_aug'])).toMatchObject({
+      issueDate: '1988-07-01',
+      label: 'July-August 1988 Vol. 1',
+      sortKey: '1',
     });
   });
 

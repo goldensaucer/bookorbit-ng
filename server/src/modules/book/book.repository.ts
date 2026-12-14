@@ -47,6 +47,7 @@ import { BookQueryBuilder } from './book-query-builder.service';
 import { cawpileSortColumn } from './book-sort-builder.service';
 import { letterJumpBucketExpr } from './jump-bucket-expr';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_BY_SORT_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
+import { PERIODICAL_CONTENT_TYPES_SQL } from '../../db/periodical-library-sql';
 import { preserveOutgoingChapters } from '../../db/preserve-audiobook-revision';
 import { DB } from '../../db';
 import { bookLastReadAtSql, bookLastReadJoinSql, bookLastReadOnSql, bookLastReadRowsSql } from '../../db/book-last-read';
@@ -192,8 +193,8 @@ const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL},
           base.series_index COLLATE "C" ASC NULLS LAST,
           base.added_at ASC,
           base.id ASC`;
-/** A collapsed magazine's cover stack holds its newest issues; a series' holds its first books. */
-const SERIES_COVER_RANK_SQL = `CASE WHEN scc.content_type = 'magazines' THEN scc.newest_rn ELSE scc.rn END`;
+/** A collapsed magazine's or newspaper's cover stack holds its newest issues; a series' holds its first books. */
+const SERIES_COVER_RANK_SQL = `CASE WHEN scc.content_type IN (${PERIODICAL_CONTENT_TYPES_SQL}) THEN scc.newest_rn ELSE scc.rn END`;
 // The reader's CAWPILE sort columns, which buildCollapseOrderBy reads off both representatives CTEs.
 const COLLAPSE_CAWPILE_COLUMNS_SQL = CAWPILE_SORT_FIELDS.map((field) => `ubr.${cawpileSortColumn(field)}`).join(', ');
 

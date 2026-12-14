@@ -84,6 +84,8 @@ describe('MagazineIssueService', () => {
             kind: 'special',
             label: 'February 2024',
             source: 'manual',
+            issueEndDate: null,
+            issueNumberEnd: null,
           },
         },
       );

@@ -1,7 +1,12 @@
 import {
+  isMagazineIssueEnd,
+  isMagazineIssueNumberEnd,
   isMagazineIssuePeriodStart,
   magazineIssueLabel,
+  magazineIssueMonthSpan,
   magazineIssueNumberLabel,
+  MAGAZINE_ISSUE_EDITION_MAX_LENGTH,
+  MAGAZINE_ISSUE_EDITION_PATTERN,
   MAGAZINE_ISSUE_NUMBER_PATTERN,
   type MagazineIssue,
   type MagazineIssueCoverReading,
@@ -24,11 +29,19 @@ export interface IssueForm {
   quarter: string
   /** ISO week, 1 to 53. */
   week: string
+  /** The month a double issue dated by month ends in, 1 to 12. Empty for a single issue. */
+  endMonth: string
+  /** `YYYY-MM-DD`, the last day of a double issue dated by day. Empty for a single issue. */
+  endDay: string
   issueNumber: string
+  /** The second number of a double issue. Empty for a single issue. */
+  issueNumberEnd: string
   issueVolume: string
   kind: MagazineIssueKind
   /** Empty for the label the issue's facts give. */
   label: string
+  /** A newspaper file's edition or supplement, such as "Sport". Empty for the paper itself and for every magazine issue. */
+  edition?: string
 }
 
 const DAY = 86_400_000
@@ -66,10 +79,14 @@ export function issueFormFrom(issue: MagazineIssue | null, fallbackYear: number 
     season: '3',
     quarter: '1',
     week: '1',
+    endMonth: '',
+    endDay: '',
     issueNumber: issue?.issueNumber ?? '',
+    issueNumberEnd: issue?.issueNumberEnd ?? '',
     issueVolume: issue?.issueVolume ?? '',
     kind: issue?.kind ?? 'regular',
     label: '',
+    ...(issue?.issueEdition ? { edition: issue.issueEdition } : {}),
   }
   if (issue?.issueDate && issue.precision) {
     const year = Number(issue.issueDate.slice(0, 4))
@@ -83,10 +100,48 @@ export function issueFormFrom(issue: MagazineIssue | null, fallbackYear: number 
     form.season = String(SEASON_START_MONTHS.filter((start) => start <= month).at(-1) ?? 1)
     form.quarter = String(Math.floor((month - 1) / 3) + 1)
     form.week = String(week)
+    if (issue.precision === 'day') form.endDay = issue.issueEndDate ?? ''
+    if (issue.precision === 'month') form.endMonth = endMonthOf(issue, month)
   }
-  // A label the facts would give again stays empty, so it follows later changes; one someone or a range wrote stays.
-  if (issue?.label && issue.label !== magazineIssueLabel(issue)) form.label = issue.label
+  // A label the facts would give again stays empty, so it follows later changes; one someone wrote stays.
+  if (issue?.label && issue.label !== magazineIssueLabel({ ...issue, ...issueEndFromForm(form) })) form.label = issue.label
   return form
+}
+
+/** The month a double issue ends in. One stored before its end was kept names its months in its label only. */
+function endMonthOf(issue: MagazineIssue, month: number): string {
+  if (issue.issueEndDate) return String(Number(issue.issueEndDate.slice(5, 7)))
+  const span = magazineIssueMonthSpan(issue)
+  return span > 1 ? String(((month - 1 + span - 1) % 12) + 1) : ''
+}
+
+/** The year a double issue's last month falls in: the next one when it ends in a month before the one it starts in. */
+export function endMonthYear(year: number, month: number, endMonth: number): number {
+  return endMonth > month ? year : year + 1
+}
+
+/** Where the form's double issue ends, as an issue stores it. Null for a single issue or an end that does not follow its start. */
+export function issueEndFromForm(form: IssueForm): Pick<MagazineIssueInput, 'issueEndDate'> {
+  const date = issueDateFromForm(form)
+  if (!date?.issueDate) return { issueEndDate: null }
+  let issueEndDate: string | null = null
+  if (date.precision === 'day') issueEndDate = form.endDay.trim() || null
+  if (date.precision === 'month' && form.endMonth !== '' && form.endMonth !== form.month) {
+    issueEndDate = `${endMonthYear(Number(form.year), Number(form.month), Number(form.endMonth))}-${pad(Number(form.endMonth))}-01`
+  }
+  return { issueEndDate: issueEndDate && isMagazineIssueEnd(date.issueDate, date.precision!, issueEndDate) ? issueEndDate : null }
+}
+
+function hasEndDateProblem(form: IssueForm): boolean {
+  if (form.precision !== 'day' || form.endDay.trim() === '') return false
+  return issueEndFromForm(form).issueEndDate === null
+}
+
+/** The second number the form gives: null for none, undefined for one that does not follow the first. */
+function numberEndField(form: IssueForm): string | null | undefined {
+  const end = numberField(form.issueNumberEnd)
+  if (!end) return end
+  return isMagazineIssueNumberEnd(numberField(form.issueNumber) ?? null, end) ? end : undefined
 }
 
 /**
@@ -109,16 +164,21 @@ export function withCoverReading(form: IssueForm, reading: MagazineIssueCoverRea
       season: read.season,
       quarter: read.quarter,
       week: read.week,
+      endMonth: read.endMonth,
+      endDay: read.endDay,
     })
     next.label = read.label
   }
   const printed = coverNumbers(form, issue)
-  if (printed.issueNumber) next.issueNumber = printed.issueNumber
+  if (printed.issueNumber) {
+    next.issueNumber = printed.issueNumber
+    next.issueNumberEnd = issue.issueNumberEnd ?? ''
+  }
   if (printed.issueVolume) next.issueVolume = printed.issueVolume
   if (issue.kind !== 'regular') next.kind = issue.kind
   if (issue.issueDate && next.label) {
-    const kept = magazineIssueNumberLabel(numberField(next.issueNumber) ?? null, numberField(next.issueVolume) ?? null)
-    next.label = renumberedLabel(next.label, magazineIssueNumberLabel(issue.issueNumber, issue.issueVolume), kept)
+    const kept = magazineIssueNumberLabel(numberField(next.issueNumber) ?? null, numberField(next.issueVolume) ?? null, numberEndField(next) ?? null)
+    next.label = renumberedLabel(next.label, magazineIssueNumberLabel(issue.issueNumber, issue.issueVolume, issue.issueNumberEnd ?? null), kept)
   }
   return next
 }
@@ -188,16 +248,35 @@ function numberField(value: string): string | null | undefined {
 /** Which fields keep the form from making an issue. */
 export interface IssueFormProblems {
   date: boolean
+  /** A double issue's last day that does not come after its first. */
+  endDate: boolean
   issueNumber: boolean
+  /** A second number that does not come after the first. */
+  issueNumberEnd: boolean
   issueVolume: boolean
 }
 
 export function issueFormProblems(form: IssueForm): IssueFormProblems {
+  const issueNumber = numberField(form.issueNumber) === undefined
   return {
     date: issueDateFromForm(form) === null,
-    issueNumber: numberField(form.issueNumber) === undefined,
+    endDate: hasEndDateProblem(form),
+    issueNumber,
+    issueNumberEnd: !issueNumber && numberEndField(form) === undefined,
     issueVolume: numberField(form.issueVolume) === undefined,
   }
+}
+
+/** The edition the form gives: null for none, undefined for one a file name could not hold. */
+function editionField(form: IssueForm): string | null | undefined {
+  const edition = form.edition?.trim()
+  if (!edition) return null
+  return edition.length <= MAGAZINE_ISSUE_EDITION_MAX_LENGTH && MAGAZINE_ISSUE_EDITION_PATTERN.test(edition) ? edition : undefined
+}
+
+/** Whether the form's edition holds something a file name could not. */
+export function hasIssueEditionProblem(form: IssueForm): boolean {
+  return editionField(form) === undefined
 }
 
 /** The issue the form makes, or null while a field does not read. */
@@ -205,8 +284,20 @@ export function issueInputFromForm(form: IssueForm): MagazineIssueInput | null {
   const date = issueDateFromForm(form)
   const issueNumber = numberField(form.issueNumber)
   const issueVolume = numberField(form.issueVolume)
-  if (!date || issueNumber === undefined || issueVolume === undefined) return null
-  return { ...date, issueNumber, issueVolume, kind: form.kind, label: form.label.trim() || null }
+  const issueNumberEnd = numberEndField(form)
+  const issueEdition = editionField(form)
+  if (!date || issueNumber === undefined || issueVolume === undefined || issueNumberEnd === undefined || hasEndDateProblem(form)) return null
+  if (issueEdition === undefined) return null
+  return {
+    ...date,
+    issueNumber,
+    issueVolume,
+    kind: form.kind,
+    label: form.label.trim() || null,
+    ...issueEndFromForm(form),
+    issueNumberEnd,
+    ...(issueEdition ? { issueEdition } : {}),
+  }
 }
 
 /** The label the form's facts give, for when its own label is left empty. */
@@ -217,5 +308,8 @@ export function automaticIssueLabel(form: IssueForm): string | null {
     precision: date?.precision ?? null,
     issueNumber: numberField(form.issueNumber) ?? null,
     issueVolume: numberField(form.issueVolume) ?? null,
+    ...issueEndFromForm(form),
+    issueNumberEnd: numberEndField(form) ?? null,
+    issueEdition: editionField(form) ?? null,
   })
 }

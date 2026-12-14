@@ -6,6 +6,7 @@ import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRo
 import {
   MAGAZINE_ISSUE_DATE_PRECISIONS,
   MAGAZINE_ISSUE_KINDS,
+  MAGAZINE_ISSUE_EDITION_MAX_LENGTH,
   MAGAZINE_ISSUE_LABEL_MAX_LENGTH,
   type BookDetail,
   type MagazineIssue,
@@ -16,7 +17,16 @@ import { Select } from '@/components/ui/select'
 import { formatDate } from '@/i18n/formatters'
 import { useMagazineIssueCoverReading } from '../composables/useMagazineIssueCoverReading'
 import { useMagazineIssueEditor } from '../composables/useMagazineIssueEditor'
-import { automaticIssueLabel, issueFormFrom, issueFormProblems, issueInputFromForm, withCoverReading, type IssueForm } from '../lib/issue-form'
+import {
+  automaticIssueLabel,
+  endMonthYear,
+  hasIssueEditionProblem,
+  issueFormFrom,
+  issueFormProblems,
+  issueInputFromForm,
+  withCoverReading,
+  type IssueForm,
+} from '../lib/issue-form'
 
 const props = defineProps<{
   open: boolean
@@ -28,6 +38,8 @@ const props = defineProps<{
   fallbackYear: number | null
   /** A cover reading to open with, filled in for checking, as "Suggest from cover" would. */
   reading?: MagazineIssueCoverReading | null
+  /** The issue is a newspaper's: one day can have several files, told apart by their edition. */
+  newspaper?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -69,7 +81,27 @@ const QUARTERS = ['1', '2', '3', '4'] as const
 const monthOptions = computed(() =>
   MONTHS.map((month) => ({ value: String(month), label: formatDate(new Date(Date.UTC(2024, month - 1, 1)), { month: 'long', timeZone: 'UTC' }) })),
 )
+// The months a double issue can run to, from the one after its first, each with the year it falls in.
+const endMonthOptions = computed(() => {
+  const month = Number(form.value.month)
+  const year = /^\d{4}$/.test(form.value.year.trim()) ? Number(form.value.year) : null
+  return MONTHS.slice(0, 11).map((step) => {
+    const endMonth = ((month - 1 + step) % 12) + 1
+    const date = new Date(Date.UTC(year === null ? 2024 : endMonthYear(year, month, endMonth), endMonth - 1, 1))
+    const shown = formatDate(date, year === null ? { month: 'long', timeZone: 'UTC' } : { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    return { value: String(endMonth), label: t('book.detail.details.issueEditor.endMonthOption', { month: shown }) }
+  })
+})
+
+watch(
+  () => form.value.month,
+  (month) => {
+    if (form.value.endMonth === month) form.value.endMonth = ''
+  },
+)
+
 const problems = computed(() => issueFormProblems(form.value))
+const editionProblem = computed(() => hasIssueEditionProblem(form.value))
 const input = computed(() => issueInputFromForm(form.value))
 const automaticLabel = computed(() => automaticIssueLabel(form.value))
 const shownLabel = computed(() => form.value.label.trim() || automaticLabel.value)
@@ -211,20 +243,54 @@ async function handleReset() {
               />
             </div>
             <p v-if="problems.date" class="text-xs text-destructive" role="alert">{{ t('book.detail.details.issueEditor.dateInvalid') }}</p>
+            <Select
+              v-if="form.precision === 'month'"
+              v-model="form.endMonth"
+              :aria-label="t('book.detail.details.issueEditor.endMonth')"
+              data-testid="issue-editor-end-month"
+            >
+              <option value="">{{ t('book.detail.details.issueEditor.singleIssue') }}</option>
+              <option v-for="option in endMonthOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </Select>
+            <template v-if="form.precision === 'day'">
+              <label for="issue-editor-end-day" class="text-xs text-muted-foreground">{{ t('book.detail.details.issueEditor.endDay') }}</label>
+              <Input
+                id="issue-editor-end-day"
+                v-model="form.endDay"
+                type="date"
+                :min="form.day"
+                :aria-invalid="problems.endDate"
+                data-testid="issue-editor-end-day"
+              />
+              <p v-if="problems.endDate" class="text-xs text-destructive" role="alert">
+                {{ t('book.detail.details.issueEditor.endDateInvalid') }}
+              </p>
+            </template>
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-[3fr_2fr] gap-3">
             <div class="flex flex-col gap-1.5">
               <label for="issue-editor-number" class="text-xs font-medium text-muted-foreground">{{
                 t('book.detail.details.issueEditor.number')
               }}</label>
-              <Input
-                id="issue-editor-number"
-                v-model="form.issueNumber"
-                inputmode="numeric"
-                :aria-invalid="problems.issueNumber"
-                data-testid="issue-editor-number"
-              />
+              <div class="flex items-center gap-1.5">
+                <Input
+                  id="issue-editor-number"
+                  v-model="form.issueNumber"
+                  inputmode="numeric"
+                  :aria-invalid="problems.issueNumber"
+                  data-testid="issue-editor-number"
+                />
+                <span class="text-xs text-muted-foreground">{{ t('book.detail.details.issueEditor.numberTo') }}</span>
+                <Input
+                  v-model="form.issueNumberEnd"
+                  inputmode="numeric"
+                  :aria-label="t('book.detail.details.issueEditor.numberEnd')"
+                  :title="t('book.detail.details.issueEditor.numberEnd')"
+                  :aria-invalid="problems.issueNumberEnd"
+                  data-testid="issue-editor-number-end"
+                />
+              </div>
             </div>
             <div class="flex flex-col gap-1.5">
               <label for="issue-editor-volume" class="text-xs font-medium text-muted-foreground">{{
@@ -241,6 +307,9 @@ async function handleReset() {
             <p v-if="problems.issueNumber || problems.issueVolume" class="col-span-2 text-xs text-destructive" role="alert">
               {{ t('book.detail.details.issueEditor.numberInvalid') }}
             </p>
+            <p v-else-if="problems.issueNumberEnd" class="col-span-2 text-xs text-destructive" role="alert">
+              {{ t('book.detail.details.issueEditor.numberEndInvalid') }}
+            </p>
           </div>
 
           <div class="flex flex-col gap-1.5">
@@ -250,6 +319,21 @@ async function handleReset() {
                 {{ kind === 'regular' ? t('book.detail.details.issueEditor.regularKind') : t(`book.detail.details.issueKinds.${kind}`) }}
               </option>
             </Select>
+          </div>
+
+          <div v-if="newspaper" class="flex flex-col gap-1.5">
+            <label for="issue-editor-edition" class="text-xs font-medium text-muted-foreground">{{
+              t('book.detail.details.issueEditor.edition')
+            }}</label>
+            <Input
+              id="issue-editor-edition"
+              v-model="form.edition"
+              :maxlength="MAGAZINE_ISSUE_EDITION_MAX_LENGTH"
+              :aria-invalid="editionProblem"
+              data-testid="issue-editor-edition"
+            />
+            <p v-if="editionProblem" class="text-xs text-destructive" role="alert">{{ t('book.detail.details.issueEditor.editionInvalid') }}</p>
+            <p v-else class="text-xs text-muted-foreground">{{ t('book.detail.details.issueEditor.editionHint') }}</p>
           </div>
 
           <div class="flex flex-col gap-1.5">

@@ -74,7 +74,16 @@ export * from "./release-notes";
 export * from "./series";
 export * from "./series-index";
 export * from "./series-unit";
+export * from "./periodical";
+export * from "./issue-name";
 export * from "./magazine";
+export {
+  foldWord,
+  MONTHS as ISSUE_MONTHS,
+  SEASONS as ISSUE_SEASONS,
+  VOLUME_MARKERS as ISSUE_VOLUME_MARKERS,
+  WEEK_WORDS as ISSUE_WEEK_WORDS,
+} from "./issue-name-words";
 export * from "./table-layout";
 export * from "./series-collapse";
 export * from "./taxonomy";

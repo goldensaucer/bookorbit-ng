@@ -1,7 +1,14 @@
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
 
-import { SERIES_BOOK_SORTS, SERIES_UNIT_CLASSES, type SeriesBookSort, type SeriesUnitClass } from '@bookorbit/types';
+import {
+  ISSUE_PERIOD_PATTERN,
+  SERIES_BOOK_SORTS,
+  SERIES_UNIT_CLASSES,
+  type IssuePeriod,
+  type SeriesBookSort,
+  type SeriesUnitClass,
+} from '@bookorbit/types';
 
 import { SORT_DIRECTIONS, type SortDirection } from './list-series.dto';
 
@@ -50,4 +57,18 @@ export class ListSeriesBooksDto {
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   withIssueYears?: boolean;
+
+  /**
+   * Ask how a long newspaper is paged: page 0 then lists one month and sends the count of every month.
+   * Ignored for books, magazines and short newspapers, which list whole.
+   */
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  withIssueMonths?: boolean;
+
+  /** List only the issues dated in this month (`2025-11`), or only the undated ones (`undated`). */
+  @IsOptional()
+  @Matches(ISSUE_PERIOD_PATTERN)
+  issuePeriod?: IssuePeriod;
 }

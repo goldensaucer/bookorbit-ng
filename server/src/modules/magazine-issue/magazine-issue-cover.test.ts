@@ -27,6 +27,8 @@ describe('issueFromCoverText', () => {
       issueVolume: null,
       kind: 'regular',
       label: 'March 1991',
+      issueEndDate: null,
+      issueNumberEnd: null,
     });
     expect(read('June 12, 2024')).toMatchObject({ issueDate: '2024-06-12', precision: 'day' });
     expect(read('Summer 2021')).toMatchObject({ issueDate: '2021-06-01', precision: 'season' });
@@ -34,7 +36,13 @@ describe('issueFromCoverText', () => {
   });
 
   it('reads a double issue printed with a slash as both its months', () => {
-    expect(read('NOV/DEC 2020')).toMatchObject({ issueDate: '2020-11-01', precision: 'month', label: 'November-December 2020' });
+    expect(read('NOV/DEC 2020')).toMatchObject({
+      issueDate: '2020-11-01',
+      precision: 'month',
+      issueEndDate: '2020-12-01',
+      label: 'November-December 2020',
+    });
+    expect(read('June 2024', 'No. 7-8')).toMatchObject({ issueNumber: '7', issueNumberEnd: '8', label: 'June 2024 #7-8' });
   });
 
   it('takes numbers and volumes printed alone, or bare as the model gave them', () => {

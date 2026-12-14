@@ -1,7 +1,7 @@
 import type { BooksPage } from "./book";
 import type { SeriesIndex } from "./series-index";
 import type { SeriesUnit, SeriesUnitCounts } from "./series-unit";
-import type { IssueYearRun } from "./magazine";
+import type { IssueMonths, IssuePeriod, IssueYearRun } from "./magazine";
 
 export const SERIES_BOOK_SORTS = ["seriesIndex", "title", "addedAt", "publishedDate"] as const;
 export type SeriesBookSort = (typeof SERIES_BOOK_SORTS)[number];
@@ -135,8 +135,10 @@ export type SeriesPage = {
 export type SeriesDetail = {
   id: number;
   name: string;
-  /** The series is a magazine whose books are issues, indexed by issue date. */
+  /** The series is a magazine or a newspaper: its books are issues, indexed by issue date. */
   isMagazine?: boolean;
+  /** The series is a newspaper: some of its issues sit in a newspaper library. Sent with `isMagazine`, where its page differs. */
+  isNewspaper?: boolean;
   bookCount: number;
   /** Books counted once per work: linked editions count as one. Absent from servers without `book-editions`. */
   workCount?: number;
@@ -176,6 +178,14 @@ export type SeriesBooksPage = BooksPage & {
    * none, which is newest first for a magazine in issue order. Absent from older servers.
    */
   order?: "asc" | "desc";
+  /**
+   * A long newspaper's issues counted by month, sent with the first page when the request asks
+   * (`withIssueMonths`). Its page lists one month at a time, so `total` and the paging cover
+   * `issuePeriod` only. Absent for books, magazines and short newspapers, which list whole.
+   */
+  issueMonths?: IssueMonths;
+  /** The month the page lists, or `undated`: the one the request named, else the one the title opens on. */
+  issuePeriod?: IssuePeriod;
 };
 
 /** A series book the reader can open next, already resolved down to the file it should open. */

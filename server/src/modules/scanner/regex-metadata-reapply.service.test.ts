@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { RegexMetadataReapplyJob } from '@bookorbit/types';
 
+import { MagazineNamingReader } from '../magazine/lib/magazine-issue-naming';
 import { RegexMetadataReapplyService } from './regex-metadata-reapply.service';
 
 const rules = { rules: [{ pattern: '^(?<series>[^/]+)/', flags: '' }] };
@@ -68,7 +69,11 @@ describe('RegexMetadataReapplyService', () => {
       config: null,
       precedence: ['embedded', 'regex'],
       magazines: true,
+      naming: expect.any(MagazineNamingReader),
     });
+    // One reader for the whole run, so each magazine's folder is listed once.
+    const readers = scanner.applyLibraryRulesToBook.mock.calls.map(([, , rules]) => (rules as { naming: unknown }).naming);
+    expect(new Set(readers).size).toBe(1);
   });
 
   it('allows one run per library at a time', async () => {

@@ -4,9 +4,14 @@ import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import {
   type ContentFilterRules,
+  type IssueMonthCount,
+  type IssueMonths,
+  type IssuePeriod,
   type SeriesBookSort,
   type SeriesUnit,
   type SeriesUnitClass,
+  issuePeriodMonth,
+  issuePeriodOf,
   isUnplacedInSeries,
   seriesRunOf,
   seriesUnitClass,
@@ -19,6 +24,7 @@ import { DB } from '../../db';
 import { bookPublicationDateOrderBy } from '../../db/book-publication-date-sql';
 import { workKeySql } from '../../db/book-work-key';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
+import { inPeriodicalLibrary, sameDayIssueOrderBy } from '../../db/periodical-library-sql';
 import { seriesHasGapsSql } from '../../db/series-gaps-sql';
 import * as schema from '../../db/schema';
 import {
@@ -105,6 +111,8 @@ export type SeriesBookListing = {
   collapseLinked?: { userId: number };
   /** Only volumes (with unclassified books) or only chapters and issues; omitted lists all. */
   unitClass?: SeriesUnitClass;
+  /** Only the issues dated in this month, or only the undated ones: how a long newspaper is paged. */
+  issuePeriod?: IssuePeriod;
 };
 
 export type SeriesNextBookRow = {
@@ -128,6 +136,8 @@ type SeriesDetailRow = {
   authors: string[];
   indices: string[];
   members: SeriesVolumeMember[];
+  /** Some of the listed books sit in a newspaper library. */
+  newspaper?: boolean;
 };
 
 @Injectable()
@@ -340,11 +350,13 @@ export class SeriesRepository {
         bookCount: sql<number>`count(distinct ${books.id})::int`,
         workCount: sql<number>`count(distinct ${workKeySql(books.id)})::int`,
         readCount: sql<number>`count(distinct CASE WHEN ${userBookStatus.status} = 'read' THEN ${books.id} END)::int`,
+        newspaper: sql<boolean>`coalesce(bool_or(${libraries.contentType} = 'newspapers'), false)`,
       })
       .from(books)
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
       .innerJoin(bookSeries, eq(bookSeries.id, bookSeriesMemberships.seriesId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .leftJoin(userBookStatus, and(eq(userBookStatus.bookId, books.id), eq(userBookStatus.userId, params.userId)))
       .where(and(eq(bookSeries.id, params.seriesId), libraryFilter, ...filterClauses))
       .groupBy(bookSeries.id, bookSeries.name, bookSeries.expectedBookCount);
@@ -380,6 +392,7 @@ export class SeriesRepository {
       authors: authorsMap.get(params.seriesId) ?? [],
       indices,
       members: memberRows,
+      ...(row.newspaper === true ? { newspaper: true } : {}),
     };
   }
 
@@ -390,7 +403,10 @@ export class SeriesRepository {
   }
 
   async findBookIds(params: SeriesBookListing & { page: number; size: number }): Promise<{ bookIds: number[]; total: number; bookTotal: number }> {
-    const filterClauses = params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : [];
+    const filterClauses = [
+      ...(params.contentFilters ? buildContentFilterClauses(params.contentFilters, this.db) : []),
+      ...this.issuePeriodClauses(params.issuePeriod),
+    ];
     const orderBy = this.buildBookSortExpression(params.sort, params.order);
     if (params.collapseLinked) {
       return this.findBookIdsLinkCollapsed({ ...params, userId: params.collapseLinked.userId, filterClauses, orderBy });
@@ -506,10 +522,56 @@ export class SeriesRepository {
   }
 
   /**
+   * How many issues {@link findBookIds} lists in each month of the whole run, with those that name no
+   * date. Grouped in SQL, so a daily of thirty years comes back as 360 rows, not 11,000.
+   */
+  async findIssueMonths(listing: SeriesBookListing): Promise<IssueMonths> {
+    const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
+    const year = sql<number | null>`extract(year from ${magazineMetadata.issueDate})::int`;
+    const month = sql<number | null>`extract(month from ${magazineMetadata.issueDate})::int`;
+    let rows: { year: number | null; month: number | null; count: number }[];
+    if (listing.collapseLinked) {
+      const { visibleWhere, members } = this.linkCollapsedScope(listing, listing.collapseLinked.userId, filterClauses);
+      const result = await this.db.execute<{ year: number | null; month: number | null; count: number }>(sql`
+        WITH ${members}
+        listed AS (
+          SELECT ${year} AS year, ${month} AS month
+          FROM ${books}
+          LEFT JOIN ${bookMetadata} ON ${bookMetadata.bookId} = ${books.id}
+          LEFT JOIN ${magazineMetadata} ON ${magazineMetadata.bookId} = ${books.id}
+          WHERE ${visibleWhere} AND ${LINK_FOLDED_BY_PREFERENCE_SQL}
+        )
+        SELECT year, month, count(*)::int AS count FROM listed GROUP BY year, month ORDER BY year, month
+      `);
+      rows = result.rows;
+    } else {
+      rows = await this.db
+        .select({ year, month, count: sql<number>`count(*)::int` })
+        .from(books)
+        .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+        .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+        .leftJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+        .where(this.plainListingWhere(listing, filterClauses))
+        .groupBy(year, month)
+        .orderBy(year, month);
+    }
+    const months: IssueMonthCount[] = [];
+    let undated = 0;
+    for (const row of rows) {
+      if (row.year === null || row.month === null) undated += Number(row.count);
+      else months.push({ year: Number(row.year), month: Number(row.month), count: Number(row.count) });
+    }
+    return { months, undated };
+  }
+
+  /**
    * What the gap rules read about every issue of a magazine in the listing's libraries, or null past
    * `limit` issues. Linked editions of one issue each come back; the rules count an issue once.
    */
-  async findIssueFacts(listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'>, limit: number): Promise<RunIssue[] | null> {
+  async findIssueFacts(
+    listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'>,
+    limit: number,
+  ): Promise<(RunIssue & { inNewspaperLibrary?: boolean })[] | null> {
     const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
     const rows = await this.db
       .select({
@@ -520,11 +582,15 @@ export class SeriesRepository {
         issueVolume: magazineMetadata.issueVolume,
         kind: magazineMetadata.issueKind,
         label: magazineMetadata.issueLabel,
+        issueEndDate: magazineMetadata.issueEndDate,
+        issueNumberEnd: magazineMetadata.issueNumberEnd,
+        inNewspaperLibrary: sql<boolean>`${libraries.contentType} = 'newspapers'`,
       })
       .from(books)
       .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
       .where(this.plainListingWhere(listing, filterClauses))
       .limit(limit + 1);
     return rows.length > limit ? null : rows;
@@ -559,6 +625,19 @@ export class SeriesRepository {
       .where(this.plainListingWhere(listing, filterClauses))
       .limit(1);
     return rows.length > 0;
+  }
+
+  /** Narrows a listing to one month of issues, or to those without a date. Reads only `books.id`, so it fits every listing shape. */
+  private issuePeriodClauses(period: IssuePeriod | undefined): SQL[] {
+    if (!period) return [];
+    const hasIssueDate = (condition: SQL) =>
+      sql`EXISTS (SELECT 1 FROM ${magazineMetadata} WHERE ${magazineMetadata.bookId} = ${books.id} AND ${condition})`;
+    const month = issuePeriodMonth(period);
+    if (!month) return [sql`NOT ${hasIssueDate(isNotNull(magazineMetadata.issueDate))}`];
+    const start = `${issuePeriodOf(month.year, month.month)}-01`;
+    return [
+      hasIssueDate(sql`${magazineMetadata.issueDate} >= ${start}::date AND ${magazineMetadata.issueDate} < (${start}::date + interval '1 month')`),
+    ];
   }
 
   private plainListingWhere(listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'unitClass'>, filterClauses: SQL[]): SQL {
@@ -726,16 +805,18 @@ export class SeriesRepository {
             bookSeriesMemberships.seriesVolumeIndex,
             direction,
           ),
+          // Newest first is the order of a periodical's card, where the paper leads its day's files.
+          ...(direction === 'DESC' ? sameDayIssueOrderBy() : []),
           sql`${books.addedAt} ${sql.raw(direction)}`,
         ],
         sql`, `,
       );
-    // A magazine's card shows its newest issues; a series' shows its first books.
+    // A magazine's or newspaper's card shows its newest issues; a series' shows its first books.
     const ranked = this.db
       .select({
         seriesId: bookSeriesMemberships.seriesId,
         bookId: books.id,
-        rank: sql<number>`CASE WHEN ${libraries.contentType} = 'magazines'
+        rank: sql<number>`CASE WHEN ${inPeriodicalLibrary()}
           THEN row_number() OVER (PARTITION BY ${bookSeriesMemberships.seriesId} ORDER BY ${orderInSeries('DESC')})
           ELSE row_number() OVER (PARTITION BY ${bookSeriesMemberships.seriesId} ORDER BY ${orderInSeries('ASC')}) END`.as('rank'),
       })
@@ -920,6 +1001,7 @@ export class SeriesRepository {
             bookSeriesMemberships.seriesVolumeIndex,
             order === 'asc' ? 'ASC' : 'DESC',
           ),
+          ...sameDayIssueOrderBy(),
           asc(books.id),
         ];
     }

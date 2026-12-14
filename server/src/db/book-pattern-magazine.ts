@@ -7,7 +7,9 @@ export const patternMagazineIssue = sql<PatternMagazineIssue | null>`(
     'issueDate', ${magazineMetadata.issueDate}, 'precision', ${magazineMetadata.issueDatePrecision},
     'issueNumber', ${magazineMetadata.issueNumber}, 'issueVolume', ${magazineMetadata.issueVolume},
     'kind', ${magazineMetadata.issueKind}, 'label', ${magazineMetadata.issueLabel},
-    'source', ${magazineMetadata.source}
+    'source', ${magazineMetadata.source},
+    'issueEndDate', ${magazineMetadata.issueEndDate}, 'issueNumberEnd', ${magazineMetadata.issueNumberEnd},
+    'issueEdition', ${magazineMetadata.issueEdition}
   )
   from ${magazineMetadata}
   where ${magazineMetadata.bookId} = ${books.id}

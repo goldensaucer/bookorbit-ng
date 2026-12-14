@@ -75,5 +75,7 @@ export function issueFromCoverText(printed: MagazineIssueCoverText): MagazineIss
     issueVolume: parse.issueVolume,
     kind: parse.kind,
     label: parse.label,
+    issueEndDate: parse.issueEndDate ?? null,
+    issueNumberEnd: parse.issueNumberEnd ?? null,
   };
 }

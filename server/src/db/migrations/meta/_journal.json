@@ -1310,6 +1310,27 @@
       "when": 1797239227542,
       "tag": "0186_add_discovery",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1797246340223,
+      "tag": "0187_add_magazine_double_issue",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1797250839024,
+      "tag": "0188_add_newspaper_libraries",
+      "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1797256139746,
+      "tag": "0189_add_magazine_issue_edition",
+      "breakpoints": true
     }
   ]
 }

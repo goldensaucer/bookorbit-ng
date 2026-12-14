@@ -65,7 +65,13 @@ import { fetchAuthors } from '@/features/author/api/author'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { seriesNameWithPosition, seriesPositionToken } from '@/features/series/lib/series-unit-label'
-import { coverSeriesIndex, magazineNameWithIssue, shortIssueLabel } from '@/features/magazine/lib/issue-label'
+import {
+  ISSUE_WEEKDAY_LABELS_KEY,
+  coverSeriesIndex,
+  magazineNameWithIssue,
+  shortIssueLabel,
+  withWeekdayLabel,
+} from '@/features/magazine/lib/issue-label'
 import { useOpenInNewTab } from '@/composables/useOpenInNewTab'
 import { useLongPress } from '../composables/useLongPress'
 import { regenerateCover } from '../api/regenerate-cover'
@@ -203,7 +209,9 @@ const showStoryGuideMark = computed(() => cardOverlays.value.includes('story-gui
 const showLockStatusPill = computed(() => cardOverlays.value.includes('lock-status') && !props.selectionMode && !isMissing.value)
 const metadataLocked = computed(() => props.book.hasMetadataLocks)
 
-const issueBadgeLabel = computed(() => shortIssueLabel(props.book.magazineIssue))
+const weekdayIssueLabels = inject(ISSUE_WEEKDAY_LABELS_KEY, ref(false))
+const labelledIssue = computed(() => (weekdayIssueLabels.value ? withWeekdayLabel(props.book.magazineIssue) : props.book.magazineIssue))
+const issueBadgeLabel = computed(() => shortIssueLabel(labelledIssue.value))
 const showSeriesPositionBadge = computed(
   () =>
     cardOverlays.value.includes('series-position') &&
@@ -572,7 +580,7 @@ function resolveBookLabel(field: GridCardLabelField): string | null {
   if (field === 'series-title-position') {
     const name = props.book.seriesName?.trim()
     if (!name) return null
-    if (props.book.magazineIssue) return magazineNameWithIssue(name, props.book.magazineIssue)
+    if (props.book.magazineIssue) return magazineNameWithIssue(name, labelledIssue.value)
     return seriesNameWithPosition(t, name, props.book.seriesIndex, props.book.seriesUnit, props.book.seriesVolumeIndex)
   }
   if (field === 'author') return props.book.authors.length > 0 ? props.book.authors.join(', ') : null

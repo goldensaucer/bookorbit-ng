@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatNumber } from '@/i18n/formatters'
 import { useRoute, useRouter } from 'vue-router'
@@ -10,18 +10,22 @@ import {
   SERIES_BOOK_SORTS,
   type BookCard,
   type BookDetail,
+  type IssuePeriod,
   type SeriesBookSort,
   type SeriesIndex,
   type SeriesUnit,
   type SeriesUnitClass,
 } from '@bookorbit/types'
 import VirtualBookGrid from '@/features/book/components/VirtualBookGrid.vue'
+import IssueMonthBar from '@/features/magazine/components/IssueMonthBar.vue'
 import IssueYearJumpBar from '@/features/magazine/components/IssueYearJumpBar.vue'
 import IssueYearSections from '@/features/magazine/components/IssueYearSections.vue'
 import MagazineIssueGapPanel from '@/features/magazine/components/MagazineIssueGapPanel.vue'
 import MagazineIssueSuggestionPanel from '@/features/magazine/components/MagazineIssueSuggestionPanel.vue'
+import { useIssueMonthPaging } from '@/features/magazine/composables/useIssueMonthPaging'
 import { useIssueYearJump } from '@/features/magazine/composables/useIssueYearJump'
 import { useMagazineIssueGaps } from '@/features/magazine/composables/useMagazineIssueGaps'
+import { ISSUE_WEEKDAY_LABELS_KEY } from '@/features/magazine/lib/issue-label'
 import { withoutIssueAt } from '@/features/magazine/lib/issue-years'
 import SingleSortControl from '@/features/book/components/sort-filter/SingleSortControl.vue'
 import LibraryMenuButton from '@/components/browse-header/LibraryMenuButton.vue'
@@ -87,6 +91,8 @@ function parseSeriesId(raw: unknown): number | null {
 // route would reset the list every time the reader leaves and comes back.
 const seriesId = shallowRef(parseSeriesId(route.params.seriesId))
 
+const monthPaging = useIssueMonthPaging()
+const { issueMonths, period: issuePeriod } = monthPaging
 const {
   seriesInfo,
   items: books,
@@ -105,7 +111,7 @@ const {
   hasUnitTabs,
   load: loadBooks,
   loadThrough,
-} = useSeriesDetail(seriesId)
+} = useSeriesDetail(seriesId, { monthPaging })
 useLibraryQueryParam(libraryId)
 
 const pageTitle = computed(() => {
@@ -159,8 +165,15 @@ const unitProgress = computed(() =>
   }),
 )
 const isMagazine = computed(() => seriesInfo.value?.isMagazine === true)
+const isNewspaper = computed(() => seriesInfo.value?.isNewspaper === true)
+// A newspaper's own page names each day's weekday; elsewhere a card keeps the plain date.
+provide(ISSUE_WEEKDAY_LABELS_KEY, isNewspaper)
+const issueGapsHint = computed(() => t(isNewspaper.value ? 'series.issueGaps.toggleHintNewspaper' : 'series.issueGaps.toggleHint'))
 const booksHeadingLabel = computed(() => t(isMagazine.value ? 'series.detail.issuesHeading' : 'series.detail.booksHeading'))
-const noBooksFoundLabel = computed(() => t(isMagazine.value ? 'series.detail.noIssuesFound' : 'series.detail.noBooksFound'))
+const noBooksFoundLabel = computed(() => {
+  if (isNewspaper.value) return t('series.detail.noIssuesFoundNewspaper')
+  return t(isMagazine.value ? 'series.detail.noIssuesFound' : 'series.detail.noBooksFound')
+})
 const noBooksToPreviewLabel = computed(() => t(isMagazine.value ? 'series.detail.noIssuesToPreview' : 'series.detail.noBooksToPreview'))
 const loadingLeadBookLabel = computed(() => t(isMagazine.value ? 'series.detail.loadingLatestIssue' : 'series.detail.loadingFirstBook'))
 const allBooksLoadedLabel = computed(() =>
@@ -275,8 +288,8 @@ const nonEmptyMediaGroups = computed(() =>
     .filter((group) => group.books.length > 0)
     .map((group) => (isMagazine.value && group.key === 'books' ? { ...group, label: booksHeadingLabel.value } : group)),
 )
-// Issue order is date order, so a magazine in that order reads by year.
-const showsIssueYears = computed(() => isMagazine.value && sort.value === 'seriesIndex')
+// Issue order is date order, so a magazine in that order reads by year. A long newspaper lists one month instead.
+const showsIssueYears = computed(() => isMagazine.value && sort.value === 'seriesIndex' && issueMonths.value === null)
 const seriesBookGrid = computed(() => (showsIssueYears.value ? IssueYearSections : VirtualBookGrid))
 // The runs and gaps cover the whole series, so they hold only where one grid shows every loaded issue.
 const issueYearsInOneGrid = computed(() => {
@@ -304,6 +317,11 @@ const {
 
 function handleYearJump(year: number) {
   void jumpToYear(year)
+}
+
+function handlePeriodSelect(period: IssuePeriod) {
+  monthPaging.choose(period)
+  void loadBooks({ reset: true, keepPreviousData: true })
 }
 const quickViewBookId = ref<number | null>(null)
 const quickViewOpen = ref(false)
@@ -881,7 +899,7 @@ defineOptions({ name: 'SeriesDetailView' })
                 <div
                   v-if="isMagazine"
                   class="flex h-8 w-full items-center justify-between gap-2 rounded-md border border-input px-2.5 text-sm sm:w-auto"
-                  :title="t('series.issueGaps.toggleHint')"
+                  :title="issueGapsHint"
                 >
                   <span class="whitespace-nowrap text-muted-foreground">{{ t('series.issueGaps.toggle') }}</span>
                   <ToggleSwitch
@@ -901,6 +919,14 @@ defineOptions({ name: 'SeriesDetailView' })
               :jumping-year="jumpingYear"
               @jump="handleYearJump"
             />
+            <IssueMonthBar
+              v-if="issueMonths"
+              class="mt-2"
+              :issue-months="issueMonths"
+              :period="issuePeriod"
+              :busy="loadingBooks"
+              @select="handlePeriodSelect"
+            />
           </div>
 
           <MagazineIssueSuggestionPanel
@@ -908,9 +934,10 @@ defineOptions({ name: 'SeriesDetailView' })
             :series-id="seriesId"
             :library-id="libraryId"
             :magazine="seriesInfo?.name ?? null"
+            :newspaper="isNewspaper"
             @changed="handleIssuesChanged"
           />
-          <MagazineIssueGapPanel v-if="isMagazine && books.length > 0" :gaps="issueGaps" :state="issueGapsState" />
+          <MagazineIssueGapPanel v-if="isMagazine && books.length > 0" :gaps="issueGaps" :state="issueGapsState" :newspaper="isNewspaper" />
 
           <div v-if="!loadingBooks && books.length === 0" class="flex flex-col items-center justify-center gap-2 py-16 text-center">
             <p class="text-sm font-medium text-foreground">{{ noBooksFoundLabel }}</p>

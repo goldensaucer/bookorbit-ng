@@ -22,8 +22,10 @@ import { useCommandPaletteResults, type PaletteItem, type PaletteTab } from '../
 import { highlightSegments } from '../lib/highlight'
 import { seriesNameWithPosition } from '@/features/series/lib/series-unit-label'
 import { magazineNameWithIssue } from '@/features/magazine/lib/issue-label'
+import { usePeriodicalKind } from '@/features/magazine/composables/usePeriodicalKind'
 
 const { t } = useI18n()
+const { isNewspaperIn } = usePeriodicalKind()
 const router = useRouter()
 const { openInNewTab, openInNewTabIfRequested } = useOpenInNewTab()
 const { isOpen, closePalette } = useCommandPalette()
@@ -241,7 +243,8 @@ function seriesCountLabel(series: SeriesSummary) {
 }
 
 function seriesKindLabel(series: SeriesSummary) {
-  return series.isMagazine ? t('book.collapsedSeries.magazineLabel') : t('commandPalette.kinds.series')
+  if (!series.isMagazine) return t('commandPalette.kinds.series')
+  return t(isNewspaperIn(series.libraryNames) ? 'book.collapsedSeries.newspaperLabel' : 'book.collapsedSeries.magazineLabel')
 }
 
 /** A result that stands for several editions says so; its format chips show only the edition it opens. */

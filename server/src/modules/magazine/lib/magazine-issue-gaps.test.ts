@@ -67,6 +67,22 @@ describe('possibleIssueGaps', () => {
       expect(labels([inVolume(5, 1), inVolume(5, 4), inVolume(6, 1), inVolume(6, 2)])).toEqual([[null, 'Vol. 5 No. 2', 'Vol. 5 No. 3', 2]]);
     });
 
+    it('takes a double issue numbered 7-8 as filling both numbers', () => {
+      const numbered = (n: number, end?: number): RunIssue => ({
+        ...volume(n),
+        issueVolume: null,
+        issueNumber: String(n),
+        issueNumberEnd: end === undefined ? null : String(end),
+        label: `#${n}`,
+      });
+
+      expect(labels([numbered(5), numbered(6), numbered(7, 8), numbered(9), numbered(11)])).toEqual([[null, '#10', '#10', 1]]);
+      expect(labels([numbered(5), numbered(6), numbered(7), numbered(9), numbered(11)])).toEqual([
+        [null, '#8', '#8', 1],
+        [null, '#10', '#10', 1],
+      ]);
+    });
+
     it('lets specials neither fill nor open a hole, and reads one issue as nothing to go by', () => {
       expect(labels([volume(1), volume(2, 'special'), volume(3)])).toEqual([[null, 'Vol. 2', 'Vol. 2', 1]]);
       expect(possibleIssueGaps([volume(7)])).toBeNull();
@@ -105,6 +121,18 @@ describe('possibleIssueGaps', () => {
       );
 
       expect(possibleIssueGaps(run)).toEqual({ count: 0, gaps: [] });
+    });
+
+    it('takes a double issue by the month it ends in, whatever its label says', () => {
+      const run = months([2020, 1], [2020, 12], [[2020, 8]]).map((issue) =>
+        issue.issueDate === '2020-07-01' ? { ...issue, issueEndDate: '2020-08-01', label: 'Summer double' } : issue,
+      );
+      const yearEnd = months([2020, 1], [2021, 12], [[2021, 1]]).map((issue) =>
+        issue.issueDate === '2020-12-01' ? { ...issue, issueEndDate: '2021-01-01' } : issue,
+      );
+
+      expect(possibleIssueGaps(run)).toEqual({ count: 0, gaps: [] });
+      expect(possibleIssueGaps(yearEnd)).toEqual({ count: 0, gaps: [] });
     });
 
     it('keeps a magazine that went from every two months to monthly free of false gaps', () => {

@@ -3,6 +3,7 @@ import { MagazineMetadataRepository } from '../magazine/magazine-metadata.reposi
 
 import type {
   BooksPage,
+  IssueMonths,
   MagazineIssueGapsResponse,
   SeriesBooksPage,
   SeriesDetail,
@@ -12,6 +13,7 @@ import type {
   SeriesUnitCounts,
 } from '@bookorbit/types';
 import {
+  NEWSPAPER_MONTH_PAGING_MIN_ISSUES,
   READER_OPENABLE_FORMATS,
   SERIES_COVER_PREVIEW_LIMIT,
   SERIES_GAP_PREVIEW_LIMIT,
@@ -20,6 +22,7 @@ import {
   isOptInReaderFormat,
   isUnplacedInSeries,
   issueYearRuns,
+  openingIssuePeriod,
   seriesUnitClass,
 } from '@bookorbit/types';
 import { MAX_OFFSET_ROWS, isOffsetWithinLimit } from '../../common/constants/pagination.constants';
@@ -32,6 +35,7 @@ import { BookCoverStore, pickCoverVersions } from '../book-cover-store/book-cove
 import { LibraryService } from '../library/library.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { possibleIssueGaps } from '../magazine/lib/magazine-issue-gaps';
+import { possibleNewspaperIssueGaps } from '../magazine/lib/newspaper-issue-gaps';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
 import { ListSeriesIssueGapsDto } from './dto/list-series-issue-gaps.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
@@ -192,7 +196,7 @@ export class SeriesService {
     // A magazine opens on its newest issue, so a client that names no direction gets the right first page.
     const order = dto.order ?? (isMagazine && sort === 'seriesIndex' ? 'desc' : 'asc');
 
-    const listingOf = (libraryIds: number[]): SeriesBookListing => ({
+    const listingOf = (libraryIds: number[], issuePeriod = dto.issuePeriod): SeriesBookListing => ({
       seriesId,
       sort,
       order,
@@ -200,6 +204,7 @@ export class SeriesService {
       contentFilters: user.isSuperuser ? undefined : user.contentFilters,
       ...(dto.collapseLinked === true ? { collapseLinked: { userId: user.id } } : {}),
       ...(dto.unit ? { unitClass: dto.unit } : {}),
+      ...(issuePeriod ? { issuePeriod } : {}),
     });
     const load = (libraryIds: number[]) =>
       Promise.all([
@@ -252,6 +257,20 @@ export class SeriesService {
         }
       }
       throw new NotFoundException('Series not found');
+    }
+
+    // A long newspaper lists one month at a time: the month the request names, else the one the title opens on.
+    let issueMonths: IssueMonths | null = null;
+    let issuePeriod = dto.issuePeriod ?? null;
+    if (dto.withIssueMonths === true && isMagazine && detail.newspaper === true && page === 0) {
+      const months = await this.seriesRepo.findIssueMonths(listingOf(listedLibraryIds));
+      const issueCount = months.undated + months.months.reduce((sum, month) => sum + month.count, 0);
+      if (issueCount > NEWSPAPER_MONTH_PAGING_MIN_ISSUES) {
+        issueMonths = months;
+        issuePeriod ??= openingIssuePeriod(months, order);
+        if (issuePeriod && !dto.issuePeriod)
+          bookPage = await this.seriesRepo.findBookIds({ ...listingOf(listedLibraryIds, issuePeriod), page, size });
+      }
     }
 
     const members = detail.members ?? [];
@@ -309,8 +328,9 @@ export class SeriesService {
         .sort((a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0));
     }
 
+    // The year runs cover a whole listing; one month of a run has no use for them.
     const issueYears =
-      dto.withIssueYears === true && isMagazine && page === 0 && sort === 'seriesIndex'
+      dto.withIssueYears === true && isMagazine && page === 0 && sort === 'seriesIndex' && issuePeriod === null
         ? await this.seriesRepo.findIssueYears(listingOf(listedLibraryIds), ISSUE_YEAR_LISTING_LIMIT)
         : null;
     const seriesInfo: SeriesDetail = {
@@ -324,6 +344,7 @@ export class SeriesService {
       authors: detail.authors,
       possibleGaps: isMagazine ? [] : possibleGaps,
       ...(isMagazine ? { isMagazine } : {}),
+      ...(isMagazine && detail.newspaper === true ? { isNewspaper: true } : {}),
       expectedBookCount: detail.expectedBookCount ?? null,
       ...countMemberUnits(detail.bookCount, members),
       chapterGaps,
@@ -339,6 +360,8 @@ export class SeriesService {
       order,
       seriesInfo,
       ...(issueYears ? { issueYears: issueYearRuns(issueYears) } : {}),
+      ...(issueMonths ? { issueMonths } : {}),
+      ...(issuePeriod ? { issuePeriod } : {}),
     };
   }
 
@@ -407,7 +430,10 @@ export class SeriesService {
     if (narrowed && issues?.length === 0) {
       issues = await this.seriesRepo.findIssueFacts({ seriesId, libraryIds: accessibleLibraryIds, contentFilters }, ISSUE_YEAR_LISTING_LIMIT);
     }
-    return { issueGaps: issues ? possibleIssueGaps(issues) : null };
+    if (!issues) return { issueGaps: null };
+    // A daily skips fixed weekdays, which the magazine rules would name as missing.
+    const isNewspaper = issues.some((issue) => issue.inNewspaperLibrary === true);
+    return { issueGaps: isNewspaper ? possibleNewspaperIssueGaps(issues) : possibleIssueGaps(issues) };
   }
 
   /**

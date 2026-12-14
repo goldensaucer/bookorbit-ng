@@ -33,6 +33,8 @@ const props = withDefaults(
     editionsPending?: boolean
     /** An issue of a magazine: its series is the magazine, and the similar list names other magazines. */
     magazine?: boolean
+    /** The issue is a newspaper's, so the similar list names other newspapers. */
+    newspaper?: boolean
   }>(),
   {
     size: 'md',
@@ -43,6 +45,7 @@ const props = withDefaults(
     removableEditionIds: () => [],
     editionsPending: false,
     magazine: false,
+    newspaper: false,
   },
 )
 
@@ -111,11 +114,16 @@ const availablePills = computed<Section[]>(() => {
   return pills
 })
 
+const similarLabel = computed(() => {
+  if (props.newspaper) return t('book.detail.discover.similarNewspapers')
+  return props.magazine ? t('book.detail.discover.similarMagazines') : t('book.detail.discover.similarBooks')
+})
+
 const pillLabels = computed<Record<Section, string>>(() => ({
   editions: t('book.detail.discover.editions'),
   series: props.magazine ? t('book.detail.discover.moreIssues') : t('book.detail.discover.moreInSeries'),
   author: t('book.detail.discover.byAuthor'),
-  similar: props.magazine ? t('book.detail.discover.similarMagazines') : t('book.detail.discover.similarBooks'),
+  similar: similarLabel.value,
   readers: t('book.detail.discover.readersAlsoEnjoyed'),
 }))
 

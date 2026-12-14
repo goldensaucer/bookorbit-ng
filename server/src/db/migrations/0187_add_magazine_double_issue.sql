@@ -1,0 +1,4 @@
+ALTER TABLE "magazine_metadata" ADD COLUMN "issue_end_date" date;--> statement-breakpoint
+ALTER TABLE "magazine_metadata" ADD COLUMN "issue_number_end" varchar(20);--> statement-breakpoint
+ALTER TABLE "magazine_metadata" ADD CONSTRAINT "magazine_metadata_issue_end_date_chk" CHECK ("magazine_metadata"."issue_end_date" is null or ("magazine_metadata"."issue_date" is not null and "magazine_metadata"."issue_end_date" > "magazine_metadata"."issue_date"));--> statement-breakpoint
+ALTER TABLE "magazine_metadata" ADD CONSTRAINT "magazine_metadata_issue_number_end_chk" CHECK ("magazine_metadata"."issue_number_end" is null or "magazine_metadata"."issue_number" is not null);

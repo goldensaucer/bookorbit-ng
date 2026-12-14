@@ -80,6 +80,7 @@ import { useBookViewContext } from '@/features/book/composables/useBookViewConte
 import { useBookTableShell } from '@/features/book/composables/useBookTableShell'
 import { useInfiniteScrollSentinel } from '@/composables/useInfiniteScrollSentinel'
 import { useSavedViews, type SavedView } from '@/features/book/composables/useSavedViews'
+import { isPeriodicalLibrary } from '@bookorbit/types'
 import type { BookLinksChangedEvent, BookMergedEvent, GroupRule, Rule, SortSpec } from '@bookorbit/types'
 import EntityNotFound from '@/components/EntityNotFound.vue'
 import { type QuerySelectionState } from '@/features/book/composables/useBookBulkActions'
@@ -113,13 +114,14 @@ usePageTitle(pageTitle)
 provide(COVER_ASPECT_RATIO_KEY, currentCoverAspectRatio)
 
 const { getEffectivePreference, setPreference, prefs } = useSeriesCollapsePreference()
-const isMagazineLibrary = computed(() => currentLibrary.value?.contentType === 'magazines')
+// Magazine and newspaper libraries browse the same way: one card per title, newest issue first.
+const isMagazineLibrary = computed(() => isPeriodicalLibrary(currentLibrary.value?.contentType))
 
 /** A magazine library opens with one card per magazine until the reader picks otherwise for it. */
 function libraryCollapsePreference(id: number | null): boolean {
   if (id === null) return false
   const chosen = prefs.value?.libraries?.[String(id)]
-  if (chosen === undefined && libraries.value.find((library) => library.id === id)?.contentType === 'magazines') return true
+  if (chosen === undefined && isPeriodicalLibrary(libraries.value.find((library) => library.id === id)?.contentType)) return true
   return getEffectivePreference({ libraryId: id })
 }
 

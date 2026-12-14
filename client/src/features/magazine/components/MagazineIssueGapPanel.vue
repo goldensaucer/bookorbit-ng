@@ -10,6 +10,8 @@ import { issueGapLabel } from '../lib/issue-gaps'
 const props = defineProps<{
   gaps: MagazineIssueGaps | null
   state: MagazineIssueGapsState
+  /** The title is a newspaper, whose gaps come from the weekdays it appears on. */
+  newspaper?: boolean
 }>()
 
 /** Stretches shown before "Show all", so a gappy run does not push its issues off the screen. */
@@ -17,6 +19,7 @@ const PREVIEW_STRETCHES = 12
 
 const { t } = useI18n()
 const expanded = ref(false)
+const hedge = computed(() => t(props.newspaper ? 'series.issueGaps.hedgeNewspaper' : 'series.issueGaps.hedge'))
 
 const stretches = computed(() =>
   (props.gaps?.gaps ?? []).map((gap, index) => ({
@@ -58,7 +61,7 @@ function handleToggleExpanded() {
         <CircleHelp :size="16" class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <div class="min-w-0">
           <p class="text-sm font-medium text-foreground">{{ t('series.issueGaps.heading', { count: gaps.count }) }}</p>
-          <p class="mt-0.5 text-xs text-muted-foreground">{{ t('series.issueGaps.hedge') }}</p>
+          <p class="mt-0.5 text-xs text-muted-foreground">{{ hedge }}</p>
         </div>
       </div>
       <ul class="mt-2 flex flex-wrap gap-1.5" data-testid="magazine-issue-gap-list">

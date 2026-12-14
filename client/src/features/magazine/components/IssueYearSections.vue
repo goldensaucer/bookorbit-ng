@@ -21,9 +21,10 @@ const props = defineProps<{
 
 const { t } = useI18n()
 
+// A newspaper's section or pull-out carries its edition and stays beside the paper of its day.
 function isExtra(book: BookCard): boolean {
-  const kind = book.magazineIssue?.kind
-  return kind != null && kind !== 'regular'
+  const issue = book.magazineIssue
+  return issue?.kind != null && issue.kind !== 'regular' && !issue.issueEdition
 }
 
 const sections = computed(() => {

@@ -1,10 +1,12 @@
 import type { MagazineIssue, MagazineIssueParse, MagazineMetadataSource } from '@bookorbit/types';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { bookFiles, books } from '../../db/schema/books';
 import { bookSeriesMemberships } from '../../db/schema/series';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
+import { inPeriodicalLibrary } from '../../db/periodical-library-sql';
 import * as schema from '../../db/schema';
 import { magazineMetadata, type MagazineMetadata } from '../../db/schema/magazine-metadata';
 
@@ -20,12 +22,38 @@ export function toMagazineIssue(row: MagazineMetadata): MagazineIssue {
     kind: row.issueKind,
     label: row.issueLabel,
     source: row.source,
+    issueEndDate: row.issueEndDate,
+    issueNumberEnd: row.issueNumberEnd,
+    ...(row.issueEdition ? { issueEdition: row.issueEdition } : {}),
   };
+}
+
+/** An issue read from a file, with the file it was read from. */
+export interface DetectedMagazineIssue {
+  bookId: number;
+  primaryFileId: number;
+  absolutePath: string;
+  issue: MagazineIssue;
 }
 
 @Injectable()
 export class MagazineMetadataRepository {
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  /**
+   * The issues read from the files at these paths, each the first file of its book. Issues someone
+   * edited by hand are left out: a read of their file never changes them.
+   */
+  async findDetectedByPrimaryPaths(absolutePaths: readonly string[]): Promise<DetectedMagazineIssue[]> {
+    if (absolutePaths.length === 0) return [];
+    const rows = await this.db
+      .select({ bookId: books.id, primaryFileId: bookFiles.id, absolutePath: bookFiles.absolutePath, issue: magazineMetadata })
+      .from(bookFiles)
+      .innerJoin(books, eq(books.primaryFileId, bookFiles.id))
+      .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+      .where(and(inArray(bookFiles.absolutePath, [...absolutePaths]), ne(magazineMetadata.source, 'manual')));
+    return rows.map((row) => ({ ...row, issue: toMagazineIssue(row.issue) }));
+  }
 
   /**
    * Stores an issue read from a file; an issue someone edited by hand is never overwritten. Resolves
@@ -39,6 +67,9 @@ export class MagazineMetadataRepository {
       issueVolume: issue.issueVolume,
       issueKind: issue.kind,
       issueLabel: issue.label,
+      issueEndDate: issue.issueEndDate ?? null,
+      issueNumberEnd: issue.issueNumberEnd ?? null,
+      issueEdition: issue.issueEdition ?? null,
       source,
     };
     const written = await this.db
@@ -49,8 +80,8 @@ export class MagazineMetadataRepository {
         set: { ...fields, updatedAt: new Date() },
         setWhere: and(
           ne(magazineMetadata.source, 'manual'),
-          sql`(${magazineMetadata.issueDate}, ${magazineMetadata.issueDatePrecision}, ${magazineMetadata.issueNumber}, ${magazineMetadata.issueVolume}, ${magazineMetadata.issueKind}, ${magazineMetadata.issueLabel}, ${magazineMetadata.source})
-            is distinct from (excluded.issue_date, excluded.issue_date_precision, excluded.issue_number, excluded.issue_volume, excluded.issue_kind, excluded.issue_label, excluded.source)`,
+          sql`(${magazineMetadata.issueDate}, ${magazineMetadata.issueDatePrecision}, ${magazineMetadata.issueNumber}, ${magazineMetadata.issueVolume}, ${magazineMetadata.issueKind}, ${magazineMetadata.issueLabel}, ${magazineMetadata.issueEndDate}, ${magazineMetadata.issueNumberEnd}, ${magazineMetadata.issueEdition}, ${magazineMetadata.source})
+            is distinct from (excluded.issue_date, excluded.issue_date_precision, excluded.issue_number, excluded.issue_volume, excluded.issue_kind, excluded.issue_label, excluded.issue_end_date, excluded.issue_number_end, excluded.issue_edition, excluded.source)`,
         ),
       })
       .returning({ id: magazineMetadata.id });
@@ -66,6 +97,9 @@ export class MagazineMetadataRepository {
       issueVolume: issue.issueVolume,
       issueKind: issue.kind,
       issueLabel: issue.label,
+      issueEndDate: issue.issueEndDate ?? null,
+      issueNumberEnd: issue.issueNumberEnd ?? null,
+      issueEdition: issue.issueEdition ?? null,
       source: 'manual' as const,
     };
     await executor
@@ -93,12 +127,22 @@ export class MagazineMetadataRepository {
     return row ? { issue: toMagazineIssue(row.issue), seriesIndex: row.seriesIndex } : null;
   }
 
+  /** Whether the book's library is a newspaper library, where a day's files carry an edition. */
+  async isInNewspaperLibrary(bookId: number): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: schema.books.id })
+      .from(schema.books)
+      .innerJoin(schema.libraries, eq(schema.libraries.id, schema.books.libraryId))
+      .where(and(eq(schema.books.id, bookId), eq(schema.libraries.contentType, 'newspapers')));
+    return row !== undefined;
+  }
+
   async isInMagazineLibrary(bookId: number): Promise<boolean> {
     const [row] = await this.db
       .select({ id: schema.books.id })
       .from(schema.books)
       .innerJoin(schema.libraries, eq(schema.libraries.id, schema.books.libraryId))
-      .where(and(eq(schema.books.id, bookId), eq(schema.libraries.contentType, 'magazines')));
+      .where(and(eq(schema.books.id, bookId), inPeriodicalLibrary()));
     return row !== undefined;
   }
 

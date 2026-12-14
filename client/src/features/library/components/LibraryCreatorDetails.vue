@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { BookOpen, Check, Library as LibraryIcon, Lock, Newspaper } from '@lucide/vue'
+import { BookOpen, Check, Library as LibraryIcon, Lock, Newspaper, ScrollText } from '@lucide/vue'
 import type { CoverAspectRatio, LibraryContentType } from '@bookorbit/types'
 import AppIcon from '@/components/AppIcon.vue'
 import IconPicker from '@/components/IconPicker.vue'
@@ -89,6 +89,12 @@ const contentOptions = computed(() => [
     icon: Newspaper,
     title: t('library.creator.details.content.magazinesTitle'),
     hint: t('library.creator.details.content.magazinesHint'),
+  },
+  {
+    value: 'newspapers' as const,
+    icon: ScrollText,
+    title: t('library.creator.details.content.newspapersTitle'),
+    hint: t('library.creator.details.content.newspapersHint'),
   },
 ])
 

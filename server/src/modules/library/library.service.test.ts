@@ -18,7 +18,12 @@ vi.mock('./library-file-sample', () => ({
 }));
 
 import { BadRequestException, ConflictException, ForbiddenException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
-import { EMPTY_CONTENT_FILTER_RULES, FOLDER_SERIES_REGEX_METADATA } from '@bookorbit/types';
+import {
+  DEFAULT_MAGAZINE_FILE_PATTERN,
+  DEFAULT_NEWSPAPER_FILE_PATTERN,
+  EMPTY_CONTENT_FILTER_RULES,
+  FOLDER_SERIES_REGEX_METADATA,
+} from '@bookorbit/types';
 import { readdir, rm, stat } from 'fs/promises';
 
 import { ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
@@ -955,6 +960,59 @@ describe('LibraryService', () => {
         ['/mad', 3],
       ]);
       expect(result.samples.map((sample) => sample.folder)).toEqual(['/byte', ...Array(4).fill('/wired'), ...Array(3).fill('/mad')]);
+    });
+
+    it('reads the samples by the defaults of the kind of library being made', async () => {
+      mockSample.mockResolvedValue(['The Courier/2025/1108.pdf']);
+
+      const asNewspaper = await service.previewMagazineIssues({ paths: ['/papers'], contentType: 'newspapers' });
+      const asMagazine = await service.previewMagazineIssues({ paths: ['/papers'], contentType: 'magazines' });
+
+      expect(asNewspaper.samples[0]!.issue).toMatchObject({ issueDate: '2025-11-08', precision: 'day', label: '8 November 2025' });
+      expect(asMagazine.samples[0]!.issue).toMatchObject({ issueNumber: '1108', precision: 'year' });
+    });
+  });
+
+  describe('periodical libraries', () => {
+    beforeEach(() => {
+      libraryRepo.findByName.mockResolvedValue([]);
+      libraryRepo.insert.mockResolvedValue([{ id: 5, name: 'Papers', icon: 'ScrollText' }]);
+      libraryRepo.insertFolders.mockResolvedValue([{ id: 11, path: '/a' }]);
+    });
+
+    it('starts a newspaper library with one issue per file, a front page shape and a month folder in its file names', async () => {
+      await service.create({ name: 'Papers', icon: 'ScrollText', folders: ['/a'], contentType: 'newspapers' } as any);
+
+      expect(libraryRepo.insert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contentType: 'newspapers',
+          organizationMode: 'book_per_file',
+          coverAspectRatio: '2/3',
+          fileNamingPattern: DEFAULT_NEWSPAPER_FILE_PATTERN,
+        }),
+      );
+    });
+
+    it('starts a magazine library as it always did', async () => {
+      await service.create({ name: 'Papers', icon: 'Newspaper', folders: ['/a'], contentType: 'magazines' } as any);
+
+      expect(libraryRepo.insert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contentType: 'magazines',
+          organizationMode: 'book_per_file',
+          coverAspectRatio: '3/4',
+          fileNamingPattern: DEFAULT_MAGAZINE_FILE_PATTERN,
+        }),
+      );
+    });
+
+    it('refuses to keep a folder as one issue in either kind', async () => {
+      for (const contentType of ['magazines', 'newspapers'] as const) {
+        await expect(
+          service.create({ name: 'Papers', icon: 'ScrollText', folders: ['/a'], contentType, organizationMode: 'book_per_folder' } as any),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(libraryRepo.insert).not.toHaveBeenCalled();
     });
   });
 

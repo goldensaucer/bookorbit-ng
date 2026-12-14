@@ -28,6 +28,8 @@ function sameIssue(a: MagazineIssueInput, b: MagazineIssueInput | null): boolean
     a.precision === b.precision &&
     a.issueNumber === b.issueNumber &&
     a.issueVolume === b.issueVolume &&
+    (a.issueEndDate ?? null) === (b.issueEndDate ?? null) &&
+    (a.issueNumberEnd ?? null) === (b.issueNumberEnd ?? null) &&
     a.kind === b.kind &&
     a.label === b.label
   )

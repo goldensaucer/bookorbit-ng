@@ -2,7 +2,7 @@ import type { AccessLevel, AddedAtSource, CoverAspectRatio, LibraryContentType, 
 
 export const LIBRARY_ACCESS_LEVELS = ['viewer', 'editor', 'owner'] as const satisfies readonly AccessLevel[];
 export const LIBRARY_COVER_ASPECT_RATIOS = ['2/3', '1/1', '3/4'] as const satisfies readonly CoverAspectRatio[];
-export const LIBRARY_CONTENT_TYPES = ['books', 'magazines'] as const satisfies readonly LibraryContentType[];
+export const LIBRARY_CONTENT_TYPES = ['books', 'magazines', 'newspapers'] as const satisfies readonly LibraryContentType[];
 export const LIBRARY_ORGANIZATION_MODES = ['book_per_file', 'book_per_folder'] as const satisfies readonly OrganizationMode[];
 export const LIBRARY_ADDED_AT_SOURCES = ['imported', 'file_modified', 'file_created'] as const satisfies readonly AddedAtSource[];
 
@@ -11,6 +11,8 @@ export const DEFAULT_LIBRARY_ADDED_AT_SOURCE: AddedAtSource = 'imported';
 export const DEFAULT_LIBRARY_COVER_ASPECT_RATIO: CoverAspectRatio = '2/3';
 export const DEFAULT_LIBRARY_CONTENT_TYPE: LibraryContentType = 'books';
 export const MAGAZINE_LIBRARY_COVER_ASPECT_RATIO: CoverAspectRatio = '3/4';
+/** A tabloid or Berliner front page is about 0.65 wide to tall, nearer a book than a magazine. */
+export const NEWSPAPER_LIBRARY_COVER_ASPECT_RATIO: CoverAspectRatio = '2/3';
 
 export const LIBRARY_AUTO_SCAN_CRON_EXPRESSION_ERROR = 'autoScanCronExpression must be a valid 5-field cron expression';
 

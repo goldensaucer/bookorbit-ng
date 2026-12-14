@@ -1,5 +1,7 @@
 import {
   MAGAZINE_ISSUE_DATE_PRECISIONS,
+  MAGAZINE_ISSUE_EDITION_MAX_LENGTH,
+  MAGAZINE_ISSUE_EDITION_PATTERN,
   MAGAZINE_ISSUE_KINDS,
   MAGAZINE_ISSUE_LABEL_MAX_LENGTH,
   MAGAZINE_ISSUE_NUMBER_PATTERN,
@@ -17,4 +19,11 @@ export class UpdateMagazineIssueDto implements MagazineIssueInput {
   @IsOptional() @IsString() @Matches(MAGAZINE_ISSUE_NUMBER_PATTERN) issueVolume!: string | null;
   @IsIn(MAGAZINE_ISSUE_KINDS) kind!: MagazineIssueKind;
   @IsOptional() @IsString() @MaxLength(MAGAZINE_ISSUE_LABEL_MAX_LENGTH) label!: string | null;
+  @IsOptional() @IsString() @Matches(/^\d{4}-\d{2}-\d{2}$/) issueEndDate?: string | null;
+  @IsOptional() @IsString() @Matches(MAGAZINE_ISSUE_NUMBER_PATTERN) issueNumberEnd?: string | null;
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAGAZINE_ISSUE_EDITION_MAX_LENGTH)
+  @Matches(MAGAZINE_ISSUE_EDITION_PATTERN)
+  issueEdition?: string | null;
 }

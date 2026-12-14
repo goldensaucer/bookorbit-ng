@@ -1,5 +1,6 @@
 import {
   formatMagazineIssueKey,
+  formatMagazineIssueMonth,
   formatSeriesIndex,
   isMagazineIssueOrderedByNumber,
   type MagazineIssue,
@@ -11,7 +12,10 @@ import {
 /** A series membership as naming reads it: the provider shape plus the volume only a saved book has. */
 export type PatternSeriesMembership = MetadataSeriesMembership & { volumeIndex?: string | null };
 
-export type PatternMagazineIssue = Pick<MagazineIssue, 'issueDate' | 'precision' | 'issueNumber' | 'issueVolume' | 'kind' | 'label' | 'source'>;
+export type PatternMagazineIssue = Pick<
+  MagazineIssue,
+  'issueDate' | 'precision' | 'issueNumber' | 'issueVolume' | 'kind' | 'label' | 'source' | 'issueEndDate' | 'issueNumberEnd' | 'issueEdition'
+>;
 
 /**
  * The metadata a naming pattern can draw on. Every consumer reads these same field names
@@ -107,6 +111,8 @@ export function buildPatternTokens(input: PatternTokenInput): Record<string, str
     const orderedByNumber = metadata.seriesIndex != null ? isMagazineIssueOrderedByNumber(metadata.seriesIndex, metadata.magazineIssue) : undefined;
     const issue = formatMagazineIssueKey(metadata.magazineIssue, { orderedByNumber });
     if (issue) tokens['issue'] = issue;
+    const issueMonth = formatMagazineIssueMonth(metadata.magazineIssue, { orderedByNumber });
+    if (issueMonth) tokens['issueMonth'] = issueMonth;
     if (metadata.magazineIssue.label) tokens['issueLabel'] = metadata.magazineIssue.label;
   }
 

@@ -1,4 +1,6 @@
 import {
+  isMagazineIssueEnd,
+  isMagazineIssueNumberEnd,
   isMagazineIssueOrderedByNumber,
   isMagazineIssuePeriodStart,
   magazineIssueLabel,
@@ -46,6 +48,7 @@ export function editOrdersByNumber(runOrdersByDate: boolean, seriesIndex: string
  * Reads an issue as a person entered it into the issue to store: numbers lose leading zeros, an
  * empty label takes the one the facts give, and a date must start the period its precision names,
  * the way a scan stores it, so ordering and labels read the same as for issues read from files.
+ * The end of a double issue must follow what it ends: a later day or month, a higher number.
  */
 export function readManualMagazineIssue(input: MagazineIssueInput, orderedByNumber: boolean): ManualMagazineIssueRead {
   const issueDate = input.issueDate?.trim() || null;
@@ -56,7 +59,25 @@ export function readManualMagazineIssue(input: MagazineIssueInput, orderedByNumb
   if (issueDate !== null && precision !== null && !isMagazineIssuePeriodStart(issueDate, precision)) {
     return { ok: false, reason: `The issue date must be the first day of its ${precision}` };
   }
-  const facts = { issueDate, precision, issueNumber: wholeNumber(input.issueNumber), issueVolume: wholeNumber(input.issueVolume) };
+  const issueEndDate = input.issueEndDate?.trim() || null;
+  if (issueEndDate !== null && (issueDate === null || precision === null || !isMagazineIssueEnd(issueDate, precision, issueEndDate))) {
+    return { ok: false, reason: 'A double issue ends on a later day, or in a later month, than it starts' };
+  }
+  const issueNumber = wholeNumber(input.issueNumber);
+  const issueNumberEnd = wholeNumber(input.issueNumberEnd ?? null);
+  if (issueNumberEnd !== null && !isMagazineIssueNumberEnd(issueNumber, issueNumberEnd)) {
+    return { ok: false, reason: 'The second number of a double issue comes after its first' };
+  }
+  const issueEdition = input.issueEdition?.trim() || null;
+  const facts = {
+    issueDate,
+    precision,
+    issueNumber,
+    issueVolume: wholeNumber(input.issueVolume),
+    issueEndDate,
+    issueNumberEnd,
+    ...(issueEdition ? { issueEdition } : {}),
+  };
   const label = input.label?.trim() || magazineIssueLabel(facts);
   return {
     ok: true,
@@ -81,6 +102,9 @@ export function manualIssueAsParse(issue: MagazineIssue, magazineName: string | 
     issueVolume: issue.issueVolume,
     kind: issue.kind,
     label: issue.label,
+    issueEndDate: issue.issueEndDate ?? null,
+    issueNumberEnd: issue.issueNumberEnd ?? null,
+    ...(issue.issueEdition ? { issueEdition: issue.issueEdition } : {}),
     sortKey: manualIssueSortKey(issue, isMagazineIssueOrderedByNumber(seriesIndex, issue)),
   };
 }

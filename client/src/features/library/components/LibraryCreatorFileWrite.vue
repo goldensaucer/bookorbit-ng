@@ -12,7 +12,9 @@ const { t } = useI18n()
 const props = withDefaults(
   defineProps<{
     readOnly?: boolean
+    /** A magazine or newspaper library, whose files are named by issue. */
     magazines?: boolean
+    newspapers?: boolean
     fileRenameEnabled: boolean
     fileWriteEnabled: boolean
     fileWriteWriteCover: boolean
@@ -35,6 +37,11 @@ const props = withDefaults(
   }>(),
   { formatCounts: null },
 )
+
+const renameHint = computed(() => {
+  if (props.newspapers) return t('library.creator.fileWrite.rename.newspapersHint')
+  return props.magazines ? t('library.creator.fileWrite.rename.magazinesHint') : t('library.creator.fileWrite.rename.hint')
+})
 
 const emit = defineEmits<{
   'update:readOnly': [value: boolean]
@@ -184,9 +191,7 @@ function updateSize(row: FamilyRow, event: Event) {
       <FilePenLine :size="17" class="mt-0.5 shrink-0 text-foreground" aria-hidden="true" />
       <div class="min-w-0 flex-1">
         <p class="text-sm font-semibold text-foreground">{{ t('library.creator.fileWrite.rename.title') }}</p>
-        <p class="mt-0.5 text-xs text-muted-foreground">
-          {{ magazines ? t('library.creator.fileWrite.rename.magazinesHint') : t('library.creator.fileWrite.rename.hint') }}
-        </p>
+        <p class="mt-0.5 text-xs text-muted-foreground">{{ renameHint }}</p>
       </div>
       <ToggleSwitch
         :model-value="!readOnly && fileRenameEnabled"

@@ -24,6 +24,9 @@ export const magazineMetadata = pgTable(
     issueVolume: varchar('issue_volume', { length: 20 }),
     issueKind: varchar('issue_kind', { length: 20 }).$type<MagazineIssueKind>().notNull().default('regular'),
     issueLabel: varchar('issue_label', { length: 255 }),
+    issueEndDate: date('issue_end_date', { mode: 'string' }),
+    issueNumberEnd: varchar('issue_number_end', { length: 20 }),
+    issueEdition: varchar('issue_edition', { length: 60 }),
     source: varchar('source', { length: 20 }).$type<MagazineMetadataSource>().notNull().default('path'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
@@ -40,6 +43,11 @@ export const magazineMetadata = pgTable(
     ),
     check('magazine_metadata_issue_kind_chk', sql`${t.issueKind} in ('regular', 'special', 'annual', 'compilation', 'supplement')`),
     check('magazine_metadata_source_chk', sql`${t.source} in ('path', 'embedded', 'manual')`),
+    check(
+      'magazine_metadata_issue_end_date_chk',
+      sql`${t.issueEndDate} is null or (${t.issueDate} is not null and ${t.issueEndDate} > ${t.issueDate})`,
+    ),
+    check('magazine_metadata_issue_number_end_chk', sql`${t.issueNumberEnd} is null or ${t.issueNumber} is not null`),
   ],
 );
 

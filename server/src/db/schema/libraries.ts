@@ -99,7 +99,7 @@ export const libraries = pgTable(
   (t) => [
     uniqueIndex('libraries_name_lower_uidx').on(sql`lower(${t.name})`),
     check('libraries_display_order_nonnegative_chk', sql`${t.displayOrder} >= 0`),
-    check('libraries_content_type_chk', sql`${t.contentType} in ('books', 'magazines')`),
+    check('libraries_content_type_chk', sql`${t.contentType} in ('books', 'magazines', 'newspapers')`),
     check('libraries_organization_mode_chk', sql`${t.organizationMode} in ('book_per_folder', 'book_per_file')`),
     check('libraries_added_at_source_chk', sql`${t.addedAtSource} in ('imported', 'file_modified', 'file_created')`),
     check('libraries_reading_threshold_range_chk', sql`${t.readingThreshold} >= 0 and ${t.readingThreshold} <= 100`),

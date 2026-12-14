@@ -29,6 +29,7 @@ describe('acceptedIssue', () => {
           issueVolume: null,
           kind: 'regular',
           label: 'November-December 2020',
+          issueEndDate: '2020-12-01',
         },
       }),
     )
@@ -40,7 +41,9 @@ describe('acceptedIssue', () => {
         issueNumber: null,
         issueVolume: '268',
         kind: 'regular',
-        label: 'November-December 2020 Vol. 268',
+        label: null,
+        issueEndDate: '2020-12-01',
+        issueNumberEnd: null,
       },
       label: 'November-December 2020 Vol. 268',
     })
@@ -55,7 +58,16 @@ describe('acceptedIssue', () => {
     )
 
     expect(accepted).toEqual({
-      input: { issueDate: null, precision: null, issueNumber: '5', issueVolume: '268', kind: 'special', label: null },
+      input: {
+        issueDate: null,
+        precision: null,
+        issueNumber: '5',
+        issueVolume: '268',
+        kind: 'special',
+        label: null,
+        issueEndDate: null,
+        issueNumberEnd: null,
+      },
       label: 'Vol. 268 No. 5',
     })
   })
@@ -77,6 +89,7 @@ describe('acceptedIssue', () => {
           issueVolume: null,
           kind: 'regular',
           label: 'January-February 2012 #268',
+          issueEndDate: '2012-02-01',
         },
       }),
     )
@@ -88,7 +101,9 @@ describe('acceptedIssue', () => {
         issueNumber: null,
         issueVolume: '268',
         kind: 'regular',
-        label: 'January-February 2012 Vol. 268',
+        label: null,
+        issueEndDate: '2012-02-01',
+        issueNumberEnd: null,
       },
       label: 'January-February 2012 Vol. 268',
     })

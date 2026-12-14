@@ -5,6 +5,8 @@ export const DEFAULT_UPLOAD_PATTERN_BOOK_PER_FOLDER =
 export const DEFAULT_DOWNLOAD_PATTERN = "{originalFilename}";
 /** Magazine libraries file each issue as `Magazine/2024/Magazine - 2024-03.pdf`. */
 export const DEFAULT_MAGAZINE_FILE_PATTERN = "<{series}|Unknown Magazine>/<{year}/><{series} - ><{issue}|{originalFilename}>";
+/** Newspaper libraries file each issue as `Paper/2025/11/Paper - 2025-11-08.pdf`: a daily fills a year folder with 300 files. */
+export const DEFAULT_NEWSPAPER_FILE_PATTERN = "<{series}|Unknown Newspaper>/<{year}/><{issueMonth}/><{series} - ><{issue}|{originalFilename}>";
 export const DEFAULT_KOREADER_DEVICE_PATTERN = "<Series/{series}/|Standalone/{authors:first} - |Standalone/><{seriesIndex:fixed2} - >{title}";
 
 export const EXAMPLE_PATTERN_METADATA: Record<string, string> = {
@@ -25,6 +27,7 @@ export const EXAMPLE_PATTERN_METADATA: Record<string, string> = {
   readaloud: "readaloud",
   issue: "2026-11 November-December",
   issueLabel: "November-December 2026",
+  issueMonth: "11",
 };
 
 export const PATTERN_TOKENS = [
@@ -49,6 +52,7 @@ export const PATTERN_TOKENS = [
   { token: "readaloud", description: "The word readaloud for an EPUB with media overlays" },
   { token: "issue", description: "Magazine issue, sortable: 2024-03, 2026-11 November-December, 2024 Q2" },
   { token: "issueLabel", description: "Magazine issue as shown: November-December 2026" },
+  { token: "issueMonth", description: "Month of an issue dated to a day or a month, two digits: 11" },
 ] as const;
 
 export type PatternToken = (typeof PATTERN_TOKENS)[number]["token"];

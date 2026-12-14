@@ -7,6 +7,7 @@ import BookCoverSurface from '../BookCoverSurface.vue'
 import BookTableChipsCell from './BookTableChipsCell.vue'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useCoverVersions } from '@/features/book/composables/useCoverVersions'
+import { usePeriodicalKind } from '@/features/magazine/composables/usePeriodicalKind'
 
 const props = defineProps<{
   book: BookCard
@@ -26,7 +27,11 @@ const readCount = computed(() => collapsed.value.readCount)
 const bookCount = computed(() => collapsed.value.bookCount)
 const isMagazine = computed(() => props.book.magazineIssue != null)
 const rowIcon = computed(() => (isMagazine.value ? Newspaper : LibraryBig))
-const rowLabel = computed(() => t(isMagazine.value ? 'book.table.series.magazineRow' : 'book.table.series.seriesRow'))
+const { kindOfLibrary } = usePeriodicalKind()
+const rowLabel = computed(() => {
+  if (!isMagazine.value) return t('book.table.series.seriesRow')
+  return t(kindOfLibrary(props.book.libraryId) === 'newspaper' ? 'book.table.series.newspaperRow' : 'book.table.series.magazineRow')
+})
 const countLabel = computed(() => t(isMagazine.value ? 'book.table.series.issueCount' : 'book.table.series.bookCount', { count: bookCount.value }))
 const coverIds = computed(() => collapsed.value.coverBookIds.filter((id) => id > 0).slice(0, 4))
 const primaryFile = computed(() => props.book.files.find((file) => file.role === 'primary') ?? props.book.files[0] ?? null)

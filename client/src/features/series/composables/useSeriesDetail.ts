@@ -1,6 +1,7 @@
 import { computed, readonly, ref, watch, type Ref } from 'vue'
 
 import type { BookCard, IssueYearRun, SeriesBookSort, SeriesDetail, SeriesUnitClass } from '@bookorbit/types'
+import type { IssueMonthPaging } from '@/features/magazine/composables/useIssueMonthPaging'
 import { fetchSeriesBooks } from '../api/series'
 import { seriesHasMixedUnits } from '../lib/series-unit-label'
 import type { SortDirection } from '../types/series'
@@ -13,7 +14,12 @@ type LoadOptions = {
   keepPreviousData?: boolean
 }
 
-export function useSeriesDetail(seriesId: Ref<number | null>) {
+type SeriesDetailOptions = {
+  /** Lets a long newspaper list one month at a time. Without it every series lists its whole run. */
+  monthPaging?: IssueMonthPaging
+}
+
+export function useSeriesDetail(seriesId: Ref<number | null>, { monthPaging }: SeriesDetailOptions = {}) {
   const seriesInfo = ref<SeriesDetail | null>(null)
   const items = ref<BookCard[]>([])
   const total = ref(0)
@@ -55,7 +61,14 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
 
   let requestToken = 0
 
+  /** The listing a month belongs to: a month of one library or kind may hold nothing in another. */
+  function monthScope(): string {
+    return [seriesId.value, libraryId.value, unit.value].join('|')
+  }
+
   function fetchPage(currentSeriesId: number, requestPage: number) {
+    // The first page names the month the reader picked, if any; the rest follow the month it listed.
+    const period = requestPage === 0 ? monthPaging?.chosenIn(monthScope()) : monthPaging?.period.value
     return fetchSeriesBooks(currentSeriesId, {
       page: requestPage,
       size: PAGE_SIZE,
@@ -66,6 +79,8 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
       collapseLinked: true,
       unit: unit.value,
       ...(requestPage === 0 ? { withIssueYears: true } : {}),
+      ...(monthPaging && requestPage === 0 ? { withIssueMonths: true } : {}),
+      ...(period ? { issuePeriod: period } : {}),
     })
   }
 
@@ -93,6 +108,7 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
       items.value = []
       seriesInfo.value = null
       issueYears.value = null
+      monthPaging?.listed(monthScope(), null)
       total.value = 0
       return
     }
@@ -111,6 +127,7 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
         items.value = []
         seriesInfo.value = null
         issueYears.value = null
+        monthPaging?.listed(monthScope(), null)
         total.value = 0
       }
     }
@@ -123,6 +140,7 @@ export function useSeriesDetail(seriesId: Ref<number | null>) {
       items.value = reset ? data.items : [...items.value, ...data.items]
       if (reset) {
         issueYears.value = data.issueYears ?? null
+        monthPaging?.listed(monthScope(), data)
         listedOrder.value = data.order ?? chosenOrder.value ?? 'asc'
       }
       total.value = data.total

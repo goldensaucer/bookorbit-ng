@@ -3835,6 +3835,7 @@
         "tokenReadaloud": "The word readaloud for an EPUB with media overlays",
         "tokenIssue": "Magazine issue, sortable by name: 2026-11 November-December, 2024 Q2, 2024 #25",
         "tokenIssueLabel": "Magazine issue as shown: November-December 2026",
+        "tokenIssueMonth": "Month of an issue dated to a day or a month, two digits: 11",
         "patternHelpIntro": "Patterns use tokens like {titleToken} and {authorsToken}, plus modifiers and optional segments.",
         "browseTokensAndExamples": "Browse tokens and examples",
         "subtitleShort": "Folder and filename patterns for stored files.",
@@ -7330,6 +7331,7 @@
       "label": "Series",
       "magazineLabel": "Magazine",
       "bookCount": "{count, plural, =0 {no books} one {# book} other {# books}}",
+      "newspaperLabel": "Newspaper",
       "issueCount": "{count, plural, =0 {no issues} one {# issue} other {# issues}}",
       "readCount": "{count} read",
       "open": "Open {name}"
@@ -8093,6 +8095,7 @@
         "byAuthor": "By Author",
         "similarBooks": "Similar Books",
         "similarMagazines": "Similar Magazines",
+        "similarNewspapers": "Similar Newspapers",
         "readersAlsoEnjoyed": "Readers Also Enjoyed"
       },
       "recommended": {
@@ -8405,11 +8408,22 @@
             "winterEnd": "Winter (from December)"
           },
           "dateInvalid": "Enter a four-digit year, and a week that year has.",
+          "singleIssue": "Not a double issue",
+          "endMonth": "Last month of a double issue",
+          "endMonthOption": "Runs to {month}",
+          "endDay": "Last day of a double issue",
+          "endDateInvalid": "The last day comes after the first.",
           "number": "Number",
+          "numberEnd": "Second number of a double issue",
+          "numberTo": "to",
           "volume": "Volume",
           "numberInvalid": "Use whole numbers only.",
+          "numberEndInvalid": "The second number of a double issue comes after the first.",
           "kind": "Kind",
           "regularKind": "Regular issue",
+          "edition": "Edition or supplement",
+          "editionHint": "Tells one day's files apart, such as Evening or Sport. Leave empty for the paper itself.",
+          "editionInvalid": "Use letters, numbers and plain punctuation, with at least one letter.",
           "label": "Label",
           "useAutomaticLabel": "Use the automatic label",
           "noLabel": "No label",
@@ -10745,6 +10759,7 @@
       "series": {
         "seriesRow": "Series row",
         "magazineRow": "Magazine row",
+        "newspaperRow": "Newspaper row",
         "bookCount": "{count, plural, =0 {(no books)} one {(# book)} other {(# books)}}",
         "issueCount": "{count, plural, =0 {(no issues)} one {(# issue)} other {(# issues)}}",
         "readOfCount": "{read} of {total} read"
@@ -14664,7 +14679,9 @@
           "booksTitle": "Books",
           "booksHint": "Books, comics and audiobooks, grouped by author and series",
           "magazinesTitle": "Magazines",
-          "magazinesHint": "One issue per file, read from the file name and sorted by date"
+          "magazinesHint": "One issue per file, read from the file name and sorted by date",
+          "newspapersTitle": "Newspapers",
+          "newspapersHint": "One day's paper per file, read from the file name and browsed by month"
         }
       },
       "folders": {
@@ -14706,6 +14723,7 @@
           "failed": "Could not read these folders for a preview.",
           "empty": "No issue files found in these folders yet.",
           "unnamed": "No magazine name",
+          "unnamedNewspaper": "No newspaper name",
           "noDate": "No date or number found, sorts last",
           "hint": "A few files from the folders above, named from their folder and file names the way a scan will name them."
         },
@@ -14813,7 +14831,8 @@
           "fileResult": "Three books, one per file",
           "seriesHint": "Every file is its own book, and the folder it sits in is its series, the layout Komga and Kavita use. Best for comics and manga.",
           "seriesResult": "Two series, one book per file",
-          "magazinesNote": "Magazine libraries always keep one issue per file, so each issue gets its own date and cover."
+          "magazinesNote": "Magazine libraries always keep one issue per file, so each issue gets its own date and cover.",
+          "newspapersNote": "Newspaper libraries always keep one issue per file, so each day's paper gets its own date and front page."
         },
         "import": {
           "title": "Import",
@@ -14981,7 +15000,8 @@
         "rename": {
           "title": "Rename files after metadata changes",
           "hint": "Renames physical files when title, author, series, or year changes, using the library naming pattern.",
-          "magazinesHint": "Files each issue as Magazine/2026/Magazine - 2026-11 November-December.pdf, so issues sort by date in any file browser. Existing files can be sorted later from the library menu."
+          "magazinesHint": "Files each issue as Magazine/2026/Magazine - 2026-11 November-December.pdf, so issues sort by date in any file browser. Existing files can be sorted later from the library menu.",
+          "newspapersHint": "Files each issue as Newspaper/2025/11/Newspaper - 2025-11-08.pdf, so issues sort by date in any file browser. Existing files can be sorted later from the library menu."
         },
         "write": {
           "title": "Write metadata to files",
@@ -15199,7 +15219,8 @@
         "onlySuperusers": "Only superusers",
         "accessQueued": "{count, plural, one {# person to add} other {# people to add}}",
         "accessPeople": "{count, plural, =0 {Only superusers} one {# person} other {# people}}",
-        "detailsMagazines": "{name} · Magazines"
+        "detailsMagazines": "{name} · Magazines",
+        "detailsNewspapers": "{name} · Newspapers"
       },
       "errors": {
         "nameRequired": "Enter a library name.",
@@ -16980,17 +17001,29 @@
     "issueGaps": {
       "toggle": "Possible gaps",
       "toggleHint": "Show issues this magazine may be missing, worked out from the issues you have",
+      "toggleHintNewspaper": "Show issues this newspaper may be missing, worked out from the issues you have",
       "loading": "Looking for gaps...",
       "failed": "The gaps could not be worked out. Try again later.",
       "noRhythm": "There are too few dated or numbered issues to work out any gaps.",
       "none": "No gaps between your first and latest issue.",
       "heading": "{count, plural, one {# issue may be missing} other {# issues may be missing}}",
       "hedge": "Worked out from the numbers and dates of the issues you have. A magazine can skip, merge or renumber issues, so treat these as leads to check, not a definitive list.",
+      "hedgeNewspaper": "Worked out from the weekdays this paper appears on around each gap. A paper can skip a day, such as a public holiday, so treat these as leads to check, not a definitive list.",
       "stretch": "{first} to {last}",
       "more": "{count, plural, one {and # more issue} other {and # more issues}}",
       "showAll": "Show all",
       "showFewer": "Show fewer",
       "yearCount": "{count, plural, one {# possibly missing} other {# possibly missing}}"
+    },
+    "issueMonths": {
+      "label": "Browse by month",
+      "years": "Years",
+      "months": "Months of {year}",
+      "older": "Older month",
+      "newer": "Newer month",
+      "undated": "Undated",
+      "monthIssues": "{month}: {count, plural, =0 {no issues} one {# issue} other {# issues}}",
+      "undatedIssues": "{count, plural, one {# undated issue} other {# undated issues}}"
     },
     "issueCovers": {
       "heading": "Dates from covers",
@@ -17103,6 +17136,7 @@
       "groupByMedia": "Group by media",
       "noBooksFound": "No books found in this series",
       "noIssuesFound": "No issues found for this magazine",
+      "noIssuesFoundNewspaper": "No issues found for this newspaper",
       "trySelectingLibrary": "Try selecting another library.",
       "allBooksLoaded": "All {count} books loaded",
       "allIssuesLoaded": "{count, plural, one {All # issue loaded} other {All # issues loaded}}",

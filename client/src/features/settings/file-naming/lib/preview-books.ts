@@ -45,6 +45,7 @@ const book = (fields: Partial<Record<string, string>>): Record<string, string> =
   readaloud: '',
   issue: '',
   issueLabel: '',
+  issueMonth: '',
   ...fields,
 })
 
@@ -161,6 +162,7 @@ export const PREVIEW_BOOKS: Record<PreviewBookId, PreviewBook> = {
       publisher: 'Harvard Business Publishing',
       issue: '2026-11 November-December',
       issueLabel: 'November-December 2026',
+      issueMonth: '11',
       library: 'Magazines',
       originalFilename: 'Harvard_Business_Review_-_NovemberDecember_2026',
       extension: 'pdf',

@@ -9,6 +9,8 @@ type MagazineIssuePreviewOptions = {
   folders: () => string[]
   /** False for a books library, which gets no preview. */
   enabled: () => boolean
+  /** True for a newspaper library, whose names the server reads by newspaper defaults. */
+  newspapers?: () => boolean
 }
 
 /** A few real files from the chosen folders, read the way a magazine library's scan will read them. */
@@ -26,6 +28,8 @@ export function useMagazineIssuePreview(options: MagazineIssuePreviewOptions) {
     controller = null
   }
 
+  const forNewspapers = () => options.newspapers?.() === true
+
   async function read(folders: string[]): Promise<void> {
     cancel()
     const request = new AbortController()
@@ -36,7 +40,7 @@ export function useMagazineIssuePreview(options: MagazineIssuePreviewOptions) {
       const response = await api('/api/v1/libraries/magazine-issues/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paths: folders }),
+        body: JSON.stringify({ paths: folders, ...(forNewspapers() ? { contentType: 'newspapers' } : {}) }),
         signal: request.signal,
       })
       if (request !== controller) return
@@ -58,7 +62,7 @@ export function useMagazineIssuePreview(options: MagazineIssuePreviewOptions) {
   }
 
   watch(
-    () => (options.enabled() ? options.folders().join('\n') : ''),
+    () => (options.enabled() ? [forNewspapers() ? 'newspapers' : '', ...options.folders()].join('\n') : ''),
     (key) => {
       cancel()
       if (!key) {

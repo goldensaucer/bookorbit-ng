@@ -1,0 +1,2 @@
+ALTER TABLE "libraries" DROP CONSTRAINT "libraries_content_type_chk";--> statement-breakpoint
+ALTER TABLE "libraries" ADD CONSTRAINT "libraries_content_type_chk" CHECK ("libraries"."content_type" in ('books', 'magazines', 'newspapers'));

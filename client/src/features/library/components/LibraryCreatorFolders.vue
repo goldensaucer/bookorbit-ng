@@ -24,8 +24,10 @@ const props = withDefaults(
     libraryId?: number | null
     organizationMode?: OrganizationMode
     organizationModeLocked?: boolean
-    /** A magazine library, which previews how its files will read as issues. */
+    /** A magazine or newspaper library, which previews how its files will read as issues. */
     magazines?: boolean
+    /** The periodical library is a newspaper one, whose names read by its own defaults. */
+    newspapers?: boolean
   }>(),
   {
     checks: () => ({}),
@@ -36,6 +38,7 @@ const props = withDefaults(
     organizationMode: 'book_per_folder',
     organizationModeLocked: false,
     magazines: false,
+    newspapers: false,
   },
 )
 
@@ -70,6 +73,7 @@ const {
 } = useMagazineIssuePreview({
   folders: () => props.folders,
   enabled: () => props.magazines,
+  newspapers: () => props.newspapers,
 })
 
 const checkedFolders = computed(() => props.folders.map((folder) => props.checks[folder]).filter((check) => check?.state === 'checked'))
@@ -284,7 +288,7 @@ function handleOrganizationMode(value: OrganizationMode) {
           <RefreshCw :size="13" :class="readingIssues ? 'motion-safe:animate-spin' : ''" aria-hidden="true" />
         </button>
       </template>
-      <MagazineIssuePreviewList :samples="issueSamples" :loading="readingIssues" :failed="issuePreviewFailed" />
+      <MagazineIssuePreviewList :samples="issueSamples" :loading="readingIssues" :failed="issuePreviewFailed" :newspapers="newspapers" />
       <p class="border-t border-border px-4 py-2.5 text-xs text-muted-foreground">{{ t('library.creator.folders.magazinePreview.hint') }}</p>
     </LibraryCreatorCard>
 

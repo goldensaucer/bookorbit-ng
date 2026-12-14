@@ -48,6 +48,7 @@ import {
   READER_OPENABLE_FORMATS,
   READ_STATUSES,
   isComicFormat,
+  isPeriodicalLibrary,
   showsFirstPublished,
 } from '@bookorbit/types'
 import type {
@@ -1039,10 +1040,11 @@ const seriesLinks = computed<SeriesDisplayLink[]>(() => {
 
 const magazineIssue = computed(() => props.book.magazineIssue ?? null)
 const { libraries } = useLibraries()
-// A file in a magazine library is an issue even when its name gave no issue details.
+// A file in a magazine or newspaper library is an issue even when its name gave no issue details.
 const isMagazine = computed(
-  () => magazineIssue.value !== null || libraries.value.find((library) => library.id === props.book.libraryId)?.contentType === 'magazines',
+  () => magazineIssue.value !== null || isPeriodicalLibrary(libraries.value.find((library) => library.id === props.book.libraryId)?.contentType),
 )
+const isNewspaper = computed(() => libraries.value.find((library) => library.id === props.book.libraryId)?.contentType === 'newspapers')
 const magazineIssueKindLabel = computed(() =>
   magazineIssue.value && magazineIssue.value.kind !== 'regular' ? t(`book.detail.details.issueKinds.${magazineIssue.value.kind}`) : null,
 )
@@ -2451,6 +2453,7 @@ watch(
         :removable-edition-ids="removableEditionIds"
         :editions-pending="linkActions.pending.value"
         :magazine="isMagazine"
+        :newspaper="isNewspaper"
         @add-edition="handleLinkFromMenu"
         @make-main-edition="handleMakeMainEdition"
         @remove-edition="handleRemoveEdition"
@@ -2500,6 +2503,7 @@ watch(
     :magazine="book.seriesName"
     :issue="magazineIssue"
     :fallback-year="book.publishedYear"
+    :newspaper="isNewspaper"
     @close="closeIssueEditor"
     @saved="handleIssueSaved"
   />

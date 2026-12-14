@@ -8,7 +8,13 @@ import { ConfigService } from '@nestjs/config';
 import { readdir, rm, stat } from 'fs/promises';
 import { join } from 'path';
 
-import { DEFAULT_FORMAT_PRIORITY, DEFAULT_MAGAZINE_FILE_PATTERN, resolveRegexMetadataConfig } from '@bookorbit/types';
+import {
+  DEFAULT_FORMAT_PRIORITY,
+  DEFAULT_MAGAZINE_FILE_PATTERN,
+  DEFAULT_NEWSPAPER_FILE_PATTERN,
+  periodicalKindOf,
+  resolveRegexMetadataConfig,
+} from '@bookorbit/types';
 import type {
   AccessLevel,
   LibraryFileSyncProgressEvent,
@@ -28,6 +34,7 @@ import type { LibraryFolder } from '../../db/schema/libraries';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
 import { FileWriteService } from '../file-write/file-write.service';
 import { canonicalizeWithExistingAncestor, PathPolicyService } from '../path/path-policy.service';
+import { MagazineNamingReader } from '../magazine/lib/magazine-issue-naming';
 import { parseMagazinePath } from '../magazine/lib/magazine-issue-parser';
 import { isPrimaryFormat } from '../scanner/lib/classify';
 import { FileWatcherService } from '../scanner/file-watcher.service';
@@ -44,6 +51,7 @@ import {
   DEFAULT_LIBRARY_COVER_ASPECT_RATIO,
   DEFAULT_LIBRARY_ORGANIZATION_MODE,
   MAGAZINE_LIBRARY_COVER_ASPECT_RATIO,
+  NEWSPAPER_LIBRARY_COVER_ASPECT_RATIO,
   LIBRARY_METADATA_PRECEDENCE_DEFAULT,
 } from './library.constants';
 import { sampleLibraryFiles } from './library-file-sample';
@@ -187,6 +195,7 @@ export class LibraryService {
     const startedAt = Date.now();
     const samples: MagazineIssuePreviewSample[] = [];
     let unreadable = 0;
+    const naming = new MagazineNamingReader(MAGAZINE_PREVIEW_ENTRY_BUDGET, periodicalKindOf(dto.contentType) ?? 'magazine');
     const inputPaths = [...new Set(dto.paths)];
     for (const [index, inputPath] of inputPaths.entries()) {
       const remaining = MAGAZINE_PREVIEW_SAMPLE_LIMIT - samples.length;
@@ -204,7 +213,8 @@ export class LibraryService {
         continue;
       }
       for (const relativePath of relativePaths) {
-        samples.push({ folder, relativePath, issue: parseMagazinePath(relativePath) });
+        const proven = await naming.read(folder, relativePath);
+        samples.push({ folder, relativePath, issue: parseMagazinePath(relativePath, proven.naming, naming.kind) });
       }
     }
     this.logger.log(
@@ -225,10 +235,14 @@ export class LibraryService {
       throw new BadRequestException('Icon is required');
     }
     const contentType = dto.contentType ?? DEFAULT_LIBRARY_CONTENT_TYPE;
-    const magazines = contentType === 'magazines';
-    if (magazines && dto.organizationMode === 'book_per_folder') {
-      throw new BadRequestException('Magazine libraries keep one issue per file. Use the book_per_file organization mode.');
+    const periodical = periodicalKindOf(contentType);
+    if (periodical && dto.organizationMode === 'book_per_folder') {
+      throw new BadRequestException('Magazine and newspaper libraries keep one issue per file. Use the book_per_file organization mode.');
     }
+    const periodicalDefaults = {
+      magazine: { coverAspectRatio: MAGAZINE_LIBRARY_COVER_ASPECT_RATIO, fileNamingPattern: DEFAULT_MAGAZINE_FILE_PATTERN },
+      newspaper: { coverAspectRatio: NEWSPAPER_LIBRARY_COVER_ASPECT_RATIO, fileNamingPattern: DEFAULT_NEWSPAPER_FILE_PATTERN },
+    }[periodical ?? 'magazine'];
 
     const [library] = await this.libraryRepo.insert({
       name: dto.name,
@@ -241,14 +255,14 @@ export class LibraryService {
       metadataPrecedence: dto.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
       formatPriority: dto.formatPriority ?? [...DEFAULT_FORMAT_PRIORITY],
       allowedFormats: dto.allowedFormats ?? [],
-      organizationMode: magazines ? 'book_per_file' : (dto.organizationMode ?? DEFAULT_LIBRARY_ORGANIZATION_MODE),
+      organizationMode: periodical ? 'book_per_file' : (dto.organizationMode ?? DEFAULT_LIBRARY_ORGANIZATION_MODE),
       contentType,
       addedAtSource: dto.addedAtSource ?? DEFAULT_LIBRARY_ADDED_AT_SOURCE,
       excludePatterns: dto.excludePatterns ?? [],
-      coverAspectRatio: dto.coverAspectRatio ?? (magazines ? MAGAZINE_LIBRARY_COVER_ASPECT_RATIO : DEFAULT_LIBRARY_COVER_ASPECT_RATIO),
+      coverAspectRatio: dto.coverAspectRatio ?? (periodical ? periodicalDefaults.coverAspectRatio : DEFAULT_LIBRARY_COVER_ASPECT_RATIO),
       readingThreshold: dto.readingThreshold ?? 0.25,
       markAsFinishedPercentComplete: dto.markAsFinishedPercentComplete ?? 98,
-      fileNamingPattern: dto.fileNamingPattern ?? (magazines ? DEFAULT_MAGAZINE_FILE_PATTERN : null),
+      fileNamingPattern: dto.fileNamingPattern ?? (periodical ? periodicalDefaults.fileNamingPattern : null),
       fileWriteEnabled: dto.fileWriteEnabled ?? false,
       fileWriteWriteCover: dto.fileWriteWriteCover ?? true,
       fileWriteEpubEnabled: dto.fileWriteEpubEnabled ?? true,
@@ -311,7 +325,7 @@ export class LibraryService {
       );
     }
     if (dto.contentType !== undefined && dto.contentType !== existing.contentType) {
-      throw new BadRequestException('Library content type cannot be changed after creation. Create a new library for magazines.');
+      throw new BadRequestException('Library content type cannot be changed after creation. Create a new library for the other kind.');
     }
 
     if (dto.name && dto.name !== existing.name) {

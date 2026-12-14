@@ -14,18 +14,21 @@ import {
 } from '@bookorbit/types';
 
 /** What the gap rules read about each issue of a magazine. */
-export type RunIssue = Pick<MagazineIssue, 'issueDate' | 'precision' | 'issueNumber' | 'issueVolume' | 'kind' | 'label'> & {
+export type RunIssue = Pick<
+  MagazineIssue,
+  'issueDate' | 'precision' | 'issueNumber' | 'issueVolume' | 'kind' | 'label' | 'issueEndDate' | 'issueNumberEnd'
+> & {
   seriesIndex: string | null;
 };
 
 /** Fewest dated issues a rhythm is read from. */
-const MIN_DATED_ISSUES = 4;
+export const MIN_DATED_ISSUES = 4;
 /** Steps on each side of a hole that say what rhythm the magazine keeps there. */
 const RHYTHM_WINDOW = 6;
 /** Times a step must repeat on one side of a hole before it counts as the rhythm there. */
 const MIN_RHYTHM_EVIDENCE = 3;
 /** A hole that would hold more issues than this reads as a renumbering or a long pause, not a gap. */
-const MAX_HOLE = 1000;
+export const MAX_HOLE = 1000;
 
 const DAY_MS = 86_400_000;
 const SEASON_MONTHS = [3, 6, 9, 12] as const;
@@ -33,7 +36,7 @@ const SEASON_MONTHS = [3, 6, 9, 12] as const;
 const PRECISIONS_COARSE_FIRST: readonly MagazineIssueDatePrecision[] = ['year', 'season', 'quarter', 'month', 'week', 'day'];
 
 type Unit = MagazineIssueDatePrecision;
-interface Rhythm {
+export interface Rhythm {
   unit: Unit;
   /** For a weekly dated by day: the weekday its issues come out on (0 is Monday), to name a missing one by its day. */
   weekday?: number;
@@ -59,12 +62,19 @@ export function possibleIssueGaps(issues: readonly RunIssue[]): MagazineIssueGap
   return { count: gaps.reduce((sum, gap) => sum + gap.count, 0), gaps: gaps.slice(0, MAGAZINE_ISSUE_GAP_LIMIT) };
 }
 
-function isOrderedByDate(issue: RunIssue): boolean {
+export function isOrderedByDate(issue: RunIssue): boolean {
   return issue.issueDate !== null && issue.precision !== null && issue.seriesIndex !== null && issue.seriesIndex === magazineIssueSortKey(issue);
 }
 
 function hasWholeNumber(value: string | null): value is string {
   return value !== null && /^\d+$/.test(value);
+}
+
+/** The numbers an issue fills: a double issue numbered "7-8" fills both, and what lies between. */
+function numbersFilled(issue: RunIssue, first: number): number[] {
+  const last = hasWholeNumber(issue.issueNumber) && hasWholeNumber(issue.issueNumberEnd ?? null) ? Number(issue.issueNumberEnd) : first;
+  const count = last > first && last - first <= MAX_HOLE ? last - first + 1 : 1;
+  return Array.from({ length: count }, (_, index) => first + index);
 }
 
 function numberGaps(issues: readonly RunIssue[]): MagazineIssueGap[] | null {
@@ -84,7 +94,7 @@ function numberGaps(issues: readonly RunIssue[]): MagazineIssueGap[] | null {
       };
       lines.set(volume ?? '', line);
     }
-    line.numbers.add(Number(tail ?? head));
+    for (const number of numbersFilled(issue, Number(tail ?? head))) line.numbers.add(number);
   }
   const numbered = [...lines].filter(([, line]) => line.numbers.size >= 2);
   if (numbered.length === 0) return null;
@@ -131,7 +141,7 @@ function dateGaps(issues: readonly RunIssue[]): MagazineIssueGap[] | null {
 }
 
 /** The unit the issues' rhythm is counted in: the precision most of them name, read for how they come out. */
-function rhythmOf(issues: readonly RunIssue[]): Rhythm {
+export function rhythmOf(issues: readonly RunIssue[]): Rhythm {
   const counts = new Map<MagazineIssueDatePrecision, number>();
   for (const issue of issues) counts.set(issue.precision!, (counts.get(issue.precision!) ?? 0) + 1);
   const most = Math.max(...counts.values());
@@ -156,7 +166,7 @@ function mostCommon(values: readonly number[]): number {
   return [...counts].reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0];
 }
 
-function dayNumber(isoDate: string): number {
+export function dayNumber(isoDate: string): number {
   const [year, month, day] = isoDate.split('-').map(Number);
   return Date.UTC(year!, month! - 1, day!) / DAY_MS;
 }
@@ -178,7 +188,7 @@ function slotOf(issue: RunIssue, unit: Unit): Slot | null {
     case 'month': {
       const start = year * 12 + month - 1;
       const span =
-        issue.precision === 'year' ? 12 : issue.precision === 'season' || issue.precision === 'quarter' ? 3 : magazineIssueMonthSpan(issue.label);
+        issue.precision === 'year' ? 12 : issue.precision === 'season' || issue.precision === 'quarter' ? 3 : magazineIssueMonthSpan(issue);
       return { start, end: start + span - 1 };
     }
     case 'season':
@@ -267,7 +277,7 @@ function pad(value: number): string {
 }
 
 /** Missing slots of one hole as stretches that each stay within a year. */
-function stretchesByYear(missing: readonly number[], rhythm: Rhythm): MagazineIssueGap[] {
+export function stretchesByYear(missing: readonly number[], rhythm: Rhythm): MagazineIssueGap[] {
   const byYear: Array<{ year: number; slots: number[] }> = [];
   for (const slot of missing) {
     const year = slotYear(slot, rhythm);
@@ -285,7 +295,9 @@ function yearNumberGaps(issues: readonly RunIssue[]): MagazineIssueGap[] {
   for (const issue of issues) {
     if (!hasWholeNumber(issue.issueNumber)) continue;
     const year = Number(issue.issueDate!.slice(0, 4));
-    years.set(year, (years.get(year) ?? new Set()).add(Number(issue.issueNumber)));
+    const numbers = years.get(year) ?? new Set<number>();
+    for (const number of numbersFilled(issue, Number(issue.issueNumber))) numbers.add(number);
+    years.set(year, numbers);
   }
   const label = (year: number, number: number) =>
     magazineIssueLabel({ issueDate: `${year}-01-01`, precision: 'year', issueNumber: String(number), issueVolume: null })!;

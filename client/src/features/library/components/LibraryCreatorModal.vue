@@ -25,7 +25,15 @@ import {
   Users,
   X,
 } from '@lucide/vue'
-import { isReadAlongFormatKey, type CoverAspectRatio, type Library, type LibraryContentType, type OrganizationMode } from '@bookorbit/types'
+import {
+  isPeriodicalLibrary,
+  isReadAlongFormatKey,
+  type CoverAspectRatio,
+  type Library,
+  type LibraryContentType,
+  type OrganizationMode,
+  type PeriodicalLibraryContentType,
+} from '@bookorbit/types'
 import AppIcon from '@/components/AppIcon.vue'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useModal } from '@/composables/useModal'
@@ -166,6 +174,7 @@ function summaryFor(id: LibraryCreatorSectionId): string {
       if (!form.name.trim()) return t('library.creator.summary.needsName')
       if (!form.icon?.trim()) return t('library.creator.summary.needsIcon')
       if (form.contentType === 'magazines') return t('library.creator.summary.detailsMagazines', { name: form.name })
+      if (form.contentType === 'newspapers') return t('library.creator.summary.detailsNewspapers', { name: form.name })
       return form.coverAspectRatio === '1/1'
         ? t('library.creator.summary.detailsSquare', { name: form.name })
         : t('library.creator.summary.detailsPortrait', { name: form.name })
@@ -258,19 +267,33 @@ const displayedError = computed(() => {
 
 const createHint = computed(() => (requiredSetupValid.value ? t('library.creator.sheet.readyHint') : t('library.creator.sheet.needsHint')))
 
-// Magazine libraries always keep one issue per file.
-const organizationModeLocked = computed(() => !creating.value || form.contentType === 'magazines')
+// Magazine and newspaper libraries always keep one issue per file.
+const periodical = computed(() => isPeriodicalLibrary(form.contentType))
+const organizationModeLocked = computed(() => !creating.value || periodical.value)
+
+/** What a new library of each kind starts with: a magazine cover is wider than a book's, a front page is not. */
+const PERIODICAL_STARTING_LOOK: Record<PeriodicalLibraryContentType, { icon: string; coverAspectRatio: CoverAspectRatio }> = {
+  magazines: { icon: 'Newspaper', coverAspectRatio: '3/4' },
+  newspapers: { icon: 'ScrollText', coverAspectRatio: '2/3' },
+}
 
 function handleContentTypeUpdate(value: LibraryContentType) {
+  const iconWasStarting = Object.values(PERIODICAL_STARTING_LOOK).some((look) => look.icon === form.icon)
   form.contentType = value
-  if (value === 'magazines') {
+  if (isPeriodicalLibrary(value)) {
+    const look = PERIODICAL_STARTING_LOOK[value]
     form.organizationMode = 'book_per_file'
-    form.coverAspectRatio = '3/4'
-    if (!form.icon) form.icon = 'Newspaper'
+    form.coverAspectRatio = look.coverAspectRatio
+    if (!form.icon || iconWasStarting) form.icon = look.icon
   } else if (form.coverAspectRatio === '3/4') {
     form.coverAspectRatio = '2/3'
   }
 }
+
+const organizationModeLockedNote = computed(() => {
+  if (!creating.value || !periodical.value) return null
+  return t(form.contentType === 'newspapers' ? 'library.creator.scanner.mode.newspapersNote' : 'library.creator.scanner.mode.magazinesNote')
+})
 
 const sectionProps = computed(() => ({
   details: {
@@ -289,12 +312,13 @@ const sectionProps = computed(() => ({
     libraryId: editingLibraryId.value,
     organizationMode: form.organizationMode,
     organizationModeLocked: organizationModeLocked.value,
-    magazines: form.contentType === 'magazines',
+    magazines: periodical.value,
+    newspapers: form.contentType === 'newspapers',
   },
   scanner: {
     organizationMode: form.organizationMode,
     organizationModeLocked: organizationModeLocked.value,
-    organizationModeLockedNote: creating.value && form.contentType === 'magazines' ? t('library.creator.scanner.mode.magazinesNote') : null,
+    organizationModeLockedNote: organizationModeLockedNote.value,
     allowedFormats: form.allowedFormats,
     addedAtSource: form.addedAtSource,
     canRecomputeAddedAt: !creating.value,
@@ -331,7 +355,8 @@ const sectionProps = computed(() => ({
   fileWrite: {
     fileRenameEnabled: form.fileRenameEnabled,
     readOnly: form.readOnly,
-    magazines: form.contentType === 'magazines',
+    magazines: periodical.value,
+    newspapers: form.contentType === 'newspapers',
     fileWriteEnabled: form.fileWriteEnabled,
     fileWriteWriteCover: form.fileWriteWriteCover,
     fileWriteEpubEnabled: form.fileWriteEpubEnabled,

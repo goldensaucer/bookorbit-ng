@@ -1,8 +1,30 @@
 import type { BookCard } from "./book";
 import type { BulkRunStatus } from "./bulk-runs";
 
-export const LIBRARY_CONTENT_TYPES = ["books", "magazines"] as const;
+export const LIBRARY_CONTENT_TYPES = ["books", "magazines", "newspapers"] as const;
 export type LibraryContentType = (typeof LIBRARY_CONTENT_TYPES)[number];
+
+/** Libraries whose every file is a dated issue of a title. What the two kinds share hangs off this list. */
+export const PERIODICAL_LIBRARY_CONTENT_TYPES = ["magazines", "newspapers"] as const satisfies readonly LibraryContentType[];
+export type PeriodicalLibraryContentType = (typeof PERIODICAL_LIBRARY_CONTENT_TYPES)[number];
+
+export const PERIODICAL_KINDS = ["magazine", "newspaper"] as const;
+export type PeriodicalKind = (typeof PERIODICAL_KINDS)[number];
+
+const PERIODICAL_KIND_BY_CONTENT_TYPE: Readonly<Record<PeriodicalLibraryContentType, PeriodicalKind>> = {
+  magazines: "magazine",
+  newspapers: "newspaper",
+};
+
+/** Whether a library's files are issues: a magazine library or a newspaper library. */
+export function isPeriodicalLibrary(contentType: LibraryContentType | null | undefined): contentType is PeriodicalLibraryContentType {
+  return contentType != null && (PERIODICAL_LIBRARY_CONTENT_TYPES as readonly string[]).includes(contentType);
+}
+
+/** The kind of title a library holds, for where a newspaper differs from a magazine. Null for a book library. */
+export function periodicalKindOf(contentType: LibraryContentType | null | undefined): PeriodicalKind | null {
+  return isPeriodicalLibrary(contentType) ? PERIODICAL_KIND_BY_CONTENT_TYPE[contentType] : null;
+}
 
 export const MAGAZINE_ISSUE_KINDS = ["regular", "special", "annual", "compilation", "supplement"] as const;
 export type MagazineIssueKind = (typeof MAGAZINE_ISSUE_KINDS)[number];
@@ -24,6 +46,18 @@ export interface MagazineIssue {
   kind: MagazineIssueKind;
   label: string | null;
   source: MagazineMetadataSource;
+  /**
+   * Where a double issue ends: its last day at day precision, or the first day of its last month at
+   * month precision ("November-December" ends on 1 December). Absent or null for a single issue.
+   */
+  issueEndDate?: string | null;
+  /** The second number of a double issue: 8 for "7-8". Absent or null for a single issue. */
+  issueNumberEnd?: string | null;
+  /**
+   * Which of a day's files this is: a newspaper's edition ("Evening", "Scotland") or the section or
+   * supplement it holds ("Sport"). Absent or null for the paper itself, and for every magazine issue.
+   */
+  issueEdition?: string | null;
 }
 
 const ISSUE_KIND_FILE_WORDS: Record<MagazineIssueKind, string | null> = {
@@ -64,6 +98,49 @@ const SEASON_WORD = /^(?:spring|summer|autumn|fall|winter)$/i;
 const QUARTER_START_MONTHS: readonly number[] = [1, 4, 7, 10];
 
 export const MAGAZINE_ISSUE_LABEL_MAX_LENGTH = 100;
+export const MAGAZINE_ISSUE_EDITION_MAX_LENGTH = 60;
+/** An edition is written into file names, so it holds letters and digits with plain punctuation, and at least one letter. */
+export const MAGAZINE_ISSUE_EDITION_PATTERN = /^(?=.*\p{L})[\p{L}\p{N}][\p{L}\p{N} &'.,+-]*$/u;
+/** What sits between an issue's date and numbers and its edition in a label: "8 November 2025 · Sport". */
+export const MAGAZINE_ISSUE_EDITION_SEPARATOR = " · ";
+
+/**
+ * Words that make a newspaper file a section or pull-out of the day's paper and not an edition of it.
+ * "Sport" and "Weekend Magazine" are supplements; "Evening" and "Scotland" are editions.
+ */
+const NEWSPAPER_SUPPLEMENT_WORDS: ReadonlySet<string> = new Set([
+  "sport",
+  "sports",
+  "business",
+  "money",
+  "finance",
+  "review",
+  "travel",
+  "culture",
+  "arts",
+  "magazine",
+  "puzzles",
+  "property",
+  "motoring",
+  "supplement",
+  "section",
+  "pullout",
+]);
+
+/** Whether a file named by this edition already reads back as its kind, so the kind's word is not added: "Sport", "Christmas Special". */
+function editionSaysKind(edition: string | null, kind: MagazineIssueKind, kindWord: string): boolean {
+  if (!edition) return false;
+  return (kind === "supplement" && isNewspaperSupplementName(edition)) || edition.toLowerCase().includes(kindWord.toLowerCase());
+}
+
+/** Whether an edition's words name a section or supplement, which makes its file a supplement. */
+export function isNewspaperSupplementName(edition: string | null | undefined): boolean {
+  if (!edition) return false;
+  return edition
+    .toLowerCase()
+    .split(/[^\p{L}]+/u)
+    .some((word) => NEWSPAPER_SUPPLEMENT_WORDS.has(word));
+}
 /** Issue and volume numbers are whole numbers, so they can order issues that carry no date. */
 export const MAGAZINE_ISSUE_NUMBER_PATTERN = /^\d{1,9}$/;
 
@@ -75,6 +152,9 @@ export interface MagazineIssueInput {
   issueVolume: string | null;
   kind: MagazineIssueKind;
   label: string | null;
+  issueEndDate?: string | null;
+  issueNumberEnd?: string | null;
+  issueEdition?: string | null;
 }
 
 /**
@@ -105,17 +185,58 @@ export function isMagazineIssuePeriodStart(issueDate: string, precision: Magazin
   }
 }
 
-/** "Vol. 5 No. 3", "#142" or "Vol. 5": how an issue's numbers read after its date. */
-export function magazineIssueNumberLabel(issueNumber: string | null, issueVolume: string | null): string | null {
-  if (issueVolume && issueNumber) return `Vol. ${issueVolume} No. ${issueNumber}`;
-  if (issueNumber) return `#${issueNumber}`;
+/**
+ * Whether `endDate` ends a double issue that starts on `issueDate`: a later day for an issue dated to
+ * the day, the first day of a later month for one dated to the month. No other precision has an end.
+ */
+export function isMagazineIssueEnd(issueDate: string, precision: MagazineIssueDatePrecision, endDate: string): boolean {
+  if (precision !== "day" && precision !== "month") return false;
+  return isMagazineIssuePeriodStart(issueDate, precision) && isMagazineIssuePeriodStart(endDate, precision) && endDate > issueDate;
+}
+
+/** Whether `numberEnd` is the second number of a double issue numbered `issueNumber`: a whole number after it. */
+export function isMagazineIssueNumberEnd(issueNumber: string | null, numberEnd: string): boolean {
+  if (!issueNumber || !MAGAZINE_ISSUE_NUMBER_PATTERN.test(issueNumber) || !MAGAZINE_ISSUE_NUMBER_PATTERN.test(numberEnd)) return false;
+  return Number(numberEnd) > Number(issueNumber);
+}
+
+/** "Vol. 5 No. 3", "#142", "#7-8" or "Vol. 5": how an issue's numbers read after its date. */
+export function magazineIssueNumberLabel(
+  issueNumber: string | null,
+  issueVolume: string | null,
+  issueNumberEnd: string | null = null,
+): string | null {
+  const number = issueNumber && issueNumberEnd ? `${issueNumber}-${issueNumberEnd}` : issueNumber;
+  if (issueVolume && number) return `Vol. ${issueVolume} No. ${number}`;
+  if (number) return `#${number}`;
   if (issueVolume) return `Vol. ${issueVolume}`;
   return null;
 }
 
-/** "15 March 2024", "Week 12, 2024", "March 2024", "Spring 2024", "Winter 2023-24", "Q2 2024" or "2024". */
-export function magazineIssueDateLabel(issueDate: string | null, precision: MagazineIssueDatePrecision | null): string | null {
+/** "November-December 2026", "December-January 2024-25", "8-14 November 2025" or "29 November-5 December 2025". */
+function doubleIssueDateLabel(issueDate: string, precision: "day" | "month", endDate: string): string {
+  const [year, month, day] = issueDate.split("-").map(Number);
+  const [endYear, endMonth, endDay] = endDate.split("-").map(Number);
+  const from = MONTH_NAMES[month - 1];
+  const to = MONTH_NAMES[endMonth - 1];
+  if (precision === "month") return `${from}-${to} ${year}${endYear === year ? "" : `-${String(endYear % 100).padStart(2, "0")}`}`;
+  if (endYear !== year) return `${day} ${from} ${year}-${endDay} ${to} ${endYear}`;
+  return endMonth === month ? `${day}-${endDay} ${from} ${year}` : `${day} ${from}-${endDay} ${to} ${year}`;
+}
+
+/**
+ * "15 March 2024", "Week 12, 2024", "March 2024", "Spring 2024", "Winter 2023-24", "Q2 2024" or "2024".
+ * With the end of a double issue: "November-December 2026" or "8-14 November 2025".
+ */
+export function magazineIssueDateLabel(
+  issueDate: string | null,
+  precision: MagazineIssueDatePrecision | null,
+  issueEndDate: string | null = null,
+): string | null {
   if (!issueDate || !precision || !isMagazineIssuePeriodStart(issueDate, precision)) return null;
+  if (issueEndDate && (precision === "day" || precision === "month") && isMagazineIssueEnd(issueDate, precision, issueEndDate)) {
+    return doubleIssueDateLabel(issueDate, precision, issueEndDate);
+  }
   const [year, month, day] = issueDate.split("-").map(Number);
   switch (precision) {
     case "day":
@@ -172,32 +293,67 @@ export function isMagazineIssueOrderedByNumber(seriesIndex: string | null | unde
   return key !== null && key === (seriesIndex ?? null);
 }
 
-/** The label an issue's facts give, the way a scan writes it: its date, then its numbers ("June 2024 #142"). */
-export function magazineIssueLabel(issue: Pick<MagazineIssue, "issueDate" | "precision" | "issueNumber" | "issueVolume">): string | null {
-  const parts = [magazineIssueDateLabel(issue.issueDate, issue.precision), magazineIssueNumberLabel(issue.issueNumber, issue.issueVolume)];
-  return parts.filter(Boolean).join(" ") || null;
+/**
+ * The label an issue's facts give, the way a scan writes it: its date, then its numbers ("June 2024 #142"),
+ * then the edition of a newspaper file ("8 November 2025 · Sport").
+ */
+export function magazineIssueLabel(
+  issue: Pick<MagazineIssue, "issueDate" | "precision" | "issueNumber" | "issueVolume" | "issueEndDate" | "issueNumberEnd" | "issueEdition">,
+): string | null {
+  const parts = [
+    magazineIssueDateLabel(issue.issueDate, issue.precision, issue.issueEndDate ?? null),
+    magazineIssueNumberLabel(issue.issueNumber, issue.issueVolume, issue.issueNumberEnd ?? null),
+  ];
+  const facts = parts.filter(Boolean).join(" ");
+  return [facts, issue.issueEdition].filter(Boolean).join(MAGAZINE_ISSUE_EDITION_SEPARATOR) || null;
+}
+
+type IssueOrderFacts = Pick<MagazineIssue, "issueNumber" | "issueVolume"> & Partial<Pick<MagazineIssue, "source">>;
+
+/** Whether a file name may carry the issue's date: not when its run orders it by number (see `formatMagazineIssueKey`). */
+function dateOrdersIssue(issue: IssueOrderFacts, options: { orderedByNumber?: boolean }): boolean {
+  const orderedByNumber = options.orderedByNumber ?? issue.source === "embedded";
+  return !orderedByNumber || (!issue.issueNumber && !issue.issueVolume);
+}
+
+/**
+ * The month folder an issue is filed under, `11`, for an issue dated to a day or a month; null for any
+ * other. A daily fills a year folder with 300 files, so a newspaper library files by month below the year.
+ * Left out, like the date in `formatMagazineIssueKey`, when the issue's run orders it by number.
+ */
+export function formatMagazineIssueMonth(
+  issue: Pick<MagazineIssue, "issueDate" | "precision"> & IssueOrderFacts,
+  options: { orderedByNumber?: boolean } = {},
+): string | null {
+  if (!issue.issueDate || (issue.precision !== "day" && issue.precision !== "month") || !dateOrdersIssue(issue, options)) return null;
+  return issue.issueDate.slice(5, 7);
 }
 
 /**
  * The issue as a file name part: sorts by date in a file browser and reads back to the same issue,
  * so renaming never changes what a later scan finds (`2024-03`, `2026-11 November-December`,
- * `2023-12 Winter`, `2024 Q2`, `2024-W12`, `2024 #25`, `2024 Special`). The date stays out when its
- * run orders the issue by number (`orderedByNumber`, else when the date was found inside the file):
- * a date in the name would take over the order on the next scan.
+ * `2025-11-08 to 2025-11-14`, `2023-12 Winter`, `2024 Q2`, `2024-W12`, `2024 #25`, `2024 #7-8`,
+ * `2024 Special`, and `2025-11-08 Sport` for a newspaper's edition). The date stays out when its run
+ * orders the issue by number (`orderedByNumber`, else when the date was found inside the file): a date
+ * in the name would take over the order on the next scan.
  */
 export function formatMagazineIssueKey(
-  issue: Pick<MagazineIssue, "issueDate" | "precision" | "issueNumber" | "issueVolume" | "kind" | "label"> & Partial<Pick<MagazineIssue, "source">>,
+  issue: Pick<
+    MagazineIssue,
+    "issueDate" | "precision" | "issueNumber" | "issueVolume" | "kind" | "label" | "issueEndDate" | "issueNumberEnd" | "issueEdition"
+  > &
+    Partial<Pick<MagazineIssue, "source">>,
   options: { orderedByNumber?: boolean } = {},
 ): string | null {
   const parts: string[] = [];
-  const orderedByNumber = options.orderedByNumber ?? issue.source === "embedded";
-  const dateOrdersIssue = !orderedByNumber || (!issue.issueNumber && !issue.issueVolume);
-  if (issue.issueDate && issue.precision && dateOrdersIssue) {
+  if (issue.issueDate && issue.precision && dateOrdersIssue(issue, options)) {
     const [year, month] = issue.issueDate.split("-");
-    const qualifier = issue.label?.split(" ")[0] ?? "";
+    const end = issue.issueEndDate && isMagazineIssueEnd(issue.issueDate, issue.precision, issue.issueEndDate) ? issue.issueEndDate : null;
+    // An issue stored before the end of a double issue was kept has its range in its label only.
+    const qualifier = (end ? magazineIssueDateLabel(issue.issueDate, issue.precision, end) : issue.label)?.split(" ")[0] ?? "";
     switch (issue.precision) {
       case "day":
-        parts.push(issue.issueDate);
+        parts.push(end ? `${issue.issueDate} to ${end}` : issue.issueDate);
         break;
       case "week": {
         const { year: weekYear, week } = isoWeekOf(issue.issueDate);
@@ -219,11 +375,12 @@ export function formatMagazineIssueKey(
         break;
     }
   }
-  if (issue.issueVolume && issue.issueNumber) parts.push(`Vol. ${issue.issueVolume} No. ${issue.issueNumber}`);
-  else if (issue.issueNumber) parts.push(`#${issue.issueNumber}`);
-  else if (issue.issueVolume) parts.push(`Vol. ${issue.issueVolume}`);
+  const numbers = magazineIssueNumberLabel(issue.issueNumber, issue.issueVolume, issue.issueNumberEnd ?? null);
+  if (numbers) parts.push(numbers);
+  const edition = issue.issueEdition || null;
+  if (edition) parts.push(edition);
   const kindWord = ISSUE_KIND_FILE_WORDS[issue.kind];
-  if (kindWord) parts.push(kindWord);
+  if (kindWord && !editionSaysKind(edition, issue.kind, kindWord)) parts.push(kindWord);
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
@@ -327,6 +484,10 @@ export interface MagazineIssueParse {
   kind: MagazineIssueKind;
   /** What the UI shows, such as "March 2024", "November-December 2026" or "June 2024 #142". */
   label: string | null;
+  issueEndDate?: string | null;
+  issueNumberEnd?: string | null;
+  /** A newspaper file's edition or supplement, from the words after its date. */
+  issueEdition?: string | null;
   /**
    * The value stored as the series index so every existing series ordering sorts issues by date:
    * `YYYY.MMDD` for dated issues, the issue number when there is no date.
@@ -367,8 +528,66 @@ export function issueYearRuns(years: readonly (number | null)[]): IssueYearRun[]
   return runs;
 }
 
-/** How many months an issue's label covers: 2 for "September-October 1988", else 1. */
-export function magazineIssueMonthSpan(label: string | null): number {
+/** How many issues of a title are dated in one month. */
+export interface IssueMonthCount {
+  year: number;
+  /** 1 to 12. */
+  month: number;
+  count: number;
+}
+
+/** A title's issues counted by month over its whole run, oldest month first, with those that name no date. */
+export interface IssueMonths {
+  months: IssueMonthCount[];
+  undated: number;
+}
+
+/** The stretch of a title's run that one page of a newspaper lists: a month as `2025-11`, or its undated issues. */
+export type IssuePeriod = string;
+export const ISSUE_PERIOD_UNDATED = "undated";
+export const ISSUE_PERIOD_PATTERN = /^(?:(?:18|19|20|21)\d{2}-(?:0[1-9]|1[0-2])|undated)$/;
+
+/**
+ * A newspaper title with more issues than this lists one month at a time. A shorter one, such as a
+ * handful of kept front pages spread over decades, lists whole under year headings like a magazine.
+ */
+export const NEWSPAPER_MONTH_PAGING_MIN_ISSUES = 120;
+
+export function issuePeriodOf(year: number, month: number): IssuePeriod {
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+
+/** The year and month a period names; null for the undated period and for anything that is no period. */
+export function issuePeriodMonth(period: IssuePeriod | null | undefined): { year: number; month: number } | null {
+  if (!period || period === ISSUE_PERIOD_UNDATED || !ISSUE_PERIOD_PATTERN.test(period)) return null;
+  return { year: Number(period.slice(0, 4)), month: Number(period.slice(5, 7)) };
+}
+
+/** The periods that hold issues, oldest first, the undated ones last. */
+export function issuePeriods(issueMonths: IssueMonths): IssuePeriod[] {
+  const periods = issueMonths.months.filter(({ count }) => count > 0).map(({ year, month }) => issuePeriodOf(year, month));
+  return issueMonths.undated > 0 ? [...periods, ISSUE_PERIOD_UNDATED] : periods;
+}
+
+/** The period a title's page opens on: its latest month, or its first when it lists oldest first. Null for no issues. */
+export function openingIssuePeriod(issueMonths: IssueMonths, order: "asc" | "desc"): IssuePeriod | null {
+  const dated = issueMonths.months.filter(({ count }) => count > 0);
+  const month = order === "asc" ? dated[0] : dated.at(-1);
+  if (month) return issuePeriodOf(month.year, month.month);
+  return issueMonths.undated > 0 ? ISSUE_PERIOD_UNDATED : null;
+}
+
+/**
+ * How many months an issue dated to the month covers: 2 for September-October 1988, else 1. From the
+ * end of a double issue when it is stored, else from a label that names two months.
+ */
+export function magazineIssueMonthSpan(issue: Pick<MagazineIssue, "issueDate" | "precision" | "label" | "issueEndDate">): number {
+  const { issueDate, issueEndDate, label } = issue;
+  if (issueDate && issueEndDate && issue.precision === "month" && isMagazineIssueEnd(issueDate, "month", issueEndDate)) {
+    const [year, month] = issueDate.split("-").map(Number);
+    const [endYear, endMonth] = issueEndDate.split("-").map(Number);
+    return (endYear - year) * 12 + endMonth - month + 1;
+  }
   const range = label?.match(/^([A-Z][a-z]+)-([A-Z][a-z]+) \d{4}\b/);
   const names: readonly string[] = MONTH_NAMES;
   const from = range ? names.indexOf(range[1]!) : -1;

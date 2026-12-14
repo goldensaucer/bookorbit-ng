@@ -55,6 +55,13 @@ describe('Magazine issue edits (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     return (response.json() as SeriesBooksPage).items.map((item) => item.magazineIssue?.label);
   }
 
+  /** A name ending in digits could itself read as a date or an issue number. */
+  function lettersOnly(): string {
+    return randomUUID()
+      .slice(0, 8)
+      .replace(/\d/g, (digit) => 'ghijklmnop'.charAt(Number(digit)));
+  }
+
   it('keeps an issue edited by hand through a rescan of its changed file, in its new place, until it is reset to its file', async () => {
     const library = await createLibraryWithFolder(ctx, { name: `magazines-edit-${randomUUID()}` });
     await ctx.db.update(schema.libraries).set({ contentType: 'magazines' }).where(eq(schema.libraries.id, library.libraryId));
@@ -109,6 +116,85 @@ describe('Magazine issue edits (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       magazineIssue: { label: 'March 2024', kind: 'regular', source: 'path' },
     });
     expect(await issueOrder(seriesId)).toEqual(['March 2024', 'May 2024']);
+  });
+
+  it('stores both halves of a double issue, read from its file name or set by hand', async () => {
+    const library = await createLibraryWithFolder(ctx, { name: `magazines-double-${randomUUID()}` });
+    await ctx.db.update(schema.libraries).set({ contentType: 'magazines' }).where(eq(schema.libraries.id, library.libraryId));
+    const magazine = `Double Monthly ${lettersOnly()}`;
+    const path = join(magazine, `${magazine} - Nov-Dec 2026.pdf`);
+    await createPdfFixture(library.folderPath, path, 'Layout 1');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const { bookId } = await locateBookFileByRelPath(ctx, library.libraryId, path);
+    expect(await detail(bookId)).toMatchObject({
+      title: `${magazine} - November-December 2026`,
+      seriesIndex: '2026.1100',
+      magazineIssue: { issueDate: '2026-11-01', issueEndDate: '2026-12-01', issueNumberEnd: null, label: 'November-December 2026', source: 'path' },
+    });
+    const week: MagazineIssueInput = {
+      issueDate: '2025-11-08',
+      precision: 'day',
+      issueEndDate: '2025-11-14',
+      issueNumber: '7',
+      issueNumberEnd: '8',
+      issueVolume: null,
+      kind: 'regular',
+      label: null,
+    };
+    const save = (payload: MagazineIssueInput) =>
+      ctx.app.inject({ method: 'PUT', url: `/api/v1/books/${bookId}/magazine-issue`, headers: authHeader(ctx.adminToken), payload });
+
+    const edited = await save(week);
+
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json()).toMatchObject({
+      title: `${magazine} - 8-14 November 2025 #7-8`,
+      magazineIssue: { issueEndDate: '2025-11-14', issueNumber: '7', issueNumberEnd: '8', label: '8-14 November 2025 #7-8', source: 'manual' },
+    });
+    expect((await save({ ...week, issueEndDate: '2025-11-01' })).statusCode).toBe(400);
+    expect((await save({ ...week, issueNumberEnd: '7' })).statusCode).toBe(400);
+    expect((await detail(bookId)).magazineIssue).toMatchObject({ issueEndDate: '2025-11-14', issueNumberEnd: '8' });
+  });
+
+  it("reads a magazine's earlier issues again once later files prove what its names mean, leaving one edited by hand", async () => {
+    const library = await createLibraryWithFolder(ctx, { name: `magazines-proof-${randomUUID()}` });
+    await ctx.db.update(schema.libraries).set({ contentType: 'magazines' }).where(eq(schema.libraries.id, library.libraryId));
+    const magazine = `Proof Weekly ${lettersOnly()}`;
+    const issuePath = (name: string) => join(magazine, `${magazine} ${name}.pdf`);
+    await createPdfFixture(library.folderPath, issuePath('2024-03'), 'Layout 1');
+    await createPdfFixture(library.folderPath, issuePath('2024-05'), 'Layout 1');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const third = await locateBookFileByRelPath(ctx, library.libraryId, issuePath('2024-03'));
+    const fifth = await locateBookFileByRelPath(ctx, library.libraryId, issuePath('2024-05'));
+    expect(await detail(third.bookId)).toMatchObject({ seriesIndex: '2024.0300', magazineIssue: { label: 'March 2024', issueNumber: null } });
+    const june: MagazineIssueInput = {
+      issueDate: '2024-06-01',
+      precision: 'month',
+      issueNumber: null,
+      issueVolume: null,
+      kind: 'regular',
+      label: null,
+    };
+    const edited = await ctx.app.inject({
+      method: 'PUT',
+      url: `/api/v1/books/${fifth.bookId}/magazine-issue`,
+      headers: authHeader(ctx.adminToken),
+      payload: june,
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+
+    await createPdfFixture(library.folderPath, issuePath('2024-13'), 'Layout 1');
+    await createPdfFixture(library.folderPath, issuePath('2024-14'), 'Layout 1');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+
+    const thirteenth = await locateBookFileByRelPath(ctx, library.libraryId, issuePath('2024-13'));
+    expect(await detail(thirteenth.bookId)).toMatchObject({ seriesIndex: '2024.0013', magazineIssue: { label: '2024 #13', issueNumber: '13' } });
+    expect(await detail(third.bookId)).toMatchObject({
+      title: `${magazine} - 2024 #3`,
+      seriesIndex: '2024.0003',
+      magazineIssue: { label: '2024 #3', issueNumber: '3', precision: 'year', source: 'path' },
+    });
+    expect(await detail(fifth.bookId)).toMatchObject({ seriesIndex: '2024.0600', magazineIssue: { label: 'June 2024', source: 'manual' } });
   });
 
   it('reads an issue cover only for people who may edit it, and only once the server has it on', async () => {
