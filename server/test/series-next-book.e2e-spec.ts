@@ -153,6 +153,7 @@ describe('Series next readable book (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
         seriesIndex: '9',
         seriesUnit: null,
         seriesVolumeIndex: null,
+        issueLabel: null,
       },
     });
   });
@@ -170,6 +171,7 @@ describe('Series next readable book (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, ()
         seriesIndex: '10',
         seriesUnit: null,
         seriesVolumeIndex: null,
+        issueLabel: null,
       },
     });
   });
