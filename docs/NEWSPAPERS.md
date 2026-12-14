@@ -64,9 +64,11 @@ So the reader already reads a day wherever a name gives one. The newspaper layer
    - only one order makes a real day (`871104` has no day 87), or
    - the title's other six-digit names settle the order. A name only one order fits proves it for every name of the title, unless another name proves the opposite. Otherwise the order is the one under which the title's days read as a run while the other order's do not: at least four different days, usually no more than a month apart, three gaps in four close to the usual gap. Five names `251103` to `251107` are five days running of November 2025, or the 25th of November in five different years, so they are November 2025.
 
-   Names that leave the order open stay undated. Three names are too few. A monthly named by its first day can stay open however many names there are: `210101`, `210201` and so on are the first days of the months of 2021, or the 21st of each month of 2001, and nothing in the names says which. Such a title needs a year folder, a four-digit year, or one name that only one order fits. A six-digit run is left alone where it follows `No.`, `Nr`, `#`, `Issue` or `Vol`, where a year or a longer number stands in the same name, and where the name has more than one such run.
+   Names that leave the order open stay undated. Three names are too few. A monthly named by its first day can stay open however many names there are: `210101`, `210201` and so on are the first days of the months of 2021, or the 21st of each month of 2001, and nothing in the names says which. Such a title needs a year folder, a four-digit year, one name that only one order fits, or an answer from the person (below). A six-digit run is left alone where it follows `No.`, `Nr`, `#`, `Issue` or `Vol`, where a year or a longer number stands in the same name, and where the name has more than one such run.
 
    The order is settled for a title from the names in its folder each time the title is scanned, so files that were added before there were enough names get their day at the next scan, or from "Re-read issue details".
+
+   **The title's page asks** (built in phase 3). While a newspaper has undated files whose six digits read as two different days, its page shows a panel to someone who may edit it: how many such files there are, and one of them read both ways ("Which day is Ledger_210101.pdf?", then "1 January 2021, year first" and "21 January 2001, year last"). Choosing dates that one file as a hand edit (`POST /books/:id/magazine-issue/day-order`), and gives it the title a scan would have. Nothing else is stored: a hand-set day that is one of the two readings of its file's six digits is the title's answer, and the name reader takes it wherever the names themselves prove no order (a name only one order fits still wins). The title's other six-digit files are read again at once, and files added later read the same way. Taking the hand edit back (Reset in the issue editor), or moving its date off both readings, leaves the names open again: the files that followed are read again and lose their day, and the page asks once more.
 
    With the year last, day and month are settled like `08-11-2025`: the day first unless the title's names prove the month. A two-digit year is the latest year ending in those digits that is not in the future.
 
@@ -92,7 +94,7 @@ Proposal: **a newspaper's page lists one month at a time.**
 
 - The page opens on the title's latest month. Above the grid sits a row of years and, under it, the twelve months of the year in view, each with its issue count and dimmed when empty, with "Undated" at the end when there are any. Older and newer buttons step a month. Picking a year opens its latest month.
 - One request opens the page: `GET /series/:id/books?withIssueMonths=true` answers, for a newspaper, with `issueMonths` (a count per month over the whole run, grouped in SQL: twelve rows a year), the month it listed (`issuePeriod`) and that month's issues. Later requests name the month: `issuePeriod=2025-10`, or `undated`. A month has at most 31 days, so a month of four files a day is 124 cards; past 50 the existing paging continues inside the month.
-- The grid therefore never holds more than one month, a jump is one request, and "Edit series" reaches one month. A magazine's page is unchanged: it still lists the whole run under year headings, and never gets `issueMonths`.
+- The grid therefore never holds more than one month, and a jump is one request. "Edit metadata" still reaches the whole title (phase 3): the page asks for every issue's id in the listing's order (`GET /series/:id/book-ids`, ids and their libraries only, null past 20,000 issues) and opens the editor on the first issue of the month in view. Past 20,000 it steps through the month in view, as before. A magazine's page is unchanged: it still lists the whole run under year headings, and never gets `issueMonths`.
 - Sorting by title or date added sorts inside the month in view.
 
 The collapsed card and the Series browse card are shared with magazines and already rank in SQL and keep four and nine covers.
@@ -104,8 +106,9 @@ Editions (morning, evening, a regional one) and sections or supplements (Sport, 
 Built in the second phase, for newspaper libraries only. A magazine's name is read as before and never gets an edition.
 
 - **Stored** as a new column, `magazine_metadata.issue_edition` (`varchar(60)`, null, migration `0189_add_magazine_issue_edition`): the words after the date in a newspaper's file name as they are written, less the paper's own name (`Sport`, `Evening Edition`, `Late Edition`, `Scotland`, `Christmas Special`). More than ten words after the date are a headline, not an edition, and are not kept. It has to be a fact of its own and not part of the label, because a rename builds the file name from the facts: a label alone would be lost, and two files of one day would be renamed onto each other.
-- **Kind** says what the file is, with the kinds there are. It is `supplement` when the edition has a word from a short fixed list (sport, sports, business, money, finance, review, travel, culture, arts, magazine, puzzles, property, motoring, supplement, section, pullout). Otherwise it is what the magazine rules read from the name (`special` for a "Christmas Special"), which leaves `regular` for any other edition of the paper.
-- **Ordered** by day, then inside the day: the paper with no edition name, then named editions A to Z, then supplements A to Z. The series index has no room for this (its fraction is four digits by rule, D3), so it is a tie-break after the index, read from the stored kind and edition, in the title's listing and in the covers on the title's card. An issue with no edition is not moved by it, so a magazine's order is as it was.
+- **Kind** says what the file is, with the kinds there are. It is `supplement` when the edition has a word from a fixed list (`NEWSPAPER_SUPPLEMENT_WORDS`): in English sport, sports, business, money, finance, review, travel, culture, arts, magazine, puzzles, property, motoring, supplement, section and pullout, and since phase 3 the common section words of French, German, Spanish, Italian and Dutch (economie, cahier, Wirtschaft, Beilage, deportes, suplemento, cultura, bijlage and their like), compared without case or accents. Otherwise it is what the magazine rules read from the name (`special` for a "Christmas Special"), which leaves `regular` for any other edition of the paper.
+- **Learned from a hand edit** (phase 3). No list knows every section. When a person sets the kind of a file by hand, the title's other files whose names give the same edition (compared without case, accents or punctuation) take that kind, at once and when files are added later, whatever the word list says. Only their stored kind changes: they stay issues read from their names. Resetting the hand edit takes back what the title learned from it.
+- **Ordered** by day, then inside the day: the paper with no edition name, then named editions A to Z, then supplements A to Z. The series index has no room for this (its fraction is four digits by rule, D3), so it is a tie-break after the index, read from the stored kind and edition, wherever issues are put in series order: the title's listing and the covers on its card, and since phase 3 the "More Issues" shelf, the next issue a reader moves on to, OPDS feeds, and a library sorted by series index or collapsed by title. An issue with no edition is not moved by it, and only rows of a newspaper library look their issue up, so books and magazines keep the order and the cost they had.
 - **Labelled** "8 November 2025 · Sport". `{issue}` gives `2025-11-08 Sport`. The kind word joins the file name only when the edition does not say it already (`2025-11-08 Racing Supplement`, and `2025-11-08 Christmas Special` once, not twice). A file named this way reads back to the same day, kind and edition.
 - **Shown** as one card each (the user's choice, N3), beside the paper of its day. Under year headings a magazine's specials sit in a row of their own, "Specials and extras"; an issue with an edition stays in the run instead, so a day's supplement is not parted from its paper.
 
@@ -118,7 +121,8 @@ The magazine rules read a rhythm and name what breaks it. Run over a Monday to S
 Built in the second phase, for a newspaper whose issues come out more often than weekly (a weekly or monthly paper, a paper ordered by number and a title of fewer than four dated issues keep the magazine rules): the weekdays a title appears on are read from its own issues on both sides of each hole, before any day is named missing. The switch reads "Possible gaps" as for a magazine, with its own hint and its own caution under the count.
 
 - A hole is a run of days with no issue between two days that have one. On each side of it, a weekday counts as a publishing day when the title has an issue on at least half of that weekday's dates in the six weeks next to the hole. A side can say so only where those six weeks, cut to the title's own run, hold at least three dates of that weekday. Where both sides can say, both must agree, so a paper that added a Sunday edition shows no missing Sundays before the change; where only one side can say, that side decides; where neither can, the day is not named.
-- A missing day is named only on a publishing weekday. A Monday to Saturday paper has no missing Sundays. A day every paper skips (25 December, 1 January) cannot be known from one title's issues: it shows as a single missing day, a lead to check and never a fact.
+- A missing day is named only on a publishing weekday. A Monday to Saturday paper has no missing Sundays.
+- A day the paper skips every year (25 December, 1 January) is its habit, not a gap (phase 3). A calendar date is not named when it is missing from a short hole (three publishing days at most) in at least two years of the run, and the title has no issue on that date in any year. A run that has passed the date only once cannot tell it from a lost issue and names it, as a lead to check. A holiday that moves from year to year (Good Friday) is still named, and a long hole is never read as a habit.
 - A double issue fills every day it covers. Supplements and specials neither fill a day nor make a hole, as for magazines.
 - Counts stay bounded as now: one stretch per hole and year, 100 stretches listed, all counted, and a hole of more than 1,000 publishing days reads as a pause, not a gap.
 
@@ -148,12 +152,17 @@ The month folder needs one new rename token, `{issueMonth}` (`11`), set for an i
 2. Whether possible gaps for dailies (the weekday rule) are in the first phase. **Answered: left for phase 2.**
 3. Where a day's label carries its weekday. **Answered: on the paper's own page.**
 4. Whether a newspaper's supplement sits beside the paper of its day or in the "Specials and extras" row under its year. **Answered: beside its paper.**
+5. How six-digit names that stay open get their day: a question on the title's page, or a library setting. **Answered: the title's page asks, and no setting is added.**
+6. How sections outside the word list become supplements: more words, or learning from hand edits. **Answered: both, learning from the kind a person sets.**
+7. What to do with a day every paper skips. **Answered: learn it from the paper's own years.**
 
 ## Phases
 
 **Phase 1.** The `newspapers` content type (schema, migration, DTOs, the library editor and the New library preview); `isPeriodicalLibrary` in place of the shared comparisons; the newspaper reading defaults (N2.1); the month-at-a-time page (N2.2); the new library defaults (N2.6); wording; unit tests and an end-to-end scenario over a real scan; a scale check with a year or more of daily issues.
 
 **Phase 2 (built).** Editions and supplements (N2.3). Possible gaps by publishing weekday (N2.4). Six-digit dates settled from a title's other names (N2.1, item 5).
+
+**Phase 3 (built).** What phase 2 left open: one listing query on a paper's first open, "Edit metadata" for the whole title, the order inside a day everywhere issues are in series order, supplement words in five more languages and kinds learned from hand edits, days skipped every year, the question about six-digit names, and scan arrivals folded into their title's card. Three choices were the user's (N3, items 5 to 7).
 
 ## Scale check (2026-12-14)
 
@@ -181,7 +190,26 @@ So a month-paged page costs one request of about a tenth of a second wherever th
 
 In the running app, with the dev library grown to 637 files (two more files for 8 November, a late edition for 14 October with 15 October taken out, and a second paper of six files named `Post_251103.pdf` to `Post_251107.pdf` and `Post_251107 Sport.pdf`): the daily's page listed its month in 55 ms and answered Possible gaps in 30 ms, naming 15 October 2025 and no Sunday.
 
-## Built so far (phases 1 and 2, uncommitted)
+**After phase 3** the probe ran once more over the same 11,000 issues, with three requests added. Median of seven:
+
+| Request                                                          | Median | Before        |
+| ---------------------------------------------------------------- | ------ | ------------- |
+| Open the page: the latest month's issues and the count per month | 62 ms  | 110 to 129 ms |
+| Jump to a month (June 2010)                                      | 68 ms  | 77 to 107 ms  |
+| A later page inside a month                                      | 49 ms  | 89 ms         |
+| The same title listed whole: first page and year runs            | 182 ms | 221 to 240 ms |
+| The same title listed whole: page 100 of 220                     | 104 ms | 114 to 129 ms |
+| Possible gaps                                                    | 75 ms  | 70 to 117 ms  |
+| The Series browse list, first page                               | 191 ms | 190 ms        |
+| Every issue's id, for "Edit metadata" (11,000 ids, 110 kB)       | 95 ms  | new           |
+| The next issue after 15 June 2010                                | 19 ms  | new           |
+| Six-digit names left open (there are none)                       | 10 ms  | new           |
+
+The open is about half what it was: the listing runs once, and a newspaper's detail no longer reads its 11,000 member rows, which also lowers the floor of every later page (49 ms). The whole listing with its year runs is back under what it cost before the order inside a day was added (197 ms), since that order is now one guarded lookup per row and not two.
+
+In the running app, with the dev library grown to 643 files (two "Gardening" files for 6 and 8 November, and a third paper of four files named `Ledger_210101.pdf` to `Ledger_210401.pdf`): scanned with the library page open, the new paper arrived as one card that counted up (seen at 3 issues mid-scan, then 4), no card of a single issue appeared, and the daily's card read 588 when the scan ended. The new paper's page asked which day `Ledger_210101.pdf` is; choosing 1 January 2021 dated all four files and removed the question, and taking the edit back brought the question back for all four. Setting the kind of the 6 November "Gardening" to supplement by hand made the 8 November one a supplement, and the day then listed as the paper, Evening Edition, Business, Gardening, Sport, on the title's page, on the "More Issues" shelf and in the next issue lookups. "Edit metadata" from November 2025 opened the editor at 1 of 588.
+
+## Built so far (phases 1 to 3, committed)
 
 Phase 1:
 
@@ -196,11 +224,23 @@ Phase 2:
 - Six-digit names (`sixDigitNameOf`, `settleSixDigitOrder`), as N2.1 item 5 says.
 - Tests: `newspaper-issue-editions.test.ts`, `newspaper-six-digit-days.test.ts` and `newspaper-issue-gaps.test.ts` beside the code, three more scenarios in the end-to-end file, and client specs for the editor field, the gap panel's wording and the year sections.
 
+Phase 3:
+
+- A paper's first open: whether the series holds newspaper issues is asked first (one indexed lookup), so the page reads its months and lists once, where it listed twice. A newspaper's detail no longer reads a row per member: its issues count a file each, which is what the member rows gave (a date index is never a whole volume number).
+- "Edit metadata" for the whole title: `GET /series/:id/book-ids` and `seriesEditTarget` on the page.
+- The order inside a day in every series-ordered query (`sameDayIssueOrderBy`, a guarded lookup only newspaper rows pay), and in the next issue lookup, which now walks a day's files in order and no longer passes over them.
+- Hand edits teach a title (`HandEditedIssue`, read once per name reader through `MagazineMetadataRepository.findHandEdited`): the kind of an edition, and where the year sits in six-digit days. After a hand edit or its reset the title's files are read again (`ScannerService.followHandEditedIssue`), for ten seconds at most in the request and in the background past that, which the page then says.
+- The question about open six-digit names: `GET /magazine-issues/open-days`, `POST /books/:id/magazine-issue/day-order` (needs the edit metadata permission), and `OpenIssueDaysPanel` on a newspaper's page.
+- Days skipped every year (`datesSkippedEveryYear`), as N2.4 says.
+- Scan arrivals on a library page collapsed by title: a book of a title joins that title's card, which counts one more, and the first book of a new title becomes its one card (`foldScanBooks`). The scan's cards now carry their series id. A flat page is unchanged. This is shared with magazines and books in series, which had the same stream of single cards.
+- Tests: `newspaper-hand-edits.test.ts`, more cases in `newspaper-issue-gaps.test.ts`, `magazine-issue.service.test.ts` and `series.service.newspaper.test.ts`, three more scenarios and a longer one in the end-to-end file, and client specs for the panel, its composable, the edit target and the folding.
+
 ## Still open
 
-- The first open of a long paper runs the listing query twice. `findIssueGaps` and `findDetail` still read rows for the whole run.
-- "Edit metadata" on a month-paged paper reaches only the month in view.
-- The order inside a day holds in a title's listing and on its card. The "More Issues" shelf, OPDS and a library sorted by series index still break a day's tie by book id, and so does the next issue lookup, which can pass over a day's other files.
-- The words that make a supplement are a fixed English list. A section named otherwise reads as an edition of the paper until a person sets its kind in the issue editor.
-- A day every paper skips (25 December) is named as a possible gap. Six-digit names that leave their order open stay undated, with no prompt that asks the person which pair is the year.
-- While a scan adds files to a library page that is open, the new cards arrive one at a time and are not folded into their title's card until the page is loaded again. Seen during the first scan of the new library. That path was not changed here, and whether a magazine library does the same was not checked.
+- Possible gaps reads one row per issue of the run (date and kind, bounded at 20,000) each time the switch is on. The answer needs every date, so it was left; it takes 70 to 117 ms at 11,000 issues.
+- A file that loses its day (an answer about six digits taken back, or a proof that no longer holds at a re-read) keeps the title, sort position and published date that day gave it until it is dated again. Applying an issue sets book fields and never clears them, for magazines too, and that was not changed.
+- A holiday that moves (Good Friday, Easter Monday) is still named as a possible gap.
+- The supplement words cover six languages. A section in another language, or one named by a word outside the list, reads as an edition until a person sets the kind of one of its files.
+- A title learns from the latest 5,000 hand edits of its library, and a title is the files that share a folder scope, as for the name proof.
+- While a scan runs, a card that took arrivals keeps its covers and its place in the grid, and its count can be a few out if the page is reloaded mid-scan. The page loads again when the scan ends, which settles both.
+- After dates are accepted in the "Dates from covers" panel, the header's latest issue is not read again until the page is loaded (as before this work; the six-digit panel does read it again).
