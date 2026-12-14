@@ -1272,22 +1272,43 @@
     {
       "idx": 181,
       "version": "7",
-      "when": 1796636131258,
-      "tag": "0181_add_magazine_metadata",
+      "when": 1796716345768,
+      "tag": "0181_add_cawpile_ratings",
       "breakpoints": true
     },
     {
       "idx": 182,
       "version": "7",
-      "when": 1796720277346,
-      "tag": "0182_add_magazine_issue_suggestions",
+      "when": 1796946550445,
+      "tag": "0182_add_pdf_page_bookmarks",
       "breakpoints": true
     },
     {
       "idx": 183,
       "version": "7",
-      "when": 1797094988048,
-      "tag": "0183_add_discovery",
+      "when": 1797113134008,
+      "tag": "0183_version_koreader_chapter_extraction",
+      "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1797239227540,
+      "tag": "0184_add_magazine_metadata",
+      "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1797239227541,
+      "tag": "0185_add_magazine_issue_suggestions",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1797239227542,
+      "tag": "0186_add_discovery",
       "breakpoints": true
     }
   ]

@@ -94,6 +94,8 @@ export type ReadingAttempt = {
   /** This read's own stars; null when unrated. */
   rating: number | null;
   ratingExact?: number | null;
+  /** This read's own CAWPILE scores; null when it has none, absent from servers without `cawpile-ratings`. */
+  cawpile?: import("./cawpile").CawpileRating | null;
   totalSessions: number;
   totalSeconds: number;
   createdAt: string;
@@ -318,6 +320,9 @@ export type ReadAloudProgressSync = {
   koreaderDownloadAvailable: boolean;
 };
 
+/** Returned only for an opted-in book detail request when sync status requires a separate read. */
+export type BookDetailReadAloudSyncDeferral = { readAloudSyncDeferred?: true };
+
 export type BookFileWriteDisabledReason =
   "library_disabled" | "no_primary_file" | "format_not_supported" | "format_disabled" | "file_exceeds_size_limit";
 
@@ -369,6 +374,8 @@ export type BookDetail = {
   rating: number | null;
   /** Fractional personal rating when present. Fall back to rating. */
   ratingExact?: number | null;
+  /** The caller's CAWPILE scores beside `rating`; null when none, absent from servers without `cawpile-ratings`. */
+  cawpile?: import("./cawpile").CawpileRating | null;
   personalNote: string | null;
   personalNoteUpdatedAt: string | null;
   communityRatings: BookCommunityRating[];

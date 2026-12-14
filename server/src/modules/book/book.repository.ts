@@ -2,11 +2,12 @@ import { patternMagazineIssue } from '../../db/book-pattern-magazine';
 import { patternSeriesMemberships } from '../../db/book-pattern-series';
 import { recordBookFileHashHistory, deleteBookFilesWithHashInvalidation, deleteBooksWithHashInvalidation } from '../../db/book-file-hash-history';
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
-import { SQL, and, asc, count, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { SUPPORTED_BOOK_FORMATS } from '../upload/upload-validator.service';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import type {
+  CawpileRating,
   ContentFilterRules,
   CustomMetadataFieldTypeMap,
   JumpBucketKind,
@@ -19,6 +20,7 @@ import type {
 } from '@bookorbit/types';
 import type { BookCardLinkInfo, UnscopedBookRecommendation } from '@bookorbit/types';
 import {
+  CAWPILE_SORT_FIELDS,
   PLAIN_EPUB_FILTER_FORMAT,
   READ_ALONG_FORMAT_PRIORITY,
   STORY_GUIDE_FEATURE,
@@ -30,6 +32,7 @@ import {
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { chunk } from '../../common/utils/batch.utils';
 import { ratingColumns } from '../../common/utils/rating.utils';
+import { cawpileColumns, cawpileFromColumns, cawpileSelection, cawpileSetSql, type CawpileInput } from '../../common/utils/cawpile.utils';
 import { rankFileRowsByBook } from '../../common/utils/primary-file-selection.utils';
 import type { PatternMagazineIssue, PatternSeriesMembership } from '../../common/utils/pattern-tokens.utils';
 import { accentInsensitiveIlike } from '../../common/utils/accent-insensitive-search.utils';
@@ -41,6 +44,7 @@ import { hasReachedProgressThreshold } from '../../common/utils/progress-thresho
 import { SeriesIdentityService } from '../../common/services/series-identity.service';
 import { SeriesMembershipService } from '../../common/services/series-membership.service';
 import { BookQueryBuilder } from './book-query-builder.service';
+import { cawpileSortColumn } from './book-sort-builder.service';
 import { letterJumpBucketExpr } from './jump-bucket-expr';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_BY_SORT_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
 import { preserveOutgoingChapters } from '../../db/preserve-audiobook-revision';
@@ -190,6 +194,8 @@ const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL},
           base.id ASC`;
 /** A collapsed magazine's cover stack holds its newest issues; a series' holds its first books. */
 const SERIES_COVER_RANK_SQL = `CASE WHEN scc.content_type = 'magazines' THEN scc.newest_rn ELSE scc.rn END`;
+// The reader's CAWPILE sort columns, which buildCollapseOrderBy reads off both representatives CTEs.
+const COLLAPSE_CAWPILE_COLUMNS_SQL = CAWPILE_SORT_FIELDS.map((field) => `ubr.${cawpileSortColumn(field)}`).join(', ');
 
 type JumpBucketRawRow = {
   bucket: string;
@@ -1303,6 +1309,7 @@ export class BookRepository {
           base.language,
           ubr.rating,
           ubr.rating_exact,
+          ${sql.raw(COLLAPSE_CAWPILE_COLUMNS_SQL)},
           base.cover_source,
           base.locked_fields,
           base.publisher,
@@ -1572,6 +1579,7 @@ export class BookRepository {
           base.page_count,
           base.metadata_score,
           ubr.rating,
+          ${sql.raw(COLLAPSE_CAWPILE_COLUMNS_SQL)},
           base.primary_author_sort_name AS author_sort_name,
           COALESCE(base.norm_series, lower(base.title)) AS sort_title,
           base.norm_series AS sort_series,
@@ -1792,6 +1800,15 @@ export class BookRepository {
     return row?.ratingExact ?? row?.rating ?? null;
   }
 
+  async findCawpileByBookAndUser(bookId: number, userId: number): Promise<CawpileRating | null> {
+    const [row] = await this.db
+      .select(cawpileSelection(userBookRatings))
+      .from(userBookRatings)
+      .where(and(eq(userBookRatings.bookId, bookId), eq(userBookRatings.userId, userId)))
+      .limit(1);
+    return row ? cawpileFromColumns(row) : null;
+  }
+
   async findCollectionsByBookId(bookId: number, userId: number): Promise<{ id: number; name: string }[]> {
     return this.db
       .select({ id: collections.id, name: collections.name })
@@ -1939,6 +1956,60 @@ export class BookRepository {
     return row ?? null;
   }
 
+  findMediaOverlayRecheckCandidates(before: Date, afterId: number, limit: number) {
+    return this.db
+      .select({
+        id: bookFiles.id,
+        absolutePath: bookFiles.absolutePath,
+        rootPath: libraryFolders.path,
+        updatedAt: sql<string>`${bookFiles.updatedAt}::text`,
+      })
+      .from(bookFiles)
+      .innerJoin(libraryFolders, eq(bookFiles.libraryFolderId, libraryFolders.id))
+      .where(
+        and(
+          gt(bookFiles.id, afterId),
+          eq(bookFiles.format, 'epub'),
+          eq(bookFiles.mediaOverlayAvailable, true),
+          or(isNull(bookFiles.mediaOverlayCheckedAt), lt(bookFiles.mediaOverlayCheckedAt, before)),
+        ),
+      )
+      .orderBy(asc(bookFiles.id))
+      .limit(limit);
+  }
+
+  async recordMediaOverlayRecheck(
+    file: { id: number; absolutePath: string; updatedAt: string },
+    before: Date,
+    result: { available: boolean; durationSeconds: number | null; incompleteAudio: boolean },
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(bookFiles)
+        .set({
+          mediaOverlayAvailable: result.available,
+          mediaOverlayDurationSeconds: result.durationSeconds,
+          mediaOverlayCheckedAt: new Date(),
+          updatedAt: sql`case
+            when ${bookFiles.mediaOverlayAvailable} = ${result.available}
+              and ${bookFiles.mediaOverlayDurationSeconds} is not distinct from ${result.durationSeconds}
+            then ${bookFiles.updatedAt} else now() end`,
+        })
+        .where(
+          and(
+            eq(bookFiles.id, file.id),
+            eq(bookFiles.absolutePath, file.absolutePath),
+            sql`${bookFiles.updatedAt} = ${file.updatedAt}::timestamptz`,
+            eq(bookFiles.mediaOverlayAvailable, true),
+            or(isNull(bookFiles.mediaOverlayCheckedAt), lt(bookFiles.mediaOverlayCheckedAt, before)),
+          ),
+        )
+        .returning({ id: bookFiles.id });
+      if (updated && result.incompleteAudio) await tx.delete(bookFileAudioTimelines).where(eq(bookFileAudioTimelines.fileId, file.id));
+      return updated !== undefined;
+    });
+  }
+
   async saveAudioTimeline(row: NewBookFileAudioTimelineRow): Promise<void> {
     const measuredAt = new Date();
     await this.db
@@ -1993,6 +2064,7 @@ export class BookRepository {
         durationSeconds: bookFiles.durationSeconds,
         mediaOverlayAvailable: bookFiles.mediaOverlayAvailable,
         mediaOverlayDurationSeconds: bookFiles.mediaOverlayDurationSeconds,
+        mediaOverlayCheckedAt: bookFiles.mediaOverlayCheckedAt,
       })
       .from(bookFiles)
       .where(eq(bookFiles.bookId, bookId))
@@ -2669,12 +2741,16 @@ export class BookRepository {
     });
   }
 
-  /** A book's rating is its latest completed read's, so that read takes the same stars. */
-  async bulkSetRating(bookIds: number[], rating: number | null, userId: number): Promise<void> {
+  /**
+   * A book's rating is its latest completed read's, so that read takes the same stars. A CAWPILE
+   * rating travels with the stars it set; without one, the scores already stored stay.
+   */
+  async bulkSetRating(bookIds: number[], rating: number | null, userId: number, cawpile?: CawpileInput): Promise<void> {
     if (bookIds.length === 0) return;
 
     const updatedAt = new Date();
-    const columns = ratingColumns(rating);
+    const stars = ratingColumns(rating);
+    const columns = cawpile ? { ...stars, ...cawpileColumns(cawpile) } : stars;
     await this.db.transaction(async (tx) => {
       for (const ids of chunk(bookIds, 1000)) {
         await tx
@@ -2685,19 +2761,44 @@ export class BookRepository {
             set: { ...columns, updatedAt },
           });
         await tx.execute(sql`
-          update ${schema.readingAttempts} set rating = ${columns.rating}, rating_exact = ${columns.ratingExact}
-          where ${schema.readingAttempts.id} in (
-            select distinct on (ra.book_id) ra.id from ${schema.readingAttempts} ra
-            where ra.user_id = ${userId} and ra.book_id in (${sql.join(
-              ids.map((bookId) => sql`${bookId}`),
-              sql`, `,
-            )})
-              and ra.outcome = 'completed' and ra.deleted_at is null
-            order by ra.book_id, ra.ended_on desc nulls last, ra.id desc
-          )
+          update ${schema.readingAttempts} set rating = ${stars.rating}, rating_exact = ${stars.ratingExact}${cawpile ? sql`, ${cawpileSetSql(cawpile)}` : sql``}
+          where ${schema.readingAttempts.id} in (${this.latestCompletedReadIds(userId, ids)})
         `);
       }
     });
+  }
+
+  /** Removes the CAWPILE scores from each book and its latest completed read. Stars and `updated_at` stay. */
+  async bulkClearCawpile(bookIds: number[], userId: number): Promise<void> {
+    if (bookIds.length === 0) return;
+
+    await this.db.transaction(async (tx) => {
+      for (const ids of chunk(bookIds, 1000)) {
+        await tx.execute(sql`
+          update ${userBookRatings} set ${cawpileSetSql(null)}
+          where ${userBookRatings.userId} = ${userId} and ${userBookRatings.bookId} in (${sql.join(
+            ids.map((bookId) => sql`${bookId}`),
+            sql`, `,
+          )}) and ${userBookRatings.cawpileVariant} is not null
+        `);
+        await tx.execute(sql`
+          update ${schema.readingAttempts} set ${cawpileSetSql(null)}
+          where ${schema.readingAttempts.id} in (${this.latestCompletedReadIds(userId, ids)}) and ${schema.readingAttempts.cawpileVariant} is not null
+        `);
+      }
+    });
+  }
+
+  /** The latest completed read of each book, the one whose rating is the book's. */
+  private latestCompletedReadIds(userId: number, bookIds: number[]): SQL {
+    return sql`
+      select distinct on (ra.book_id) ra.id from ${schema.readingAttempts} ra
+      where ra.user_id = ${userId} and ra.book_id in (${sql.join(
+        bookIds.map((bookId) => sql`${bookId}`),
+        sql`, `,
+      )})
+        and ra.outcome = 'completed' and ra.deleted_at is null
+      order by ra.book_id, ra.ended_on desc nulls last, ra.id desc`;
   }
 
   async findTagsByBookIds(bookIds: number[], executor: MetadataReadExecutor = this.db): Promise<Map<number, string[]>> {
@@ -2872,7 +2973,8 @@ export class BookRepository {
     narration?: { percentage: number; updatedAt: Date } | null,
     /** Set when this write moved the text position, so clients can tell which one is fresher. */
     textUpdatedAt?: Date | null,
-  ) {
+    editedAt?: Date,
+  ): Promise<boolean> {
     const now = new Date();
     const normalizedKoboLocationSource = this.normalizeKoboLocationPart(koboLocationSource);
     const normalizedKoboLocationType = this.normalizeKoboLocationPart(koboLocationType);
@@ -2890,7 +2992,8 @@ export class BookRepository {
       ...(mediaOverlayFragment !== undefined ? { mediaOverlayFragment } : {}),
       ...(mediaOverlaySectionIndex !== undefined ? { mediaOverlaySectionIndex } : {}),
     };
-    await this.db
+    const positionStamp = narration ? readingProgress.narrationUpdatedAt : readingProgress.textUpdatedAt;
+    const upsert = this.db
       .insert(readingProgress)
       .values({
         userId,
@@ -2912,6 +3015,10 @@ export class BookRepository {
       })
       .onConflictDoUpdate({
         target: [readingProgress.bookFileId, readingProgress.userId],
+        // Clients get milliseconds through JSON, including for older rows stamped by Postgres.
+        setWhere: editedAt
+          ? sql`extract(epoch from date_trunc('milliseconds', greatest(${readingProgress.updatedAt}, ${positionStamp}))) * 1000 <= ${editedAt.getTime()}`
+          : undefined,
         set: {
           cfi,
           pageNumber,
@@ -2930,10 +3037,18 @@ export class BookRepository {
         },
       });
 
+    if (editedAt) {
+      const rows = await upsert.returning({ fileId: readingProgress.bookFileId });
+      if (rows.length === 0) return false;
+    } else {
+      await upsert;
+    }
+
     // Reading in BookOrbit is fresher intent than the reset that came before it, and it is
     // the way out for a device that never pulls and would otherwise have every push held
     // back indefinitely.
     await this.db.delete(koreaderProgressResets).where(and(eq(koreaderProgressResets.userId, userId), eq(koreaderProgressResets.bookFileId, fileId)));
+    return true;
   }
 
   async upsertSyncedEpubProgressIfNewer(params: {
@@ -3338,7 +3453,7 @@ export class BookRepository {
   private normalizeKoreaderProgress(value: string | null | undefined): string | null {
     if (typeof value !== 'string') return null;
     const trimmed = value.trim();
-    return trimmed.startsWith('/body/DocFragment[') ? trimmed : null;
+    return /^\/body(?:\[1\])?\/DocFragment\[/.test(trimmed) ? trimmed : null;
   }
 
   private asJsonObj(value: unknown): JsonObj | null {

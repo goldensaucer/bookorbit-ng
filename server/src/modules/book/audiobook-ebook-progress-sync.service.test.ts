@@ -58,7 +58,7 @@ function makePlaylist() {
     fileId: 30,
     durationSeconds: 100,
     sections: [],
-    resources: [],
+    resources: [{ href: 'OPS/audio.mp3', mediaType: 'audio/mpeg', size: 200 }],
     items: [
       {
         index: 0,
@@ -113,6 +113,24 @@ function makePlaylistWithZeroLengthClip() {
       },
     ],
   };
+}
+
+/**
+ * Three sections of one audio track, the middle one holding a clip that has no duration: a Storyteller
+ * clip that ends before it begins, which is how it marks the end of an audio track.
+ */
+function makePlaylistWithUnknownLengthClip() {
+  const playlist = makePlaylist();
+  const clip = (index: number, fragment: string, begin: number, end: number | null) => ({
+    ...playlist.items[0]!,
+    index,
+    sectionIndex: index,
+    textFragment: fragment,
+    clipBeginSeconds: begin,
+    clipEndSeconds: end,
+    durationSeconds: end === null ? null : end - begin,
+  });
+  return { ...playlist, durationSeconds: 100, items: [clip(0, 'a', 0, 50), clip(1, 'n', 50, null), clip(2, 'b', 50, 100)] };
 }
 
 /** A narration that clips three sentences out of a 1000 second track, leaving long stretches of music and silence between them. */
@@ -252,6 +270,27 @@ describe('AudiobookEbookProgressSyncService', () => {
     );
   });
 
+  it('puts the EPUBs on the sentence an audiobook position falls in when an earlier clip has no duration', async () => {
+    const { service, positionConverter } = makeFixture();
+    mockBuildPlaylist.mockResolvedValue(makePlaylistWithUnknownLengthClip());
+
+    await expect(
+      service.syncFromAudioProgress({
+        userId: 7,
+        bookId: 5,
+        currentFileId: 10,
+        positionSeconds: 75,
+        percentage: 75,
+        syncKobo: false,
+        sourceUpdatedAt: SOURCE_TIME,
+      }),
+    ).resolves.toBe(true);
+
+    expect(positionConverter.fragmentToPositions).toHaveBeenCalledTimes(2);
+    expect(positionConverter.fragmentToPositions).toHaveBeenNthCalledWith(1, expect.objectContaining({ chapterIndex: 2, fragment: 'b' }));
+    expect(positionConverter.fragmentToPositions).toHaveBeenNthCalledWith(2, expect.objectContaining({ chapterIndex: 2, fragment: 'b' }));
+  });
+
   it('does not replace or forward a newer EPUB position', async () => {
     const { service, bookRepo } = makeFixture();
     bookRepo.upsertSyncedEpubProgressIfNewer.mockResolvedValue(false);
@@ -290,6 +329,22 @@ describe('AudiobookEbookProgressSyncService', () => {
       expect.objectContaining({ fileId: 30, percentage: 50, positionSeconds: 50, sourceUpdatedAt: SOURCE_TIME }),
     );
     expect(positionConverter.nearestFragmentForPosition).toHaveBeenCalledWith(expect.objectContaining({ bookFileId: 20, sourceBookFileId: 30 }));
+  });
+
+  it('keeps both positions when some of the declared narration audio is missing', async () => {
+    const playlist = makePlaylist();
+    const missingAudio = { href: 'OPS/missing.mp3', mediaType: 'audio/mpeg', size: 0 };
+    playlist.items[1]!.audioHref = missingAudio.href;
+    playlist.resources.push(missingAudio);
+    mockBuildPlaylist.mockResolvedValue(playlist);
+    const { service, bookRepo } = makeFixture();
+
+    await expect(service.syncFromEbookProgress({ userId: 7, bookId: 5, bookFileId: 30, percentage: 75, cfi: 'epubcfi(/6/4)' })).resolves.toBe(false);
+    await expect(
+      service.syncFromAudioProgress({ userId: 7, bookId: 5, currentFileId: 10, positionSeconds: 75, percentage: 75, syncKobo: true }),
+    ).resolves.toBe(false);
+    expect(bookRepo.upsertAudioProgress).not.toHaveBeenCalled();
+    expect(bookRepo.upsertSyncedEpubProgressIfNewer).not.toHaveBeenCalled();
   });
 
   it('places audiobook progress on the sentence being spoken when the narration leaves gaps in the audio', async () => {
@@ -572,6 +627,53 @@ describe('AudiobookEbookProgressSyncService sibling EPUBs without an audiobook',
     vi.clearAllMocks();
     mockStat.mockResolvedValue({ mtimeMs: 1234 } as never);
     mockBuildPlaylist.mockResolvedValue(makePlaylist());
+  });
+
+  describe('with a clip earlier in the narration that has no duration', () => {
+    it('puts the plain sibling on the sentence a device reached, not on the clip without a duration', async () => {
+      const { service, bookRepo, positionConverter } = makeFixture(100, makeFilesWithoutAudio());
+      mockBuildPlaylist.mockResolvedValue(makePlaylistWithUnknownLengthClip());
+      positionConverter.nearestFragmentForPosition.mockResolvedValue({ status: 'exact', fragment: 'b', chapterIndex: 2 });
+
+      await expect(
+        service.syncFromEbookProgress({
+          userId: 7,
+          bookId: 5,
+          bookFileId: 30,
+          percentage: 49.73,
+          cfi: 'epubcfi(/6/6)',
+          koreaderProgress: KOREADER_XPOINTER,
+          sourceUpdatedAt: SOURCE_TIME,
+        }),
+      ).resolves.toBe(true);
+
+      expect(positionConverter.fragmentToPositions).toHaveBeenCalledOnce();
+      expect(positionConverter.fragmentToPositions).toHaveBeenCalledWith({ bookFileId: 20, sourceBookFileId: 30, chapterIndex: 2, fragment: 'b' });
+      expect(bookRepo.upsertSyncedEpubProgressIfNewer).toHaveBeenCalledWith(
+        expect.objectContaining({ fileId: 20, cfi: 'epubcfi(20-b)', koreaderProgress: '/body/20/b', percentage: 49.73 }),
+      );
+    });
+
+    it('puts the plain sibling on the sentence a narration marker names', async () => {
+      const { service, positionConverter } = makeFixture(100, makeFilesWithoutAudio());
+      mockBuildPlaylist.mockResolvedValue(makePlaylistWithUnknownLengthClip());
+
+      await expect(
+        service.syncFromEbookProgress({
+          userId: 7,
+          bookId: 5,
+          bookFileId: 30,
+          percentage: 75,
+          positionSeconds: 75,
+          mediaOverlayFragment: 'OPS/chapter.xhtml#b',
+          mediaOverlaySectionIndex: 2,
+          sourceUpdatedAt: SOURCE_TIME,
+        }),
+      ).resolves.toBe(true);
+
+      expect(positionConverter.fragmentToPositions).toHaveBeenCalledOnce();
+      expect(positionConverter.fragmentToPositions).toHaveBeenCalledWith({ bookFileId: 20, sourceBookFileId: 30, chapterIndex: 2, fragment: 'b' });
+    });
   });
 
   it('carries a device position on the original EPUB to the read-along copy', async () => {

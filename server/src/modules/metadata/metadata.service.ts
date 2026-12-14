@@ -6,7 +6,6 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import sharp from 'sharp';
 
 import { audioToolsConfig } from '../../config/config';
 import { DB } from '../../db';
@@ -52,6 +51,7 @@ import { probeAudioChapters, probeAudioFile, type AudioChapterProbe, type AudioF
 import { readArchivePageFolders } from './lib/archive-page-folders';
 import type { FormatExtractOptions, ParsedBookData } from './extractors/format-extractor.interface';
 import { METADATA_AUDIO_FORMATS, MetadataExtractionService } from './metadata-extraction.service';
+import { openCoverImage, withoutPngText } from './lib/cover';
 import { MetadataEventsService, METADATA_AUTHORS_REPLACED } from './metadata-events.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
 import type { BookCoverOrigin } from '../book-cover-store/book-cover-store.repository';
@@ -494,18 +494,18 @@ export class MetadataService {
           continue;
         }
         if (!checkShape) {
-          saved = await this.persistCover(bookId, medium, bytes, true, 'provider');
+          saved = await this.persistDownloadedCover(bookId, medium, bytes);
           break;
         }
         const fit = await this.measureCoverFit(bytes, medium);
         if (fit === 'fits') {
-          saved = await this.persistCover(bookId, medium, bytes, true, 'provider');
+          saved = await this.persistDownloadedCover(bookId, medium, bytes);
           break;
         }
         skipped++;
         if (fit === 'wrong_shape' && !slotFilled && !lastResort) lastResort = bytes;
       }
-      if (!saved && lastResort) saved = await this.persistCover(bookId, medium, lastResort, true, 'provider');
+      if (!saved && lastResort) saved = await this.persistDownloadedCover(bookId, medium, lastResort);
 
       this.logger.debug(
         `[${event}] [end] bookId=${bookId} medium=${medium} durationMs=${Date.now() - startedAt} downloads=${downloads} skipped=${skipped} saved=${saved} - cover download completed`,
@@ -557,7 +557,7 @@ export class MetadataService {
     let width: number | undefined;
     let height: number | undefined;
     try {
-      ({ width, height } = await sharp(bytes, { failOn: 'none' }).metadata());
+      ({ width, height } = await openCoverImage(bytes, 'none').metadata());
     } catch {
       return 'unusable';
     }
@@ -575,7 +575,13 @@ export class MetadataService {
     if (await this.persistCover(bookId, target, bytes, true, 'dock')) await this.scoreService.calculateAndSave(bookId);
   }
 
-  async refreshCoverForBook(bookId: number, absolutePath: string, format: string, requestedMedium?: CoverMedium): Promise<boolean> {
+  async refreshCoverForBook(
+    bookId: number,
+    absolutePath: string,
+    format: string,
+    requestedMedium?: CoverMedium,
+    options?: { replaceCustom?: boolean },
+  ): Promise<boolean> {
     const event = 'metadata.cover_refresh';
     const startedAt = Date.now();
     if (!this.extractionService.supports(format)) {
@@ -601,7 +607,7 @@ export class MetadataService {
         );
         return false;
       }
-      if (!(await this.persistCover(bookId, medium, cover, false, 'embedded'))) return false;
+      if (!(await this.persistCover(bookId, medium, cover, options?.replaceCustom === true, 'embedded'))) return false;
     } catch (error) {
       const errorClass = error instanceof Error ? error.name : 'Error';
       const errorMessage = sanitizeLogValue(error instanceof Error ? error.message : String(error));
@@ -1376,6 +1382,11 @@ export class MetadataService {
    */
   private async persistCover(bookId: number, medium: CoverMedium, bytes: Buffer, overwrite: boolean, origin: BookCoverOrigin): Promise<boolean> {
     return this.coverStore.saveExtracted(bookId, medium, bytes, { origin, overwrite });
+  }
+
+  /** Stored without its PNG text, which every later reader of the file would inflate into memory again. */
+  private async persistDownloadedCover(bookId: number, medium: CoverMedium, bytes: Buffer): Promise<boolean> {
+    return this.persistCover(bookId, medium, withoutPngText(bytes), true, 'provider');
   }
 
   /** An OPF image belongs to no medium, so on a book with both media its shape picks the slot. */

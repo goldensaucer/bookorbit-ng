@@ -1,9 +1,9 @@
 import { computed, readonly, ref, watch, type Ref } from 'vue'
 
-import type { BookCard, IssueYearRun, SeriesDetail, SeriesUnitClass } from '@bookorbit/types'
+import type { BookCard, IssueYearRun, SeriesBookSort, SeriesDetail, SeriesUnitClass } from '@bookorbit/types'
 import { fetchSeriesBooks } from '../api/series'
 import { seriesHasMixedUnits } from '../lib/series-unit-label'
-import type { SeriesBookSort, SortDirection } from '../types/series'
+import type { SortDirection } from '../types/series'
 
 const PAGE_SIZE = 50
 /** Pages fetched at once when the reader jumps ahead past what has loaded. */
