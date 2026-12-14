@@ -10,7 +10,6 @@ import {
 import { randomUUID } from 'crypto';
 import {
   isPeriodicalLibrary,
-  periodicalKindOf,
   resolveRegexMetadataConfig,
   type RegexMetadataReapplyFailureCode,
   type RegexMetadataReapplyJob,
@@ -20,7 +19,6 @@ import type { RequestUser } from '../../common/types/request-user';
 import { mapWithConcurrency } from '../../common/utils/batch.utils';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { LIBRARY_METADATA_PRECEDENCE_DEFAULT } from '../library/library.constants';
-import { MagazineNamingReader } from '../magazine/lib/magazine-issue-naming';
 import { ScannerRepository } from './scanner.repository';
 import { ScannerService, type LibraryRules, type LibraryRulesOutcome } from './scanner.service';
 
@@ -89,7 +87,7 @@ export class RegexMetadataReapplyService implements OnModuleDestroy {
       config: config?.rules.length ? config : null,
       precedence: settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
       magazines,
-      ...(magazines ? { naming: new MagazineNamingReader(undefined, periodicalKindOf(settings.contentType) ?? 'magazine') } : {}),
+      ...(magazines ? { naming: this.scanner.magazineNamingReader(libraryId, settings.contentType) } : {}),
     };
     this.jobs.set(libraryId, entry);
     const run = new Promise<void>((resolve) => setImmediate(resolve)).then(() => this.run(entry, rules));

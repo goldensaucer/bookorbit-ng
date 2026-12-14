@@ -7,6 +7,7 @@ import {
   isMagazineIssueEnd,
   isMagazineIssueNumberEnd,
   isNewspaperSupplementName,
+  magazineIssueEditionKey,
   MAGAZINE_ISSUE_EDITION_MAX_LENGTH,
   MAGAZINE_ISSUE_EDITION_PATTERN,
   MAGAZINE_ISSUE_EDITION_SEPARATOR,
@@ -48,9 +49,14 @@ const NEWSPAPER_SHAPES_SETTLED_BY_NAMES: readonly IssueNameShape[] = ['NN-NN-YYY
 /** Where the year sits in a newspaper's six-digit day: "251108" as 8 November 2025, or "081125" with it last. */
 export type SixDigitOrder = 'year-first' | 'year-last';
 
-/** What a title's names prove: the shared two-way shapes, and for a newspaper the order of its six-digit days. */
+/**
+ * What is known of a title beyond one name: what its names prove about the shared two-way shapes, and
+ * for a newspaper the order of its six-digit days and the kinds its hand-edited issues give its editions.
+ */
 export interface IssueNamingProof extends IssueNaming {
   sixDigits?: SixDigitOrder;
+  /** The kind of the title's files named by an edition, by `magazineIssueEditionKey`: "sport" a supplement. */
+  editionKinds?: Readonly<Record<string, MagazineIssueKind>>;
 }
 
 /**
@@ -272,6 +278,7 @@ export function provenNamingFor(kind: PeriodicalKind, proven: IssueNaming): Issu
   if (kind === 'magazine') {
     const shapes: IssueNamingProof = { ...proven };
     delete shapes.sixDigits;
+    delete shapes.editionKinds;
     return shapes;
   }
   return Object.fromEntries(NEWSPAPER_SHAPES_SETTLED_BY_NAMES.flatMap((shape) => (proven[shape] ? [[shape, proven[shape]]] : [])));
@@ -518,13 +525,15 @@ export function parseMagazinePath(relativePath: string, proven: IssueNamingProof
   const saysNothing = date === null && numbers.issueNumber === null && numbers.issueVolume === null;
   const { magazineName, kind } = nameAndKind(reading, stem, folders);
   const edition = periodical === 'newspaper' ? editionOf(folders, stem, reading, proven) : null;
+  // What someone set by hand for a file of this edition counts for more than what its words suggest.
+  const learnedKind = edition ? proven.editionKinds?.[magazineIssueEditionKey(edition)] : undefined;
   const parse: MagazineIssueParse = {
     magazineName: magazineName ?? (saysNothing ? stem || null : null),
     issueDate: date?.date ?? null,
     precision: date?.precision ?? null,
     issueNumber: numbers.issueNumber,
     issueVolume: numbers.issueVolume,
-    kind: kind === 'regular' && isNewspaperSupplementName(edition) ? 'supplement' : kind,
+    kind: learnedKind ?? (kind === 'regular' && isNewspaperSupplementName(edition) ? 'supplement' : kind),
     label: issueLabel(date, numbers, edition),
     issueEndDate: date?.endDate ?? null,
     issueNumberEnd: numbers.issueNumberEnd,

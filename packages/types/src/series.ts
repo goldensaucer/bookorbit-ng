@@ -206,3 +206,11 @@ export type SeriesNextBook = {
 export type SeriesNextBookResponse = {
   next: SeriesNextBook | null;
 };
+
+/** Every book of a series by id, in its listing's order, for a page that holds only part of the run. */
+export interface SeriesBookIdsResponse {
+  /** Null when the series holds more books than are given whole. */
+  bookIds: number[] | null;
+  /** The library of each book in `bookIds`, by position. */
+  libraryIds: number[];
+}

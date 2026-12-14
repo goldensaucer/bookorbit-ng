@@ -55,10 +55,61 @@ describe('possibleNewspaperIssueGaps', () => {
     });
   });
 
-  it('names a day every paper skips, which cannot be told from a lost issue', () => {
+  it('names a day every paper skips when the run passes it once, which cannot be told from a lost issue', () => {
     const issues = run('2024-11-01', '2025-02-28', MONDAY_TO_SATURDAY, ['2024-12-25']);
 
     expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 1, gaps: [gap(2024, 1, '25 December 2024')] });
+  });
+
+  describe('a day the paper skips every year', () => {
+    const christmas = ['2023-12-25', '2024-12-25', '2025-12-25'];
+    const newYear = ['2024-01-01', '2025-01-01', '2026-01-01'];
+
+    it('is not named once two years of the run show it', () => {
+      const issues = run('2023-06-01', '2026-02-28', MONDAY_TO_SATURDAY, [...christmas, ...newYear]);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 0, gaps: [] });
+    });
+
+    it('covers a holiday of two days, and leaves a lost day beside it named', () => {
+      const boxingDays = ['2023-12-26', '2024-12-26', '2025-12-26'];
+      const issues = run('2023-06-01', '2026-02-28', MONDAY_TO_SATURDAY, [...christmas, ...boxingDays, '2024-12-24']);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 1, gaps: [gap(2024, 1, '24 December 2024')] });
+    });
+
+    it('is named in every year when the paper came out on it in one', () => {
+      const issues = run('2023-06-01', '2026-02-28', MONDAY_TO_SATURDAY, ['2024-12-25', '2025-12-25']);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({
+        count: 2,
+        gaps: [gap(2024, 1, '25 December 2024'), gap(2025, 1, '25 December 2025')],
+      });
+    });
+
+    it('is not read out of two lost weeks that fall on the same dates', () => {
+      const weeks = ['2024-06-10', '2024-06-11', '2024-06-12', '2024-06-13', '2024-06-14', '2024-06-15'];
+      const nextYear = ['2025-06-09', '2025-06-10', '2025-06-11', '2025-06-12', '2025-06-13', '2025-06-14'];
+      const issues = run('2024-01-01', '2025-11-08', MONDAY_TO_SATURDAY, [...weeks, ...nextYear]);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({
+        count: 12,
+        gaps: [gap(2024, 6, '10 June 2024', '15 June 2024'), gap(2025, 6, '9 June 2025', '14 June 2025')],
+      });
+    });
+
+    it('is left out of a longer hole around it too', () => {
+      const lostWeek = ['2025-12-22', '2025-12-23', '2025-12-24', '2025-12-25', '2025-12-26', '2025-12-27'];
+      const issues = run('2022-06-01', '2026-02-28', MONDAY_TO_SATURDAY, ['2023-12-25', '2024-12-25', ...lostWeek]);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 5, gaps: [gap(2025, 5, '22 December 2025', '27 December 2025')] });
+    });
+
+    it('reads 29 February by the leap years alone', () => {
+      const issues = run('2019-06-01', '2025-06-30', EVERY_DAY, ['2020-02-29', '2024-02-29']);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 0, gaps: [] });
+    });
   });
 
   it('names no Sundays before a paper added its Sunday edition, and a missing one after', () => {

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { Permission, type MagazineCoverRun, type MagazineIssueSuggestionsResponse } from '@bookorbit/types';
+import { Permission, type MagazineCoverRun, type MagazineIssueSuggestionsResponse, type OpenIssueDaysResponse } from '@bookorbit/types';
 
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ForbidPermission } from '../../common/decorators/forbid-permission.decorator';
@@ -7,12 +7,21 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import type { RequestUser } from '../../common/types/request-user';
 import { DismissMagazineIssueSuggestionsDto, MagazinePageDto } from './dto/magazine-issue-suggestions.dto';
 import { MagazineIssueSuggestionsService } from './magazine-issue-suggestions.service';
+import { MagazineIssueService } from './magazine-issue.service';
 
 /** Reading the covers of a magazine's undated issues, and the readings waiting for review. */
 @Controller('magazine-issues')
 @RequirePermission(Permission.LibraryEditMetadata)
 export class MagazineIssueSuggestionsController {
-  constructor(private readonly suggestions: MagazineIssueSuggestionsService) {}
+  constructor(
+    private readonly suggestions: MagazineIssueSuggestionsService,
+    private readonly issues: MagazineIssueService,
+  ) {}
+
+  @Get('open-days')
+  openDays(@Query() query: MagazinePageDto, @CurrentUser() user: RequestUser): Promise<OpenIssueDaysResponse> {
+    return this.issues.openDays(user, query);
+  }
 
   @Get('suggestions')
   list(@Query() query: MagazinePageDto, @CurrentUser() user: RequestUser): Promise<MagazineIssueSuggestionsResponse> {

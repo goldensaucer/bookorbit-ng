@@ -30,6 +30,7 @@ import { rankFileRowsByBook, rankFilesByFormatPriority } from '../../common/util
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
 import { seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
+import { sameDayIssueOrderBy } from '../../db/periodical-library-sql';
 import { OpdsCollectionRepository } from './opds-collection.repository';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -115,11 +116,13 @@ const OPDS_SORT_MAP: Record<Exclude<OpdsSortOrder, LastReadSortOrder>, SQL[]> = 
   series_asc: [
     sql`${bookMetadata.seriesName} ASC NULLS LAST`,
     ...seriesIndexOrderBy(bookMetadata.seriesIndex, bookMetadata.seriesUnit, bookMetadata.seriesVolumeIndex, 'ASC'),
+    ...sameDayIssueOrderBy(),
     sql`${books.id} ASC`,
   ],
   series_desc: [
     sql`${bookMetadata.seriesName} DESC NULLS LAST`,
     ...seriesIndexOrderBy(bookMetadata.seriesIndex, bookMetadata.seriesUnit, bookMetadata.seriesVolumeIndex, 'DESC'),
+    ...sameDayIssueOrderBy(),
     sql`${books.id} ASC`,
   ],
 };
@@ -1666,6 +1669,7 @@ export class OpdsBookService {
     const direction = sortOrder === 'series_desc' ? 'DESC' : 'ASC';
     return [
       ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, direction),
+      ...sameDayIssueOrderBy(),
       sql`${bookMetadata.title} ASC NULLS LAST`,
       sql`${books.id} ASC`,
     ];

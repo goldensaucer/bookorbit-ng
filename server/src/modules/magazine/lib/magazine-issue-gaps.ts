@@ -171,7 +171,7 @@ export function dayNumber(isoDate: string): number {
   return Date.UTC(year!, month! - 1, day!) / DAY_MS;
 }
 
-function isoDateOfDay(day: number): string {
+export function isoDateOfDay(day: number): string {
   return new Date(day * DAY_MS).toISOString().slice(0, 10);
 }
 

@@ -1,5 +1,6 @@
 import type { BookCard } from "./book";
 import type { BulkRunStatus } from "./bulk-runs";
+import { foldWord } from "./issue-name-words";
 
 export const LIBRARY_CONTENT_TYPES = ["books", "magazines", "newspapers"] as const;
 export type LibraryContentType = (typeof LIBRARY_CONTENT_TYPES)[number];
@@ -106,7 +107,9 @@ export const MAGAZINE_ISSUE_EDITION_SEPARATOR = " · ";
 
 /**
  * Words that make a newspaper file a section or pull-out of the day's paper and not an edition of it.
- * "Sport" and "Weekend Magazine" are supplements; "Evening" and "Scotland" are editions.
+ * "Sport" and "Weekend Magazine" are supplements; "Evening" and "Scotland" are editions. In English,
+ * French, German, Spanish, Italian and Dutch, each spelled as `foldWord` leaves it. A title whose
+ * sections the list misses, or names wrongly, is taught by setting one file's kind by hand.
  */
 const NEWSPAPER_SUPPLEMENT_WORDS: ReadonlySet<string> = new Set([
   "sport",
@@ -125,6 +128,50 @@ const NEWSPAPER_SUPPLEMENT_WORDS: ReadonlySet<string> = new Set([
   "supplement",
   "section",
   "pullout",
+  // French
+  "economie",
+  "finances",
+  "affaires",
+  "voyages",
+  "loisirs",
+  "immobilier",
+  "cahier",
+  // German
+  "wirtschaft",
+  "finanzen",
+  "kultur",
+  "feuilleton",
+  "reise",
+  "reisen",
+  "immobilien",
+  "beilage",
+  "magazin",
+  "ratsel",
+  "raetsel",
+  // Spanish
+  "deportes",
+  "economia",
+  "negocios",
+  "finanzas",
+  "cultura",
+  "viajes",
+  "suplemento",
+  "revista",
+  "pasatiempos",
+  // Italian
+  "finanza",
+  "viaggi",
+  "motori",
+  "spettacoli",
+  "supplemento",
+  "inserto",
+  // Dutch
+  "financien",
+  "cultuur",
+  "wonen",
+  "bijlage",
+  "katern",
+  "puzzels",
 ]);
 
 /** Whether a file named by this edition already reads back as its kind, so the kind's word is not added: "Sport", "Christmas Special". */
@@ -136,10 +183,16 @@ function editionSaysKind(edition: string | null, kind: MagazineIssueKind, kindWo
 /** Whether an edition's words name a section or supplement, which makes its file a supplement. */
 export function isNewspaperSupplementName(edition: string | null | undefined): boolean {
   if (!edition) return false;
-  return edition
-    .toLowerCase()
+  return foldWord(edition)
     .split(/[^\p{L}]+/u)
     .some((word) => NEWSPAPER_SUPPLEMENT_WORDS.has(word));
+}
+
+/** The form an edition is compared in, so "Économie" and "economie" name one section of a title. */
+export function magazineIssueEditionKey(edition: string): string {
+  return foldWord(edition)
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 }
 /** Issue and volume numbers are whole numbers, so they can order issues that carry no date. */
 export const MAGAZINE_ISSUE_NUMBER_PATTERN = /^\d{1,9}$/;
@@ -467,6 +520,36 @@ export interface MagazineIssueSuggestionsResponse {
   /** Undated issues whose covers have not been read: what a new run would read, up to its limit. */
   unread: number;
   run: MagazineCoverRun | null;
+}
+
+/** Where the year sits in a newspaper's six-digit day: "251108" as 8 November 2025, or "081125" with it last. */
+export const SIX_DIGIT_DAY_ORDERS = ["year-first", "year-last"] as const;
+export type SixDigitDayOrder = (typeof SIX_DIGIT_DAY_ORDERS)[number];
+
+/** A newspaper file whose six-digit name reads as two days, with the day each order gives, `YYYY-MM-DD`. */
+export interface OpenIssueDay {
+  bookId: number;
+  fileName: string;
+  days: Record<SixDigitDayOrder, string>;
+}
+
+/** `GET /magazine-issues/open-days?seriesId=`: a newspaper's undated files whose six-digit names read as two days. */
+export interface OpenIssueDaysResponse {
+  count: number;
+  /** One of them to choose a reading for. The title's other names follow the choice. */
+  example: OpenIssueDay | null;
+}
+
+/** `POST /books/:id/magazine-issue/day-order`: date the file by this order, which its title's other names then follow. */
+export interface PickIssueDayOrder {
+  order: SixDigitDayOrder;
+}
+
+export interface PickIssueDayOrderResponse {
+  /** The title's other files read again so far. */
+  reread: number;
+  /** The rest are still being read again, in the background. */
+  continuing: boolean;
 }
 
 /** `POST /magazine-issues/suggestions/dismiss`: drop readings without changing their issues. */

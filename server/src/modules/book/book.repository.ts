@@ -47,7 +47,7 @@ import { BookQueryBuilder } from './book-query-builder.service';
 import { cawpileSortColumn } from './book-sort-builder.service';
 import { letterJumpBucketExpr } from './jump-bucket-expr';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_BY_SORT_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
-import { PERIODICAL_CONTENT_TYPES_SQL } from '../../db/periodical-library-sql';
+import { PERIODICAL_CONTENT_TYPES_SQL, SAME_DAY_ISSUE_KEY_SQL } from '../../db/periodical-library-sql';
 import { preserveOutgoingChapters } from '../../db/preserve-audiobook-revision';
 import { DB } from '../../db';
 import { bookLastReadAtSql, bookLastReadJoinSql, bookLastReadOnSql, bookLastReadRowsSql } from '../../db/book-last-read';
@@ -193,6 +193,8 @@ const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL},
           base.series_index COLLATE "C" ASC NULLS LAST,
           base.added_at ASC,
           base.id ASC`;
+/** Among a newspaper's newest issues the paper leads the files of its day (see `sameDayIssueOrderBy`). */
+const NEWEST_SAME_DAY_ORDER_SQL = `CASE WHEN base.content_type = 'newspapers' THEN (SELECT ${SAME_DAY_ISSUE_KEY_SQL} FROM magazine_metadata WHERE magazine_metadata.book_id = base.id) END ASC NULLS FIRST`;
 /** A collapsed magazine's or newspaper's cover stack holds its newest issues; a series' holds its first books. */
 const SERIES_COVER_RANK_SQL = `CASE WHEN scc.content_type IN (${PERIODICAL_CONTENT_TYPES_SQL}) THEN scc.newest_rn ELSE scc.rn END`;
 // The reader's CAWPILE sort columns, which buildCollapseOrderBy reads off both representatives CTEs.
@@ -1203,7 +1205,7 @@ export class BookRepository {
             PARTITION BY base.series_id, base.library_id
             ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} DESC,
               ${sql.raw(seriesIndexSortKeySql('base.series_index'))} DESC NULLS LAST,
-              base.series_index COLLATE "C" DESC NULLS LAST, base.added_at DESC, base.id DESC
+              base.series_index COLLATE "C" DESC NULLS LAST, ${sql.raw(NEWEST_SAME_DAY_ORDER_SQL)}, base.added_at DESC, base.id DESC
           ) AS newest_rn
         FROM base_rows base
         WHERE base.series_id IS NOT NULL
@@ -1235,7 +1237,7 @@ export class BookRepository {
               PARTITION BY base.series_id, base.library_id
               ORDER BY ${sql.raw(seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC'))} ASC, ${sql.raw(seriesVolumeSortKeySql('base.series_volume_index'))} DESC,
               ${sql.raw(seriesIndexSortKeySql('base.series_index'))} DESC NULLS LAST,
-                base.series_index COLLATE "C" DESC NULLS LAST, base.added_at DESC, base.id DESC
+                base.series_index COLLATE "C" DESC NULLS LAST, ${sql.raw(NEWEST_SAME_DAY_ORDER_SQL)}, base.added_at DESC, base.id DESC
             ) AS rn
           FROM base_rows base
           WHERE base.series_id IS NOT NULL

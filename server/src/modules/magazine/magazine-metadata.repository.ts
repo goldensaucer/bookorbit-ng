@@ -1,14 +1,15 @@
-import type { MagazineIssue, MagazineIssueParse, MagazineMetadataSource } from '@bookorbit/types';
+import type { MagazineIssue, MagazineIssueKind, MagazineIssueParse, MagazineMetadataSource } from '@bookorbit/types';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { bookFiles, books } from '../../db/schema/books';
 import { bookSeriesMemberships } from '../../db/schema/series';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import { DB } from '../../db';
-import { inPeriodicalLibrary } from '../../db/periodical-library-sql';
+import { inPeriodicalLibrary, namedBySixDigits } from '../../db/periodical-library-sql';
 import * as schema from '../../db/schema';
 import { magazineMetadata, type MagazineMetadata } from '../../db/schema/magazine-metadata';
+import type { HandEditedIssue } from './lib/magazine-issue-naming';
 
 type Db = NodePgDatabase<typeof schema>;
 type InsertExecutor = Pick<Db, 'insert'>;
@@ -27,6 +28,9 @@ export function toMagazineIssue(row: MagazineMetadata): MagazineIssue {
     ...(row.issueEdition ? { issueEdition: row.issueEdition } : {}),
   };
 }
+
+/** The most hand-edited issues a library's titles learn from. Past it the latest edits are the ones read. */
+const HAND_EDITED_ISSUE_LIMIT = 5_000;
 
 /** An issue read from a file, with the file it was read from. */
 export interface DetectedMagazineIssue {
@@ -53,6 +57,109 @@ export class MagazineMetadataRepository {
       .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
       .where(and(inArray(bookFiles.absolutePath, [...absolutePaths]), ne(magazineMetadata.source, 'manual')));
     return rows.map((row) => ({ ...row, issue: toMagazineIssue(row.issue) }));
+  }
+
+  /**
+   * A library's hand-edited issues with their files' paths below the library folder, the oldest edit
+   * first. A date counts only where it names a day, which is all a file name's day can be checked against.
+   */
+  async findHandEdited(libraryId: number): Promise<HandEditedIssue[]> {
+    const rows = await this.db
+      .select({
+        relativePath: bookFiles.relPath,
+        issueDate: magazineMetadata.issueDate,
+        precision: magazineMetadata.issueDatePrecision,
+        kind: magazineMetadata.issueKind,
+      })
+      .from(magazineMetadata)
+      .innerJoin(books, eq(books.id, magazineMetadata.bookId))
+      .innerJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
+      .where(and(eq(books.libraryId, libraryId), eq(magazineMetadata.source, 'manual'), isNotNull(bookFiles.relPath)))
+      .orderBy(desc(magazineMetadata.updatedAt), desc(magazineMetadata.id))
+      .limit(HAND_EDITED_ISSUE_LIMIT);
+    return rows
+      .reverse()
+      .map((row) => ({ relativePath: row.relativePath!, issueDate: row.precision === 'day' ? row.issueDate : null, kind: row.kind }));
+  }
+
+  /**
+   * The issues of a book's title, in the book's library, that were read from files naming an edition:
+   * a page of them by book id, after `afterBookId`. Hand-edited issues are left out.
+   */
+  async findDetectedEditionsOfTitle(
+    bookId: number,
+    afterBookId: number,
+    limit: number,
+  ): Promise<Array<{ bookId: number; relativePath: string; kind: MagazineIssueKind }>> {
+    const titles = this.db
+      .select({ seriesId: bookSeriesMemberships.seriesId })
+      .from(bookSeriesMemberships)
+      .where(eq(bookSeriesMemberships.bookId, bookId));
+    const library = this.db.select({ libraryId: books.libraryId }).from(books).where(eq(books.id, bookId));
+    const rows = await this.db
+      .selectDistinct({ bookId: books.id, relativePath: bookFiles.relPath, kind: magazineMetadata.issueKind })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+      .innerJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
+      .where(
+        and(
+          inArray(bookSeriesMemberships.seriesId, titles),
+          inArray(books.libraryId, library),
+          ne(magazineMetadata.source, 'manual'),
+          isNotNull(magazineMetadata.issueEdition),
+          isNotNull(bookFiles.relPath),
+          gt(books.id, afterBookId),
+        ),
+      )
+      .orderBy(asc(books.id))
+      .limit(limit);
+    return rows.map((row) => ({ ...row, relativePath: row.relativePath! }));
+  }
+
+  /**
+   * The issues of a book's title, in the book's library, that were read from files with six digits in
+   * their names: a page of them by book id, after `afterBookId`. Hand-edited issues are left out.
+   */
+  async findDetectedSixDigitDaysOfTitle(
+    bookId: number,
+    afterBookId: number,
+    limit: number,
+  ): Promise<Array<{ bookId: number; primaryFileId: number; relativePath: string; issue: MagazineIssue }>> {
+    const titles = this.db
+      .select({ seriesId: bookSeriesMemberships.seriesId })
+      .from(bookSeriesMemberships)
+      .where(eq(bookSeriesMemberships.bookId, bookId));
+    const library = this.db.select({ libraryId: books.libraryId }).from(books).where(eq(books.id, bookId));
+    const rows = await this.db
+      .selectDistinct({ bookId: books.id, primaryFileId: bookFiles.id, relativePath: bookFiles.relPath, issue: magazineMetadata })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+      .innerJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
+      .where(
+        and(
+          inArray(bookSeriesMemberships.seriesId, titles),
+          inArray(books.libraryId, library),
+          ne(magazineMetadata.source, 'manual'),
+          namedBySixDigits(bookFiles.relPath),
+          gt(books.id, afterBookId),
+        ),
+      )
+      .orderBy(asc(books.id))
+      .limit(limit);
+    return rows.map((row) => ({ ...row, relativePath: row.relativePath!, issue: toMagazineIssue(row.issue) }));
+  }
+
+  /** Sets the kind of issues read from files, leaving every hand-edited one. Resolves how many changed. */
+  async setDetectedKind(bookIds: readonly number[], kind: MagazineIssueKind): Promise<number> {
+    if (bookIds.length === 0) return 0;
+    const changed = await this.db
+      .update(magazineMetadata)
+      .set({ issueKind: kind, updatedAt: new Date() })
+      .where(and(inArray(magazineMetadata.bookId, [...bookIds]), ne(magazineMetadata.source, 'manual'), ne(magazineMetadata.issueKind, kind)))
+      .returning({ id: magazineMetadata.id });
+    return changed.length;
   }
 
   /**
@@ -127,6 +234,17 @@ export class MagazineMetadataRepository {
     return row ? { issue: toMagazineIssue(row.issue), seriesIndex: row.seriesIndex } : null;
   }
 
+  /** The path of the book's file below its library folder, for a book in a newspaper library. Null otherwise. */
+  async findNewspaperFilePath(bookId: number): Promise<string | null> {
+    const [row] = await this.db
+      .select({ relativePath: bookFiles.relPath })
+      .from(books)
+      .innerJoin(schema.libraries, eq(schema.libraries.id, books.libraryId))
+      .innerJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
+      .where(and(eq(books.id, bookId), eq(schema.libraries.contentType, 'newspapers')));
+    return row?.relativePath ?? null;
+  }
+
   /** Whether the book's library is a newspaper library, where a day's files carry an edition. */
   async isInNewspaperLibrary(bookId: number): Promise<boolean> {
     const [row] = await this.db
@@ -185,11 +303,16 @@ export class MagazineMetadataRepository {
    */
   async findMagazineSeriesIds(seriesIds: readonly number[]): Promise<Set<number>> {
     if (seriesIds.length === 0) return new Set();
+    // One issue answers for a series, so a run of thousands is not read to say yes.
+    const hasIssue = sql`exists (
+      select 1 from ${bookSeriesMemberships}
+      inner join ${magazineMetadata} on ${magazineMetadata.bookId} = ${bookSeriesMemberships.bookId}
+      where ${bookSeriesMemberships.seriesId} = ${schema.bookSeries.id}
+    )`;
     const rows = await this.db
-      .selectDistinct({ seriesId: bookSeriesMemberships.seriesId })
-      .from(bookSeriesMemberships)
-      .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, bookSeriesMemberships.bookId))
-      .where(inArray(bookSeriesMemberships.seriesId, [...seriesIds]));
+      .select({ seriesId: schema.bookSeries.id })
+      .from(schema.bookSeries)
+      .where(and(inArray(schema.bookSeries.id, [...seriesIds]), hasIssue));
     return new Set(rows.map((row) => row.seriesId));
   }
 

@@ -349,7 +349,7 @@ function forgetSavedFilter() {
 const { subscribeLibrary, getProgress, isScanning } = useScanProgress()
 /** New books a scan or upload has streamed into this page; each batch makes the header recount. */
 const liveAddedCount = ref(0)
-const { newBookIds, start: startLiveScan, stop: stopLiveScan } = useLiveScanBooks(libraryId, books, liveAddedCount)
+const { newBookIds, start: startLiveScan, stop: stopLiveScan } = useLiveScanBooks(libraryId, books, liveAddedCount, effectiveCollapseEnabled)
 
 watch(
   libraryId,

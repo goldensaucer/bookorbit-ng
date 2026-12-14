@@ -124,6 +124,14 @@ export interface IssueBookFieldUpdate {
 }
 
 /**
+ * The title a scan gives a book once its file's name reads as an issue: the scan writes it whatever
+ * the title was, so a file dated by reading its name one way gets it too. Null where the title is locked.
+ */
+export function titleForIssueReadFromName(book: IssueBookFields, label: string | null): string | null {
+  return label && book.seriesName && !book.lockedFields.includes('title') ? `${book.seriesName} - ${label}` : null;
+}
+
+/**
  * The book fields that follow an edited issue. The series index always does, since it is the
  * issue's place in its magazine. The title and published date follow only while they still read
  * what the previous issue gave them, so a title or date someone chose stays. Locked fields stay.

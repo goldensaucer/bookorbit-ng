@@ -280,8 +280,8 @@ describe('BookSortBuilder', () => {
 
     const result = service.build([{ field: 'seriesIndex', dir: 'desc' }]);
 
-    // Unit rank, run, number, literal tie break, then the series name.
-    expect(result).toHaveLength(6);
+    // Unit rank, run, number, literal tie break, the series name, then the order inside a newspaper's day.
+    expect(result).toHaveLength(7);
     for (const call of [1, 2, 3, 4, 5]) expect(raw).toHaveBeenNthCalledWith(call, 'DESC');
   });
 
@@ -293,7 +293,7 @@ describe('BookSortBuilder', () => {
       { field: 'seriesIndex', dir: 'desc' },
     ]);
 
-    expect(result).toHaveLength(6);
+    expect(result).toHaveLength(7);
     expect(raw).toHaveBeenNthCalledWith(1, 'ASC');
     expect(raw).toHaveBeenNthCalledWith(2, 'DESC');
     expect(raw).toHaveBeenNthCalledWith(3, 'DESC');

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import {
@@ -24,7 +24,13 @@ import { DB } from '../../db';
 import { bookPublicationDateOrderBy } from '../../db/book-publication-date-sql';
 import { workKeySql } from '../../db/book-work-key';
 import { LINK_FOLDED_BY_PREFERENCE_SQL, LINK_FOLDED_COUNT_SQL, linkMembersCte } from '../../db/link-collapse-sql';
-import { inPeriodicalLibrary, sameDayIssueOrderBy } from '../../db/periodical-library-sql';
+import {
+  inPeriodicalLibrary,
+  namedBySixDigits,
+  sameDayIssueKey,
+  sameDayIssueOrderBy,
+  sameDayIssueOrderByJoined,
+} from '../../db/periodical-library-sql';
 import { seriesHasGapsSql } from '../../db/series-gaps-sql';
 import * as schema from '../../db/schema';
 import {
@@ -135,7 +141,8 @@ type SeriesDetailRow = {
   expectedBookCount: number | null;
   authors: string[];
   indices: string[];
-  members: SeriesVolumeMember[];
+  /** Absent for a newspaper: its issues are counted a file each, so its run is not read for them. */
+  members?: SeriesVolumeMember[];
   /** Some of the listed books sit in a newspaper library. */
   newspaper?: boolean;
 };
@@ -364,23 +371,27 @@ export class SeriesRepository {
     if (rows.length === 0) return null;
 
     const row = rows[0];
+    const newspaper = row.newspaper === true;
 
     const [authorsMap, memberRows] = await Promise.all([
       this.fetchAuthorsForSeries([params.seriesId], params.libraryIds, params.contentFilters),
-      this.db
-        .select({
-          seriesIndex: bookSeriesMemberships.seriesIndex,
-          unit: bookSeriesMemberships.seriesUnit,
-          volumeIndex: bookSeriesMemberships.seriesVolumeIndex,
-          status: userBookStatus.status,
-        })
-        .from(books)
-        .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
-        .leftJoin(userBookStatus, and(eq(userBookStatus.bookId, books.id), eq(userBookStatus.userId, params.userId)))
-        .where(and(eq(bookSeriesMemberships.seriesId, params.seriesId), libraryFilter, ...filterClauses)),
+      // The member rows feed volume counts and number gaps, which a paper of dated files has no use for.
+      newspaper
+        ? null
+        : this.db
+            .select({
+              seriesIndex: bookSeriesMemberships.seriesIndex,
+              unit: bookSeriesMemberships.seriesUnit,
+              volumeIndex: bookSeriesMemberships.seriesVolumeIndex,
+              status: userBookStatus.status,
+            })
+            .from(books)
+            .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+            .leftJoin(userBookStatus, and(eq(userBookStatus.bookId, books.id), eq(userBookStatus.userId, params.userId)))
+            .where(and(eq(bookSeriesMemberships.seriesId, params.seriesId), libraryFilter, ...filterClauses)),
     ]);
 
-    const indices = memberRows.map((row) => row.seriesIndex).filter((index): index is string => index !== null);
+    const indices = (memberRows ?? []).map((row) => row.seriesIndex).filter((index): index is string => index !== null);
 
     return {
       id: row.id,
@@ -391,9 +402,21 @@ export class SeriesRepository {
       expectedBookCount: row.expectedBookCount ?? null,
       authors: authorsMap.get(params.seriesId) ?? [],
       indices,
-      members: memberRows,
-      ...(row.newspaper === true ? { newspaper: true } : {}),
+      ...(memberRows ? { members: memberRows } : {}),
+      ...(newspaper ? { newspaper: true } : {}),
     };
+  }
+
+  /** Whether some issue of the series sits in a newspaper library, whoever may see it: one row answers. */
+  async hasNewspaperIssues(seriesId: number): Promise<boolean> {
+    const rows = await this.db
+      .select({ bookId: books.id })
+      .from(bookSeriesMemberships)
+      .innerJoin(books, eq(books.id, bookSeriesMemberships.bookId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .where(and(eq(bookSeriesMemberships.seriesId, seriesId), eq(libraries.contentType, 'newspapers')))
+      .limit(1);
+    return rows.length > 0;
   }
 
   /** Books the viewer can see: these libraries, under their content filters. */
@@ -596,6 +619,23 @@ export class SeriesRepository {
     return rows.length > limit ? null : rows;
   }
 
+  /** Every book of the listing with its library, in the listing's order, or null past `limit` of them. */
+  async findBookIdList(
+    listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters' | 'sort' | 'order'>,
+    limit: number,
+  ): Promise<{ id: number; libraryId: number }[] | null> {
+    const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
+    const rows = await this.db
+      .select({ id: books.id, libraryId: books.libraryId })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .where(this.plainListingWhere(listing, filterClauses))
+      .orderBy(...this.buildBookSortExpression(listing.sort, listing.order))
+      .limit(limit + 1);
+    return rows.length > limit ? null : rows;
+  }
+
   /**
    * The issues of a magazine in the listing's libraries that name no date, in the magazine's order,
    * or null past `limit` of them.
@@ -612,6 +652,37 @@ export class SeriesRepository {
       .orderBy(...this.buildBookSortExpression('seriesIndex', 'asc'))
       .limit(limit + 1);
     return rows.length > limit ? null : rows.map((row) => row.id);
+  }
+
+  /**
+   * The listing's undated issues that were read from newspaper files with a run of six digits in their
+   * path, with those paths below the library folder. Null past `limit` of them.
+   */
+  async findUndatedSixDigitFiles(
+    listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'>,
+    limit: number,
+  ): Promise<{ bookId: number; relativePath: string }[] | null> {
+    const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
+    const rows = await this.db
+      .select({ bookId: books.id, relativePath: bookFiles.relPath })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .innerJoin(bookFiles, eq(bookFiles.id, books.primaryFileId))
+      .where(
+        and(
+          this.plainListingWhere(listing, filterClauses),
+          isNull(magazineMetadata.issueDate),
+          ne(magazineMetadata.source, 'manual'),
+          eq(libraries.contentType, 'newspapers'),
+          namedBySixDigits(bookFiles.relPath),
+        ),
+      )
+      .orderBy(asc(books.id))
+      .limit(limit + 1);
+    return rows.length > limit ? null : rows.map((row) => ({ bookId: row.bookId, relativePath: row.relativePath! }));
   }
 
   /** Whether the listing's libraries hold any book of the series. */
@@ -697,14 +768,23 @@ export class SeriesRepository {
         seriesIndex: bookSeriesMemberships.seriesIndex,
         unit: bookSeriesMemberships.seriesUnit,
         volumeIndex: bookSeriesMemberships.seriesVolumeIndex,
+        sameDayKey: sameDayIssueKey(),
       })
       .from(bookSeriesMemberships)
       .innerJoin(books, eq(books.id, bookSeriesMemberships.bookId))
+      .leftJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
       .where(and(eq(bookSeriesMemberships.seriesId, params.seriesId), eq(bookSeriesMemberships.bookId, params.bookId), libraryFilter))
       .limit(1);
 
     if (!current) return null;
 
+    // Books that share an index follow each other by id. A newspaper's files of one day follow each
+    // other as the listing has them (see `sameDayIssueOrderBy`): the paper, its editions, its supplements.
+    const sameDayKey = sameDayIssueKey();
+    const laterAtSameIndex =
+      current.sameDayKey === null
+        ? or(isNotNull(sameDayKey), gt(books.id, params.bookId))!
+        : or(sql`${sameDayKey} > ${current.sameDayKey}`, and(sql`${sameDayKey} = ${current.sameDayKey}`, gt(books.id, params.bookId)))!;
     // Mirrors the ascending series order, where unindexed books sort after every indexed one:
     // an indexed book can be followed by an unindexed one, an unindexed one only by another.
     const laterInRun =
@@ -712,7 +792,7 @@ export class SeriesRepository {
         ? and(isNull(bookSeriesMemberships.seriesIndex), gt(books.id, params.bookId))!
         : or(
             compareSeriesIndexSql(bookSeriesMemberships.seriesIndex, '>', current.seriesIndex),
-            and(compareSeriesIndexSql(bookSeriesMemberships.seriesIndex, '>=', current.seriesIndex), gt(books.id, params.bookId)),
+            and(compareSeriesIndexSql(bookSeriesMemberships.seriesIndex, '>=', current.seriesIndex), laterAtSameIndex),
             isNull(bookSeriesMemberships.seriesIndex),
           )!;
     // Runs read in order, so the last issue of v2 leads to the first of v3.
@@ -752,6 +832,7 @@ export class SeriesRepository {
       .where(and(eq(bookSeriesMemberships.seriesId, params.seriesId), eq(books.status, 'present'), libraryFilter, follows, ...filterClauses))
       .orderBy(
         ...seriesIndexOrderBy(bookSeriesMemberships.seriesIndex, bookSeriesMemberships.seriesUnit, bookSeriesMemberships.seriesVolumeIndex, 'ASC'),
+        ...sameDayIssueOrderByJoined(),
         asc(books.id),
         sql`(${bookFiles.id} = ${books.primaryFileId}) DESC`,
         sql`${bookFiles.sortOrder} ASC NULLS LAST`,

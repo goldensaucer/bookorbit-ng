@@ -3,10 +3,12 @@ import { join } from 'path';
 
 import {
   foldWord,
+  magazineIssueEditionKey,
   settleIssueShapes,
   type IssueNameReading,
   type IssueNaming,
   type MagazineIssue,
+  type MagazineIssueKind,
   type MagazineIssueParse,
   type PeriodicalKind,
 } from '@bookorbit/types';
@@ -14,6 +16,7 @@ import {
 import { isPrimaryFormat } from '../../scanner/lib/classify';
 import {
   isIssueGroupingFolder,
+  parseMagazinePath,
   provenNamingFor,
   readUnsettledIssueName,
   sixDigitNameOf,
@@ -33,6 +36,20 @@ export interface ProvenMagazineNaming {
 }
 
 const NOTHING_PROVEN: ProvenMagazineNaming = { naming: {}, decided: [] };
+
+/**
+ * An issue of a newspaper someone set by hand, with its file's path below the library folder. The
+ * title's other files learn from it: its date says where the year sits in the title's six-digit days,
+ * and its kind is the kind of every file named by the same edition.
+ */
+export interface HandEditedIssue {
+  relativePath: string;
+  issueDate: string | null;
+  kind: MagazineIssueKind;
+}
+
+/** Gives a library's hand-edited issues, the oldest edit first, so the latest says what holds. */
+export type HandEditLoader = () => Promise<readonly HandEditedIssue[]>;
 
 interface TwoWayName {
   path: string;
@@ -72,24 +89,60 @@ function readsAsRun(isoDays: readonly string[]): boolean {
 
 /**
  * Where the year sits in a title's six-digit days. A name only one order fits proves it for them all,
- * unless another name proves the opposite. Where every name fits both, the order stands under which the
- * days read as a paper's run and the other order's do not. Undefined when the names leave it open.
+ * unless another name proves the opposite. Failing that, the order someone `picked` by dating one such
+ * file by hand stands. Where every name fits both, the order stands under which the days read as a
+ * paper's run and the other order's do not. Undefined when the names leave it open.
  */
-export function settleSixDigitOrder(names: readonly SixDigitName[]): SixDigitOrder | undefined {
+export function settleSixDigitOrder(names: readonly SixDigitName[], picked?: SixDigitOrder): SixDigitOrder | undefined {
   const proves = (order: SixDigitOrder, other: SixDigitOrder) => names.some((name) => name[order] !== null && name[other] === null);
   const [first, last] = [proves('year-first', 'year-last'), proves('year-last', 'year-first')];
   if (first !== last) return first ? 'year-first' : 'year-last';
+  if (picked) return picked;
   if (first) return undefined;
   const open = names.filter((name) => name['year-first'] !== null && name['year-last'] !== null);
   const runs = SIX_DIGIT_ORDERS.filter((order) => readsAsRun(open.map((name) => name[order]!)));
   return runs.length === 1 ? runs[0] : undefined;
 }
 
+/** The order a hand-set date gives a title's six-digit days: the one that reads the edited file's name as that date. */
+function pickedSixDigitOrder(edits: readonly HandEditedIssue[]): SixDigitOrder | undefined {
+  let picked: SixDigitOrder | undefined;
+  for (const { relativePath, issueDate } of edits) {
+    const days = issueDate ? sixDigitNameOf(relativePath) : null;
+    if (!days || days['year-first'] === days['year-last']) continue;
+    picked = SIX_DIGIT_ORDERS.find((order) => days[order] === issueDate) ?? picked;
+  }
+  return picked;
+}
+
+/** The kind each hand-edited file gives the edition its path names, under what the title's names prove. */
+function learnedEditionKinds(edits: readonly HandEditedIssue[], naming: IssueNamingProof): Record<string, MagazineIssueKind> | null {
+  const kinds: Record<string, MagazineIssueKind> = {};
+  for (const { relativePath, kind } of edits) {
+    const edition = parseMagazinePath(relativePath, naming, 'newspaper').issueEdition;
+    if (edition) kinds[magazineIssueEditionKey(edition)] = kind;
+  }
+  return Object.keys(kinds).length > 0 ? kinds : null;
+}
+
+/** Whether a name is one a title's other names settle: one that reads two ways, or a newspaper's six-digit day. */
+function isSettledByNames(path: string, kind: PeriodicalKind): boolean {
+  return readUnsettledIssueName(path, kind).twoWay !== undefined || (kind === 'newspaper' && sixDigitNameOf(path) !== null);
+}
+
 class NamingEvidence {
   private readonly magazines = new Map<string, TwoWayName[]>();
   private readonly sixDigitNames = new Map<string, SixDigitPath[]>();
+  private readonly handEdits = new Map<string, HandEditedIssue[]>();
 
   constructor(private readonly kind: PeriodicalKind) {}
+
+  /** Only a newspaper's hand edits teach its title anything. */
+  addHandEdit(edit: HandEditedIssue): void {
+    if (this.kind !== 'newspaper') return;
+    const relativePath = edit.relativePath.replace(/\\/g, '/');
+    addTo(this.handEdits, magazineKey(readUnsettledIssueName(relativePath, this.kind)), { ...edit, relativePath });
+  }
 
   add(relativePath: string): void {
     const path = relativePath.replace(/\\/g, '/');
@@ -105,9 +158,13 @@ class NamingEvidence {
 
   proven(): Map<string, ProvenMagazineNaming> {
     const proven = new Map<string, ProvenMagazineNaming>();
-    for (const key of new Set([...this.magazines.keys(), ...this.sixDigitNames.keys()])) {
+    for (const key of new Set([...this.magazines.keys(), ...this.sixDigitNames.keys(), ...this.handEdits.keys()])) {
+      const edits = this.handEdits.get(key) ?? [];
       const sixDigitNames = this.sixDigitNames.get(key) ?? [];
-      const sixDigits = settleSixDigitOrder(sixDigitNames.map(({ days }) => days));
+      const sixDigits = settleSixDigitOrder(
+        sixDigitNames.map(({ days }) => days),
+        pickedSixDigitOrder(edits),
+      );
       const spelled = sixDigitNames.flatMap(({ path }) => {
         const reading = readUnsettledIssueName(path, this.kind, sixDigits);
         return reading.twoWay ? [{ path, reading }] : [];
@@ -118,7 +175,9 @@ class NamingEvidence {
       for (const { shape, answer, by } of settleIssueShapes(names.map(({ reading }) => reading))) {
         if (by === 'names' && answer !== null) settled[shape] = answer;
       }
-      const naming: IssueNamingProof = { ...provenNamingFor(this.kind, settled), ...(sixDigits ? { sixDigits } : {}) };
+      const shapes: IssueNamingProof = { ...provenNamingFor(this.kind, settled), ...(sixDigits ? { sixDigits } : {}) };
+      const editionKinds = learnedEditionKinds(edits, shapes);
+      const naming: IssueNamingProof = { ...shapes, ...(editionKinds ? { editionKinds } : {}) };
       // A name only one reading fits reads the same with or without the proof.
       const decided = names.filter(({ reading }) => {
         const twoWay = reading.twoWay!;
@@ -126,7 +185,7 @@ class NamingEvidence {
       });
       const ordered = sixDigits ? sixDigitNames.filter(({ days }) => days['year-first'] !== null && days['year-last'] !== null) : [];
       const follows = [...new Set([...decided, ...ordered].map(({ path }) => path))];
-      if (follows.length > 0) proven.set(key, { naming, decided: follows });
+      if (follows.length > 0 || editionKinds) proven.set(key, { naming, decided: follows });
     }
     return proven;
   }
@@ -159,6 +218,7 @@ export function proveMagazineNaming(relativePaths: Iterable<string>, kind: Perio
 /**
  * Whether an issue stored from a file differs from what its path reads now. An issue dated from inside
  * its archive keeps that date while the path gives none finer than a year, so only its numbers count.
+ * The kind counts for a file that names an edition, whose kind its title can learn.
  */
 export function issueReadsDifferently(stored: MagazineIssue, read: MagazineIssueParse): boolean {
   const numbersDiffer =
@@ -166,6 +226,7 @@ export function issueReadsDifferently(stored: MagazineIssue, read: MagazineIssue
     stored.issueVolume !== read.issueVolume ||
     (stored.issueNumberEnd ?? null) !== (read.issueNumberEnd ?? null);
   if (numbersDiffer || (stored.issueEdition ?? null) !== (read.issueEdition ?? null)) return true;
+  if (read.issueEdition && stored.kind !== read.kind) return true;
   const datedInside = stored.source === 'embedded' && (read.precision === null || read.precision === 'year');
   if (datedInside) return false;
   return stored.issueDate !== read.issueDate || stored.precision !== read.precision || (stored.issueEndDate ?? null) !== (read.issueEndDate ?? null);
@@ -195,8 +256,10 @@ async function provenBelow(
   scope: NamingScope,
   maxEntries: number,
   kind: PeriodicalKind,
+  handEdits: readonly HandEditedIssue[],
 ): Promise<Map<string, ProvenMagazineNaming>> {
   const evidence = new NamingEvidence(kind);
+  for (const edit of handEdits) evidence.addHandEdit(edit);
   let budget = maxEntries;
 
   async function walk(relative: string): Promise<void> {
@@ -222,33 +285,70 @@ async function provenBelow(
   return evidence.proven();
 }
 
+interface ScopeHandEdits {
+  edits: readonly HandEditedIssue[];
+  /** One of them has a name the folder's other names settle, so what it teaches needs the folder listed. */
+  settledByNames: boolean;
+}
+
+const NO_HAND_EDITS: ScopeHandEdits = { edits: [], settledByNames: false };
+
 /**
  * Reads what magazines' names prove, listing each magazine's folder once for as long as the reader is
  * kept. A scan keeps one for its run, so every file of a magazine is read under the same proof. Only
  * a name that reads two ways, or a newspaper's six-digit day, lists anything, and most magazines have
  * none. `kind` is the library's: a newspaper's names settle less (see `provenNamingFor`), and the parser
- * reads its paths by the same kind.
+ * reads its paths by the same kind. `loadHandEdits` gives a newspaper library's hand-edited issues, read
+ * once, which its titles learn from (see `HandEditedIssue`); they alone list no folder.
  */
 export class MagazineNamingReader {
   private readonly listings = new Map<string, Promise<Map<string, ProvenMagazineNaming>>>();
+  private handEditsByScope: Promise<Map<string, ScopeHandEdits>> | null = null;
 
   constructor(
     private readonly maxEntries = MAGAZINE_NAMING_ENTRY_BUDGET,
     readonly kind: PeriodicalKind = 'magazine',
+    private readonly loadHandEdits?: HandEditLoader,
   ) {}
 
   async read(libraryFolder: string, relativePath: string): Promise<ProvenMagazineNaming> {
     const path = relativePath.replace(/\\/g, '/');
-    const reading = readUnsettledIssueName(path, this.kind);
-    const hasSixDigitDay = this.kind === 'newspaper' && sixDigitNameOf(path) !== null;
-    if (!reading.twoWay && !hasSixDigitDay) return NOTHING_PROVEN;
     const scope = scopeOf(path);
-    const key = `${libraryFolder}\n${scope.folder}`;
+    const handEdits = await this.handEditsIn(scope);
+    const listsFolder = handEdits.settledByNames || isSettledByNames(path, this.kind);
+    if (!listsFolder && handEdits.edits.length === 0) return NOTHING_PROVEN;
+    const key = `${libraryFolder}\n${scope.folder}\n${listsFolder}`;
     let listing = this.listings.get(key);
     if (!listing) {
-      listing = provenBelow(libraryFolder, scope, this.maxEntries, this.kind);
+      listing = listsFolder
+        ? provenBelow(libraryFolder, scope, this.maxEntries, this.kind, handEdits.edits)
+        : Promise.resolve(provenFromHandEdits(handEdits.edits, this.kind));
       this.listings.set(key, listing);
     }
-    return (await listing).get(magazineKey(reading)) ?? NOTHING_PROVEN;
+    return (await listing).get(magazineKey(readUnsettledIssueName(path, this.kind))) ?? NOTHING_PROVEN;
   }
+
+  private async handEditsIn(scope: NamingScope): Promise<ScopeHandEdits> {
+    if (this.kind !== 'newspaper' || !this.loadHandEdits) return NO_HAND_EDITS;
+    this.handEditsByScope ??= this.loadHandEdits().then((edits) => {
+      const byScope = new Map<string, ScopeHandEdits>();
+      for (const edit of edits) {
+        const relativePath = edit.relativePath.replace(/\\/g, '/');
+        const folder = scopeOf(relativePath).folder;
+        const held = byScope.get(folder) ?? NO_HAND_EDITS;
+        byScope.set(folder, {
+          edits: [...held.edits, { ...edit, relativePath }],
+          settledByNames: held.settledByNames || isSettledByNames(relativePath, this.kind),
+        });
+      }
+      return byScope;
+    });
+    return (await this.handEditsByScope).get(scope.folder) ?? NO_HAND_EDITS;
+  }
+}
+
+function provenFromHandEdits(edits: readonly HandEditedIssue[], kind: PeriodicalKind): Map<string, ProvenMagazineNaming> {
+  const evidence = new NamingEvidence(kind);
+  for (const edit of edits) evidence.addHandEdit(edit);
+  return evidence.proven();
 }

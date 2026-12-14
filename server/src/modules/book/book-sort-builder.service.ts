@@ -18,6 +18,7 @@ import {
   userBookRatings,
 } from '../../db/schema';
 import { seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
+import { sameDayIssueOrderBy } from '../../db/periodical-library-sql';
 
 export type BookSortContext = {
   defaultCollectionId?: number;
@@ -197,6 +198,7 @@ export class BookSortBuilder {
         if (!allSorts.some((s) => s.field === 'series')) {
           result.push(sql`${bookMetadata.seriesName} ${sql.raw(D)} NULLS LAST`);
         }
+        result.push(...sameDayIssueOrderBy());
         break;
       case 'format':
         result.push(sql.raw(`(SELECT bf.format FROM book_files bf WHERE bf.id = books.primary_file_id) ${D} NULLS LAST`));

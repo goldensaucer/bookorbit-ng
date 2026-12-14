@@ -11,7 +11,10 @@ import {
   type LibraryContentType,
   type MagazineIssueGapsResponse,
   type MagazineIssuePreview,
+  type OpenIssueDaysResponse,
+  type SeriesBookIdsResponse,
   type SeriesBooksPage,
+  type SeriesNextBookResponse,
   type SeriesPage,
 } from '@bookorbit/types';
 
@@ -275,6 +278,35 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     expect(cards.statusCode, cards.body).toBe(200);
     expect((cards.json() as SeriesPage).items.find((item) => item.id === sport.seriesId)?.coverBookIds).toEqual(newestIds);
 
+    // Reading on from an issue walks its day in the same order, and so does the list of ids "Edit metadata" works from.
+    const walked: string[] = [];
+    for (let bookId: number | undefined = oldestFirst.items[0]!.id; bookId !== undefined;) {
+      const next = await ctx.app.inject({
+        method: 'GET',
+        url: `/api/v1/series/${sport.seriesId}/books/${bookId}/next`,
+        headers: authHeader(ctx.adminToken),
+      });
+      expect(next.statusCode, next.body).toBe(200);
+      const found = (next.json() as SeriesNextBookResponse).next;
+      if (found) walked.push(found.title.slice(paper.length + 3));
+      bookId = found?.bookId;
+    }
+    expect(walked).toEqual([...theDay, '10 November 2025']);
+    const ids = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/series/${sport.seriesId}/book-ids?sort=seriesIndex&order=desc&libraryId=${library.libraryId}`,
+      headers: authHeader(ctx.adminToken),
+    });
+    expect(ids.statusCode, ids.body).toBe(200);
+    expect(ids.json() as SeriesBookIdsResponse).toEqual({ bookIds: newestIds, libraryIds: newestIds.map(() => library.libraryId) });
+    const stranger = await createUserAndLogin(ctx);
+    const hidden = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/series/${sport.seriesId}/book-ids`,
+      headers: authHeader(stranger.accessToken),
+    });
+    expect(hidden.statusCode, hidden.body).toBe(404);
+
     const edit = (bookId: number, issueEdition: string | null) =>
       ctx.app.inject({
         method: 'PUT',
@@ -335,6 +367,173 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       '6 November 2025',
       '7 November 2025',
     ]);
+  });
+
+  it("has a title's files take the kind set by hand for their edition, at once and when added later", async () => {
+    const library = await libraryOf('newspapers');
+    const paper = `Tageblatt ${lettersOnly()}`;
+    const file = (name: string) => join(paper, `${paper} - ${name}.pdf`);
+    const issueOf = async (name: string) => (await detail((await locateBookFileByRelPath(ctx, library.libraryId, file(name))).bookId)).magazineIssue!;
+    for (const name of ['2025-11-07 - Heimat', '2025-11-08 - Heimat', '2025-11-08 - Late Edition', '2025-11-08']) {
+      await createPdfFixture(library.folderPath, file(name), 'Front page');
+    }
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+
+    // Nothing in the word says a section, so it reads as an edition of the paper.
+    expect(await issueOf('2025-11-08 - Heimat')).toMatchObject({ kind: 'regular', issueEdition: 'Heimat' });
+    const taught = await detail((await locateBookFileByRelPath(ctx, library.libraryId, file('2025-11-07 - Heimat'))).bookId);
+    const theDay = async () =>
+      labels(await seriesBooks(taught.seriesId!, 'page=0&size=50&sort=seriesIndex&order=asc'))
+        .filter((label) => label?.startsWith('8 November'))
+        .map((label) => label!.slice('8 November 2025'.length));
+    expect(await theDay()).toEqual(['', ' \u00b7 Heimat', ' \u00b7 Late Edition']);
+
+    const edited = await ctx.app.inject({
+      method: 'PUT',
+      url: `/api/v1/books/${taught.id}/magazine-issue`,
+      headers: authHeader(ctx.adminToken),
+      payload: {
+        issueDate: '2025-11-07',
+        precision: 'day',
+        issueNumber: null,
+        issueVolume: null,
+        kind: 'supplement',
+        label: null,
+        issueEdition: 'Heimat',
+      },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+
+    // The other day's file of that section follows, still as read from its name, and moves behind the editions.
+    expect(await issueOf('2025-11-08 - Heimat')).toMatchObject({ kind: 'supplement', source: 'path' });
+    expect(await issueOf('2025-11-08 - Late Edition')).toMatchObject({ kind: 'regular' });
+    expect(await issueOf('2025-11-08')).toMatchObject({ kind: 'regular' });
+    expect(await theDay()).toEqual(['', ' \u00b7 Late Edition', ' \u00b7 Heimat']);
+
+    await createPdfFixture(library.folderPath, file('2025-11-10 - Heimat'), 'Front page');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    expect(await issueOf('2025-11-10 - Heimat')).toMatchObject({ kind: 'supplement', issueEdition: 'Heimat', source: 'path' });
+
+    // Taking the edit back takes back what the title learned from it.
+    const reset = await ctx.app.inject({ method: 'DELETE', url: `/api/v1/books/${taught.id}/magazine-issue`, headers: authHeader(ctx.adminToken) });
+    expect(reset.statusCode, reset.body).toBe(200);
+    expect(await issueOf('2025-11-07 - Heimat')).toMatchObject({ kind: 'regular', source: 'path' });
+    expect(await issueOf('2025-11-08 - Heimat')).toMatchObject({ kind: 'regular' });
+    expect(await issueOf('2025-11-10 - Heimat')).toMatchObject({ kind: 'regular' });
+  });
+
+  it('asks which pair is the year of six-digit names left open, and dates the title by the answer', async () => {
+    const library = await libraryOf('newspapers');
+    const paper = `Post ${lettersOnly()}`;
+    const fileName = (digits: string) => `${paper.replace(' ', '')}_${digits}.pdf`;
+    const file = (digits: string) => join(paper, fileName(digits));
+    const issueOf = async (digits: string) =>
+      (await detail((await locateBookFileByRelPath(ctx, library.libraryId, file(digits))).bookId)).magazineIssue;
+    for (const digits of ['251103', '251104', '251105']) await createPdfFixture(library.folderPath, file(digits), 'Front page');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+
+    const first = await detail((await locateBookFileByRelPath(ctx, library.libraryId, file('251103'))).bookId);
+    const openDays = async (token = ctx.adminToken) =>
+      ctx.app.inject({
+        method: 'GET',
+        url: `/api/v1/magazine-issues/open-days?seriesId=${first.seriesId}&libraryId=${library.libraryId}`,
+        headers: authHeader(token),
+      });
+    const open = await openDays();
+    expect(open.statusCode, open.body).toBe(200);
+    const asked = open.json() as OpenIssueDaysResponse;
+    expect(asked.count).toBe(3);
+    const digits = asked.example!.fileName.slice(-10, -4);
+    expect(asked.example).toMatchObject({
+      fileName: fileName(digits),
+      days: { 'year-first': `2025-11-${digits.slice(4)}`, 'year-last': `20${digits.slice(4)}-11-25` },
+    });
+
+    const pick = (bookId: number, order: string, token = ctx.adminToken) =>
+      ctx.app.inject({ method: 'POST', url: `/api/v1/books/${bookId}/magazine-issue/day-order`, headers: authHeader(token), payload: { order } });
+    const stranger = await createUserAndLogin(ctx);
+    expect((await pick(asked.example!.bookId, 'year-first', stranger.accessToken)).statusCode).toBeGreaterThanOrEqual(403);
+    expect((await pick(asked.example!.bookId, 'month-first')).statusCode).toBe(400);
+    expect((await issueOf('251103'))?.issueDate ?? null).toBeNull();
+
+    const picked = await pick(asked.example!.bookId, 'year-first');
+    expect(picked.statusCode, picked.body).toBe(200);
+    expect(picked.json()).toEqual({ reread: 2, continuing: false });
+
+    for (const day of ['251103', '251104', '251105']) {
+      expect(await issueOf(day)).toMatchObject({
+        issueDate: `2025-11-${day.slice(4)}`,
+        precision: 'day',
+        source: day === digits ? 'manual' : 'path',
+      });
+    }
+    expect(labels(await seriesBooks(first.seriesId!, 'page=0&size=50&sort=seriesIndex&order=asc'))).toEqual([
+      '3 November 2025',
+      '4 November 2025',
+      '5 November 2025',
+    ]);
+    expect((await openDays()).json()).toEqual({ count: 0, example: null });
+    // The file the answer was given for is titled like the files that followed it.
+    expect((await detail(asked.example!.bookId)).title).toBe(`${paper} - ${Number(digits.slice(4))} November 2025`);
+
+    // A file added later reads by the same answer.
+    await createPdfFixture(library.folderPath, file('251110'), 'Front page');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    expect(await issueOf('251110')).toMatchObject({ issueDate: '2025-11-10', source: 'path' });
+
+    // Taking the answer back leaves the names open again, for every file that followed it.
+    const reset = await ctx.app.inject({
+      method: 'DELETE',
+      url: `/api/v1/books/${asked.example!.bookId}/magazine-issue`,
+      headers: authHeader(ctx.adminToken),
+    });
+    expect(reset.statusCode, reset.body).toBe(200);
+    for (const day of ['251103', '251104', '251105', '251110']) expect((await issueOf(day))?.issueDate ?? null).toBeNull();
+    expect(((await openDays()).json() as OpenIssueDaysResponse).count).toBe(4);
+    expect((await pick(asked.example!.bookId, 'year-last')).json()).toEqual({ reread: 3, continuing: false });
+    expect(await issueOf('251110')).toMatchObject({ issueDate: '2010-11-25', source: digits === '251110' ? 'manual' : 'path' });
+
+    const magazines = await libraryOf('magazines');
+    await createPdfFixture(magazines.folderPath, join('Wired', 'Wired_251103.pdf'), 'Cover');
+    await triggerAndWaitForLibraryScan(ctx, magazines.libraryId);
+    const magazine = await locateBookFileByRelPath(ctx, magazines.libraryId, join('Wired', 'Wired_251103.pdf'));
+    expect((await pick(magazine.bookId, 'year-first')).statusCode).toBe(400);
+  });
+
+  it('does not name a day the paper skips in every year of its run, and names one it skipped once', async () => {
+    const gapsOf = async (firstDay: string, days: number) => {
+      const { seriesId } = await seedDailyRun(await libraryOf('newspapers'), firstDay, days);
+      const members = await ctx.db
+        .select({ bookId: schema.bookSeriesMemberships.bookId })
+        .from(schema.bookSeriesMemberships)
+        .where(eq(schema.bookSeriesMemberships.seriesId, seriesId));
+      await ctx.db.delete(schema.magazineMetadata).where(
+        and(
+          inArray(
+            schema.magazineMetadata.bookId,
+            members.map(({ bookId }) => bookId),
+          ),
+          sql`(to_char(${schema.magazineMetadata.issueDate}, 'MM-DD') = '12-25' or ${schema.magazineMetadata.issueDate} = '2024-03-12')`,
+        ),
+      );
+      const response = await ctx.app.inject({ method: 'GET', url: `/api/v1/series/${seriesId}/issue-gaps`, headers: authHeader(ctx.adminToken) });
+      expect(response.statusCode, response.body).toBe(200);
+      return (response.json() as MagazineIssueGapsResponse).issueGaps;
+    };
+
+    // Three Christmas Days without a paper are the paper's habit. One day in March is a missing file.
+    expect(await gapsOf('2022-11-01', 1_000)).toEqual({
+      count: 1,
+      gaps: [{ year: 2024, count: 1, firstLabel: '12 March 2024', lastLabel: '12 March 2024' }],
+    });
+    // A run that has seen one Christmas cannot tell.
+    expect(await gapsOf('2023-11-01', 150)).toEqual({
+      count: 2,
+      gaps: [
+        { year: 2023, count: 1, firstLabel: '25 December 2023', lastLabel: '25 December 2023' },
+        { year: 2024, count: 1, firstLabel: '12 March 2024', lastLabel: '12 March 2024' },
+      ],
+    });
   });
 
   it("names a daily's missing day and none of the Sundays it never comes out on, which a magazine library would", async () => {

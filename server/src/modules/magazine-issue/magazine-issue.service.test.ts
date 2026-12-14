@@ -9,6 +9,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { BookService } from '../book/book.service';
 import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { ScannerService } from '../scanner/scanner.service';
+import { SeriesService } from '../series/series.service';
 import { UpdateMagazineIssueDto } from './dto/update-magazine-issue.dto';
 import { MagazineIssueSuggestionRepository } from './magazine-issue-suggestion.repository';
 import { MagazineIssueService } from './magazine-issue.service';
@@ -43,9 +44,12 @@ describe('MagazineIssueService', () => {
     findManual: vi.fn(),
     deleteManual: vi.fn(),
     upsertManual: vi.fn(),
+    isInNewspaperLibrary: vi.fn(),
+    findNewspaperFilePath: vi.fn(),
   };
-  const scanner = { reapplyMagazineIssue: vi.fn() };
+  const scanner = { reapplyMagazineIssue: vi.fn(), followHandEditedIssue: vi.fn() };
   const suggestions = { deleteForBooks: vi.fn() };
+  const series = { findUndatedSixDigitFiles: vi.fn() };
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -54,6 +58,7 @@ describe('MagazineIssueService', () => {
     bookService.updateMetadata.mockResolvedValue({ book: { ...book, title: 'Wired - February 2024' } });
     repository.isInMagazineLibrary.mockResolvedValue(true);
     repository.runOrdersByDate.mockResolvedValue(true);
+    scanner.followHandEditedIssue.mockResolvedValue({ reread: 0, continuing: false });
     const moduleRef = await Test.createTestingModule({
       providers: [
         MagazineIssueService,
@@ -61,6 +66,7 @@ describe('MagazineIssueService', () => {
         { provide: MagazineMetadataRepository, useValue: repository },
         { provide: ScannerService, useValue: scanner },
         { provide: MagazineIssueSuggestionRepository, useValue: suggestions },
+        { provide: SeriesService, useValue: series },
       ],
     }).compile();
     service = moduleRef.get(MagazineIssueService);
@@ -91,6 +97,22 @@ describe('MagazineIssueService', () => {
       );
       expect(detail.title).toBe('Wired - February 2024');
       expect(suggestions.deleteForBooks).toHaveBeenCalledWith([7]);
+    });
+
+    it("has the title's other files follow the edit, and stands when they cannot be read", async () => {
+      scanner.followHandEditedIssue.mockRejectedValue(new Error('library folder offline'));
+
+      await expect(service.update(7, { ...february }, user)).resolves.toMatchObject({ title: 'Wired - February 2024' });
+
+      expect(scanner.followHandEditedIssue).toHaveBeenCalledWith(7);
+    });
+
+    it('follows nothing when the save fails', async () => {
+      bookService.updateMetadata.mockRejectedValue(new Error('locked'));
+
+      await expect(service.update(7, { ...february }, user)).rejects.toThrow('locked');
+
+      expect(scanner.followHandEditedIssue).not.toHaveBeenCalled();
     });
 
     it('keeps a volume-ordered run in order when an issue gains a date', async () => {
@@ -171,6 +193,113 @@ describe('MagazineIssueService', () => {
 
       await expect(service.reset(7, user)).rejects.toBeInstanceOf(ServiceUnavailableException);
       expect(repository.upsertManual).toHaveBeenCalledWith(7, manual.issue);
+    });
+
+    it("has the title's other files follow an edit that was dropped, and no other", async () => {
+      repository.findManual.mockResolvedValue(manual);
+      repository.deleteManual.mockResolvedValue(true);
+      scanner.reapplyMagazineIssue.mockResolvedValue('updated');
+      await service.reset(7, user);
+      expect(scanner.followHandEditedIssue).toHaveBeenCalledWith(7);
+
+      scanner.followHandEditedIssue.mockClear();
+      repository.findManual.mockResolvedValue(null);
+      await service.reset(7, user);
+      expect(scanner.followHandEditedIssue).not.toHaveBeenCalled();
+
+      repository.findManual.mockResolvedValue(manual);
+      scanner.reapplyMagazineIssue.mockResolvedValue('file_unavailable');
+      await expect(service.reset(7, user)).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(scanner.followHandEditedIssue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a newspaper's six-digit days that read two ways", () => {
+    const page = { seriesId: 12, libraryId: 6 };
+
+    it('lists the undated files that read as two days, with one read both ways', async () => {
+      series.findUndatedSixDigitFiles.mockResolvedValue([
+        { bookId: 31, relativePath: 'Evening Post/Report 123456.pdf' },
+        { bookId: 32, relativePath: 'Evening Post\\Post_251103.pdf' },
+        { bookId: 33, relativePath: 'Evening Post/Post_251104 Sport.pdf' },
+        { bookId: 34, relativePath: 'Evening Post/Post_111111.pdf' },
+      ]);
+
+      await expect(service.openDays(user, page)).resolves.toEqual({
+        count: 2,
+        example: { bookId: 32, fileName: 'Post_251103.pdf', days: { 'year-first': '2025-11-03', 'year-last': '2003-11-25' } },
+      });
+      expect(series.findUndatedSixDigitFiles).toHaveBeenCalledWith(user, 12, 6);
+    });
+
+    it('has nothing to offer a title with no such file, or one too long to list', async () => {
+      series.findUndatedSixDigitFiles.mockResolvedValue(null);
+
+      await expect(service.openDays(user, page)).resolves.toEqual({ count: 0, example: null });
+    });
+
+    it('dates the file by the order chosen, as a hand edit, and has the title follow', async () => {
+      repository.findNewspaperFilePath.mockResolvedValue('Evening Post/Post_251103 Sport.pdf');
+      repository.isInNewspaperLibrary.mockResolvedValue(true);
+      bookService.getDetail.mockResolvedValue({ ...book, title: 'Evening Post', seriesIndex: null, publishedDate: null, magazineIssue: null });
+      scanner.followHandEditedIssue.mockResolvedValue({ reread: 5, continuing: false });
+
+      await expect(service.pickDayOrder(7, 'year-first', user)).resolves.toEqual({ reread: 5, continuing: false });
+
+      expect(bookService.verifyBookAccess).toHaveBeenCalledWith(7, user, 'editor');
+      const [, fields, , options] = bookService.updateMetadata.mock.calls[0]!;
+      expect(fields).toMatchObject({ seriesIndex: '2025.1103' });
+      expect(options.magazineIssue).toMatchObject({
+        issueDate: '2025-11-03',
+        precision: 'day',
+        kind: 'supplement',
+        issueEdition: 'Sport',
+        label: '3 November 2025 · Sport',
+        source: 'manual',
+      });
+      expect(scanner.followHandEditedIssue).toHaveBeenCalledWith(7);
+    });
+
+    it('reads the year last when that is the order chosen', async () => {
+      repository.findNewspaperFilePath.mockResolvedValue('Evening Post/Post_251103.pdf');
+
+      await service.pickDayOrder(7, 'year-last', user);
+
+      expect(bookService.updateMetadata.mock.calls[0]![3].magazineIssue).toMatchObject({ issueDate: '2003-11-25', precision: 'day' });
+    });
+
+    it('gives the file the title a scan would have, unless its title is locked', async () => {
+      repository.findNewspaperFilePath.mockResolvedValue('Evening Post\\Post_251103.pdf');
+      const named = { ...book, title: 'Front page', seriesName: 'Evening Post', seriesIndex: null, publishedDate: null, magazineIssue: null };
+      bookService.getDetail.mockResolvedValue(named);
+
+      await service.pickDayOrder(7, 'year-first', user);
+      expect(bookService.updateMetadata.mock.calls[0]![1]).toMatchObject({ title: 'Evening Post - 3 November 2025', seriesIndex: '2025.1103' });
+
+      bookService.updateMetadata.mockClear();
+      bookService.getDetail.mockResolvedValue({ ...named, lockedFields: ['title'] });
+      await service.pickDayOrder(7, 'year-first', user);
+      expect(bookService.updateMetadata.mock.calls[0]![1]).not.toHaveProperty('title');
+    });
+
+    it('refuses a file outside a newspaper library, and a name the order gives no day', async () => {
+      repository.findNewspaperFilePath.mockResolvedValue(null);
+      await expect(service.pickDayOrder(7, 'year-first', user)).rejects.toBeInstanceOf(BadRequestException);
+
+      // No month is 25, so only the year last reads these digits as a day.
+      repository.findNewspaperFilePath.mockResolvedValue('Evening Post/Post_112503.pdf');
+      await expect(service.pickDayOrder(7, 'year-first', user)).rejects.toBeInstanceOf(BadRequestException);
+
+      repository.findNewspaperFilePath.mockResolvedValue('Evening Post/Post - 2025-11-03.pdf');
+      await expect(service.pickDayOrder(7, 'year-last', user)).rejects.toBeInstanceOf(BadRequestException);
+      expect(bookService.updateMetadata).not.toHaveBeenCalled();
+    });
+
+    it('refuses people who cannot edit the book', async () => {
+      bookService.verifyBookAccess.mockRejectedValue(new ForbiddenException());
+
+      await expect(service.pickDayOrder(7, 'year-first', user)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(repository.findNewspaperFilePath).not.toHaveBeenCalled();
     });
   });
 });

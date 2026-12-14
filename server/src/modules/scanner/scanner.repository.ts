@@ -1076,6 +1076,7 @@ export class ScannerRepository {
           folderPath: books.folderPath,
           addedAt: books.addedAt,
           title: bookMetadata.title,
+          seriesId: bookMetadata.seriesId,
           seriesName: bookMetadata.seriesName,
           seriesIndex: bookMetadata.seriesIndex,
           publishedDate: bookMetadata.publishedDate,

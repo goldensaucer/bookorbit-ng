@@ -497,10 +497,11 @@ describe('BookQueryBuilder', () => {
 
     const result = builder.buildOrderBy([{ field: 'seriesIndex', dir: 'desc' }]);
 
-    // Unit rank, run, number, literal tie break, then the series name.
-    expect(result).toHaveLength(6);
-    expect(raw).toHaveBeenCalledTimes(5);
+    // Unit rank, run, number, literal tie break, the series name, then the order inside a newspaper's day.
+    expect(result).toHaveLength(7);
+    expect(raw).toHaveBeenCalledTimes(6);
     for (const call of [1, 2, 3, 4, 5]) expect(raw).toHaveBeenNthCalledWith(call, 'DESC');
+    expect(raw).toHaveBeenNthCalledWith(6, expect.stringContaining("libraries.content_type = 'newspapers'"));
   });
 
   it('falls back to default order when runtime direction is invalid', () => {

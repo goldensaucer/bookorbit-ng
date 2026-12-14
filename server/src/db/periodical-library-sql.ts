@@ -1,7 +1,7 @@
 import { PERIODICAL_LIBRARY_CONTENT_TYPES } from '@bookorbit/types';
-import { inArray, notInArray, sql, type SQL } from 'drizzle-orm';
+import { inArray, notInArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
-import { books, libraries, magazineMetadata } from './schema';
+import { libraries } from './schema';
 
 /** The content types of libraries whose files are issues, quoted for raw SQL: `'magazines', 'newspapers'`. */
 export const PERIODICAL_CONTENT_TYPES_SQL = PERIODICAL_LIBRARY_CONTENT_TYPES.map((type) => `'${type}'`).join(', ');
@@ -12,16 +12,42 @@ export function inPeriodicalLibrary(): SQL {
 }
 
 /**
- * Orders the files of one day after their shared series index: the paper itself, its named editions
- * A to Z, then its supplements A to Z. Only a newspaper's files have an edition, so issues without one
- * keep the order they had. The same in both directions: the paper leads its day in a newest-first list too.
+ * An issue's place among the files of its day, read off its `magazine_metadata` row: null for the paper
+ * itself, then named editions A to Z, then supplements A to Z. The leading digit keeps the two apart
+ * whatever the edition is called. Only a newspaper's files have an edition, so every other issue is null.
+ */
+export const SAME_DAY_ISSUE_KEY_SQL = `case when magazine_metadata.issue_edition is null then null else (case when magazine_metadata.issue_kind = 'supplement' then '2' else '1' end) || lower(magazine_metadata.issue_edition) end`;
+
+/** {@link SAME_DAY_ISSUE_KEY_SQL} for a query that joins `magazine_metadata`. Sort it ascending, nulls first. */
+export function sameDayIssueKey(): SQL<string | null> {
+  return sql.raw(SAME_DAY_ISSUE_KEY_SQL) as SQL<string | null>;
+}
+
+/**
+ * Orders the files of one day after their shared series index, in any query over `books`. Only a row
+ * in a newspaper library looks its issue up, so a listing of books or magazines pays one hashed test
+ * per row and no more, and keeps the order it had. The same in both directions: the paper leads its
+ * day in a newest-first list too.
  */
 export function sameDayIssueOrderBy(): SQL[] {
-  const ofBook = (value: SQL) => sql`(select ${value} from ${magazineMetadata} where ${magazineMetadata.bookId} = ${books.id})`;
   return [
-    sql`${ofBook(sql`case when ${magazineMetadata.issueEdition} is null then 0 when ${magazineMetadata.issueKind} = 'supplement' then 2 else 1 end`)} asc nulls first`,
-    sql`${ofBook(sql`lower(${magazineMetadata.issueEdition})`)} asc nulls first`,
+    sql.raw(
+      `case when books.library_id in (select libraries.id from libraries where libraries.content_type = 'newspapers') then (select ${SAME_DAY_ISSUE_KEY_SQL} from magazine_metadata where magazine_metadata.book_id = books.id) end asc nulls first`,
+    ),
   ];
+}
+
+/** {@link sameDayIssueOrderBy} for a query that joins `magazine_metadata`. */
+export function sameDayIssueOrderByJoined(): SQL[] {
+  return [sql`${sameDayIssueKey()} asc nulls first`];
+}
+
+/**
+ * The path has a run of exactly six digits, which a newspaper's file name can give as its day. It
+ * narrows the rows; whether the digits are a day is for the name reader to say.
+ */
+export function namedBySixDigits(path: AnyColumn): SQL {
+  return sql`${path} ~ '(^|[^0-9])[0-9]{6}([^0-9]|$)'`;
 }
 
 /** The library holds books, not issues. */

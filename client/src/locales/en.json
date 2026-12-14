@@ -17015,6 +17015,15 @@
       "showFewer": "Show fewer",
       "yearCount": "{count, plural, one {# possibly missing} other {# possibly missing}}"
     },
+    "openIssueDays": {
+      "heading": "{count, plural, one {# file name reads as two different days} other {# file names read as two different days}}",
+      "explain": "Six digits can put the year first or last, and this paper's names do not say which. Choose for one file and the others follow, now and when files are added later.",
+      "question": "Which day is {file}?",
+      "yearFirst": "year first",
+      "yearLast": "year last",
+      "failed": "The choice could not be saved. Try again.",
+      "continuing": "The rest of this paper's files are being read again in the background. Reload the page in a moment to see them dated."
+    },
     "issueMonths": {
       "label": "Browse by month",
       "years": "Years",

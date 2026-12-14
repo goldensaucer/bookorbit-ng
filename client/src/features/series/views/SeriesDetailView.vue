@@ -22,6 +22,7 @@ import IssueYearJumpBar from '@/features/magazine/components/IssueYearJumpBar.vu
 import IssueYearSections from '@/features/magazine/components/IssueYearSections.vue'
 import MagazineIssueGapPanel from '@/features/magazine/components/MagazineIssueGapPanel.vue'
 import MagazineIssueSuggestionPanel from '@/features/magazine/components/MagazineIssueSuggestionPanel.vue'
+import OpenIssueDaysPanel from '@/features/magazine/components/OpenIssueDaysPanel.vue'
 import { useIssueMonthPaging } from '@/features/magazine/composables/useIssueMonthPaging'
 import { useIssueYearJump } from '@/features/magazine/composables/useIssueYearJump'
 import { useMagazineIssueGaps } from '@/features/magazine/composables/useMagazineIssueGaps'
@@ -52,10 +53,11 @@ import SeriesCompletionBar from '../components/SeriesCompletionBar.vue'
 import SeriesOwnershipBar from '../components/SeriesOwnershipBar.vue'
 import SeriesGapBanner from '../components/SeriesGapBanner.vue'
 import SeriesUnitTabs from '../components/SeriesUnitTabs.vue'
-import { fetchSeriesBooks } from '../api/series'
+import { fetchSeriesBookIds, fetchSeriesBooks } from '../api/series'
 import { groupSeriesBooksByMedia } from '../composables/useSeriesBookMediaGroups'
 import { useSeriesDetail } from '../composables/useSeriesDetail'
 import { seriesPositionToken, seriesUnitCountsLabel, titleContainsPositionToken } from '../lib/series-unit-label'
+import { seriesEditTarget } from '../lib/series-edit-target'
 import { seriesUnitProgress } from '../lib/series-summary'
 import type { SortDirection } from '../types/series'
 import { useCoverStack, MAX_VISIBLE as MAX_STACK_VISIBLE } from '../composables/useCoverStack'
@@ -381,9 +383,25 @@ function handleIssueGapsUpdate(value: boolean) {
   saveIssueGapsPreference(value)
 }
 
-function handleIssuesChanged() {
+const issueEdits = ref(0)
+const openDaysSettled = ref(0)
+
+function reloadIssues() {
   void loadBooks({ reset: true, keepPreviousData: true })
   if (issueGapsState.value !== 'idle') void reloadIssueGaps()
+}
+
+function handleIssuesChanged() {
+  // A date set by hand can settle the title's six-digit names.
+  issueEdits.value += 1
+  reloadIssues()
+}
+
+function handleOpenDaysSettled() {
+  // The order chosen dates files across the title: the cover panel's undated issues and the header's latest issue too.
+  openDaysSettled.value += 1
+  void loadLeadBookPreview(true)
+  reloadIssues()
 }
 
 function goBack() {
@@ -561,6 +579,30 @@ function toggleLeadDescriptionExpanded() {
   leadDescriptionExpanded.value = !leadDescriptionExpanded.value
 }
 
+/**
+ * The whole title's editable books for a page that lists one month of it, or null when the page
+ * lists the title whole, or the title is too long to be given whole: the editor then keeps to the page.
+ */
+async function wholeTitleEditableIds(): Promise<number[] | null> {
+  if (issueMonths.value === null || seriesId.value === null) return null
+  try {
+    const whole = await fetchSeriesBookIds(seriesId.value, { sort: sort.value, order: order.value, libraryId: libraryId.value })
+    if (!whole.bookIds) return null
+    return whole.bookIds.filter((_, at) => hasLibraryPermission('library_edit_metadata', whole.libraryIds[at]!, 'editor'))
+  } catch {
+    return null
+  }
+}
+
+async function loadEveryPage(): Promise<boolean> {
+  while (hasMore.value) {
+    const beforeCount = books.value.length
+    await loadBooks()
+    if (booksError.value || books.value.length === beforeCount) break
+  }
+  return !booksError.value && !hasMore.value
+}
+
 async function editSeriesMetadata() {
   if (!canEditMetadata.value || openingSeriesEditor.value || loadingBooks.value) return
 
@@ -571,25 +613,23 @@ async function editSeriesMetadata() {
 
   openingSeriesEditor.value = true
   try {
-    while (hasMore.value) {
-      const beforeCount = books.value.length
-      await loadBooks()
-      if (booksError.value || books.value.length === beforeCount) break
-    }
-
-    if (booksError.value || hasMore.value) {
+    const wholeTitle = await wholeTitleEditableIds()
+    if (!wholeTitle && !(await loadEveryPage())) {
       toast.error(booksError.value ?? t('series.detail.loadFullSeriesError'))
       return
     }
 
-    const ids = books.value.filter(canEditBookMetadata).map((book) => book.id)
-    if (ids.length === 0) {
+    const target = seriesEditTarget(
+      books.value.filter(canEditBookMetadata).map((book) => book.id),
+      wholeTitle,
+    )
+    if (!target) {
       toast.error(t('series.detail.noBooksToEdit'))
       return
     }
 
-    setBookContext(ids, ids.length)
-    await router.push({ name: 'book-detail', params: { bookId: ids[0] }, query: { tab: 'edit' } })
+    setBookContext(target.ids, target.ids.length)
+    await router.push({ name: 'book-detail', params: { bookId: target.openAt }, query: { tab: 'edit' } })
   } finally {
     openingSeriesEditor.value = false
   }
@@ -929,8 +969,16 @@ defineOptions({ name: 'SeriesDetailView' })
             />
           </div>
 
+          <OpenIssueDaysPanel
+            v-if="isNewspaper && canEditMetadata && books.length > 0"
+            :series-id="seriesId"
+            :library-id="libraryId"
+            :refresh-key="issueEdits"
+            @changed="handleOpenDaysSettled"
+          />
           <MagazineIssueSuggestionPanel
             v-if="isMagazine && canEditMetadata && books.length > 0"
+            :key="openDaysSettled"
             :series-id="seriesId"
             :library-id="libraryId"
             :magazine="seriesInfo?.name ?? null"

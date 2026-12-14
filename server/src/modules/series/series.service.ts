@@ -5,6 +5,7 @@ import type {
   BooksPage,
   IssueMonths,
   MagazineIssueGapsResponse,
+  SeriesBookIdsResponse,
   SeriesBooksPage,
   SeriesDetail,
   SeriesNextBookResponse,
@@ -36,6 +37,7 @@ import { LibraryService } from '../library/library.service';
 import { FindNextSeriesBookDto } from './dto/find-next-series-book.dto';
 import { possibleIssueGaps } from '../magazine/lib/magazine-issue-gaps';
 import { possibleNewspaperIssueGaps } from '../magazine/lib/newspaper-issue-gaps';
+import { ListSeriesBookIdsDto } from './dto/list-series-book-ids.dto';
 import { ListSeriesBooksDto } from './dto/list-series-books.dto';
 import { ListSeriesIssueGapsDto } from './dto/list-series-issue-gaps.dto';
 import { ListSeriesDto } from './dto/list-series.dto';
@@ -184,14 +186,18 @@ export class SeriesService {
     const size = dto.size ?? 50;
     this.assertPaginationWindow(page, size);
 
-    const [accessibleLibraryIds, magazineSeriesIds] = await Promise.all([
+    const opensPage = dto.withIssueMonths === true && page === 0 && !dto.issuePeriod;
+    const [accessibleLibraryIds, magazineSeriesIds, maybeNewspaper] = await Promise.all([
       this.resolveLibraryIds(user, dto.libraryId),
       this.magazineMetadata?.findMagazineSeriesIds([seriesId]),
+      opensPage ? this.seriesRepo.hasNewspaperIssues(seriesId) : false,
     ]);
     if (accessibleLibraryIds.length === 0) {
       throw new NotFoundException('Series not found');
     }
     const isMagazine = magazineSeriesIds?.has(seriesId) ?? false;
+    // A long newspaper opens on one month, so its months are read first and its issues listed once.
+    const monthsFirst = isMagazine && maybeNewspaper;
     const sort = dto.sort ?? 'seriesIndex';
     // A magazine opens on its newest issue, so a client that names no direction gets the right first page.
     const order = dto.order ?? (isMagazine && sort === 'seriesIndex' ? 'desc' : 'asc');
@@ -214,17 +220,18 @@ export class SeriesService {
           libraryIds,
           contentFilters: user.isSuperuser ? undefined : user.contentFilters,
         }),
-        this.seriesRepo.findBookIds({ ...listingOf(libraryIds), page, size }),
+        monthsFirst ? null : this.seriesRepo.findBookIds({ ...listingOf(libraryIds), page, size }),
+        monthsFirst ? this.seriesRepo.findIssueMonths(listingOf(libraryIds)) : null,
       ]);
 
     const shownLibraryIds = dto.libraryId ? accessibleLibraryIds : withoutHiddenLibraries(accessibleLibraryIds, user, 'series');
     const narrowed = shownLibraryIds.length > 0 && shownLibraryIds.length < accessibleLibraryIds.length;
     let listedLibraryIds = narrowed ? shownLibraryIds : accessibleLibraryIds;
-    let [detail, bookPage] = await load(listedLibraryIds);
+    let [detail, listed, monthsRead] = await load(listedLibraryIds);
     // A series kept entirely in hidden libraries still opens, from a book's page, with all its books.
     if (!detail && narrowed) {
       listedLibraryIds = accessibleLibraryIds;
-      [detail, bookPage] = await load(listedLibraryIds);
+      [detail, listed, monthsRead] = await load(listedLibraryIds);
     }
 
     if (!detail) {
@@ -263,15 +270,18 @@ export class SeriesService {
     let issueMonths: IssueMonths | null = null;
     let issuePeriod = dto.issuePeriod ?? null;
     if (dto.withIssueMonths === true && isMagazine && detail.newspaper === true && page === 0) {
-      const months = await this.seriesRepo.findIssueMonths(listingOf(listedLibraryIds));
+      const months = monthsRead ?? (await this.seriesRepo.findIssueMonths(listingOf(listedLibraryIds)));
       const issueCount = months.undated + months.months.reduce((sum, month) => sum + month.count, 0);
       if (issueCount > NEWSPAPER_MONTH_PAGING_MIN_ISSUES) {
         issueMonths = months;
         issuePeriod ??= openingIssuePeriod(months, order);
-        if (issuePeriod && !dto.issuePeriod)
-          bookPage = await this.seriesRepo.findBookIds({ ...listingOf(listedLibraryIds, issuePeriod), page, size });
       }
     }
+    // What was listed beside the detail stands unless the page turned out to open on a month.
+    const bookPage =
+      listed && issuePeriod === (dto.issuePeriod ?? null)
+        ? listed
+        : await this.seriesRepo.findBookIds({ ...listingOf(listedLibraryIds, issuePeriod ?? undefined), page, size });
 
     const members = detail.members ?? [];
     // A series with nothing classified keeps exactly the gaps it always had.
@@ -437,11 +447,62 @@ export class SeriesService {
   }
 
   /**
+   * Every book of a series this user can see in the libraries its page lists, by id and in the page's
+   * order. A newspaper's page holds one month, so what acts on the whole title asks here; null past
+   * the most issues a listing gives whole.
+   */
+  async findBookIdList(user: RequestUser, seriesId: number, dto: ListSeriesBookIdsDto): Promise<SeriesBookIdsResponse> {
+    const [accessibleLibraryIds, magazineSeriesIds] = await Promise.all([
+      this.resolveLibraryIds(user, dto.libraryId),
+      this.magazineMetadata?.findMagazineSeriesIds([seriesId]),
+    ]);
+    if (accessibleLibraryIds.length === 0) throw new NotFoundException('Series not found');
+
+    const sort = dto.sort ?? 'seriesIndex';
+    const order = dto.order ?? (magazineSeriesIds?.has(seriesId) && sort === 'seriesIndex' ? 'desc' : 'asc');
+    const contentFilters = user.isSuperuser ? undefined : user.contentFilters;
+    const shownLibraryIds = dto.libraryId ? accessibleLibraryIds : withoutHiddenLibraries(accessibleLibraryIds, user, 'series');
+    // Like the listing: a series kept entirely in hidden libraries still opens with all its books.
+    const narrowed =
+      shownLibraryIds.length > 0 &&
+      shownLibraryIds.length < accessibleLibraryIds.length &&
+      (await this.seriesRepo.hasBooks({ seriesId, libraryIds: shownLibraryIds, contentFilters }));
+    const rows = await this.seriesRepo.findBookIdList(
+      { seriesId, libraryIds: narrowed ? shownLibraryIds : accessibleLibraryIds, contentFilters, sort, order },
+      ISSUE_YEAR_LISTING_LIMIT,
+    );
+    return rows ? { bookIds: rows.map((row) => row.id), libraryIds: rows.map((row) => row.libraryId) } : { bookIds: null, libraryIds: [] };
+  }
+
+  /**
    * The undated issues of a magazine this user can see in the libraries its page lists, in the
    * magazine's order: what reading their covers would fill. Null for a series that is not a
    * magazine or has too many issues to list.
    */
   async findUndatedIssueIds(user: RequestUser, seriesId: number, libraryId?: number): Promise<number[] | null> {
+    const listing = await this.issueListing(user, seriesId, libraryId);
+    return listing && this.seriesRepo.findUndatedIssueIds(listing, ISSUE_YEAR_LISTING_LIMIT);
+  }
+
+  /**
+   * A newspaper's undated files, among those `findUndatedIssueIds` gives, whose paths hold a run of six
+   * digits: names that may read as a day once someone says where the year sits. Null like it.
+   */
+  async findUndatedSixDigitFiles(
+    user: RequestUser,
+    seriesId: number,
+    libraryId?: number,
+  ): Promise<{ bookId: number; relativePath: string }[] | null> {
+    const listing = await this.issueListing(user, seriesId, libraryId);
+    return listing && this.seriesRepo.findUndatedSixDigitFiles(listing, ISSUE_YEAR_LISTING_LIMIT);
+  }
+
+  /** The libraries a magazine's page lists for this user, or null for a series that is not a magazine. */
+  private async issueListing(
+    user: RequestUser,
+    seriesId: number,
+    libraryId?: number,
+  ): Promise<Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'> | null> {
     const [accessibleLibraryIds, magazineSeriesIds] = await Promise.all([
       this.resolveLibraryIds(user, libraryId),
       this.magazineMetadata?.findMagazineSeriesIds([seriesId]),
@@ -456,10 +517,7 @@ export class SeriesService {
       shownLibraryIds.length > 0 &&
       shownLibraryIds.length < accessibleLibraryIds.length &&
       (await this.seriesRepo.hasBooks({ seriesId, libraryIds: shownLibraryIds, contentFilters }));
-    return this.seriesRepo.findUndatedIssueIds(
-      { seriesId, libraryIds: narrowed ? shownLibraryIds : accessibleLibraryIds, contentFilters },
-      ISSUE_YEAR_LISTING_LIMIT,
-    );
+    return { seriesId, libraryIds: narrowed ? shownLibraryIds : accessibleLibraryIds, contentFilters };
   }
 
   private async resolveLibraryIds(user: RequestUser, scopedLibraryId?: number): Promise<number[]> {

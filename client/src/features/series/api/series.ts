@@ -1,5 +1,5 @@
 import { api } from '@/lib/api'
-import type { IssuePeriod, SeriesBookSort, SeriesBooksPage, SeriesPage, SeriesUnitClass } from '@bookorbit/types'
+import type { IssuePeriod, SeriesBookIdsResponse, SeriesBookSort, SeriesBooksPage, SeriesPage, SeriesUnitClass } from '@bookorbit/types'
 import type { CompletionStatus, SeriesListSort, SortDirection } from '../types/series'
 
 type ListSeriesParams = {
@@ -53,5 +53,15 @@ export async function fetchSeriesBooks(seriesId: number, params: ListSeriesBooks
   })
   const res = await api(`/api/v1/series/${seriesId}/books?${qs}`)
   if (!res.ok) throw new Error(`Failed to fetch series books: ${res.status}`)
+  return res.json()
+}
+
+/** Every book of a series by id, in its listing's order: what a page holding one month of it cannot give. */
+export async function fetchSeriesBookIds(
+  seriesId: number,
+  params: { sort: SeriesBookSort; order: SortDirection; libraryId?: number | null },
+): Promise<SeriesBookIdsResponse> {
+  const res = await api(`/api/v1/series/${seriesId}/book-ids?${toQuery(params)}`)
+  if (!res.ok) throw new Error(`Failed to fetch series book ids: ${res.status}`)
   return res.json()
 }

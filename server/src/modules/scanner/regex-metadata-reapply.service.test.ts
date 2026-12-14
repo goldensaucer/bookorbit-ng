@@ -57,7 +57,10 @@ describe('RegexMetadataReapplyService', () => {
   it('re-reads every issue of a magazine library that has no path rules of its own', async () => {
     const books = [1, 2, 3].map((id) => ({ id, primaryFileId: id * 10 }));
     const outcomes = ['updated', 'unchanged', 'file_unavailable'];
-    const scanner = { applyLibraryRulesToBook: vi.fn().mockImplementation((book: { id: number }) => Promise.resolve(outcomes[book.id - 1])) };
+    const scanner = {
+      applyLibraryRulesToBook: vi.fn().mockImplementation((book: { id: number }) => Promise.resolve(outcomes[book.id - 1])),
+      magazineNamingReader: vi.fn(() => new MagazineNamingReader()),
+    };
     const service = new RegexMetadataReapplyService(makeRepo(books, null, 'magazines') as never, scanner as never);
 
     await service.start(1, owner);
@@ -71,9 +74,11 @@ describe('RegexMetadataReapplyService', () => {
       magazines: true,
       naming: expect.any(MagazineNamingReader),
     });
-    // One reader for the whole run, so each magazine's folder is listed once.
+    // One reader for the whole run, so each magazine's folder is listed once. The scanner makes it for the library.
     const readers = scanner.applyLibraryRulesToBook.mock.calls.map(([, , rules]) => (rules as { naming: unknown }).naming);
     expect(new Set(readers).size).toBe(1);
+    expect(scanner.magazineNamingReader).toHaveBeenCalledTimes(1);
+    expect(scanner.magazineNamingReader).toHaveBeenCalledWith(1, 'magazines');
   });
 
   it('allows one run per library at a time', async () => {

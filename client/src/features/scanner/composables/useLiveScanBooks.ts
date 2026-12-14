@@ -1,5 +1,6 @@
 import { onUnmounted, ref, type Ref } from 'vue'
 import type { BookCard, ScanBooksAddedEvent } from '@bookorbit/types'
+import { foldScanBooks } from '../lib/fold-scan-books'
 import { getSocket } from './useScanProgress'
 
 const HARD_MAX_WAIT_MS = 1000
@@ -13,8 +14,13 @@ const SLOW_POLICY = { maxWaitMs: 200, maxBatchSize: 1 } as const
 const ANIMATION_DURATION_MS = 400
 const ANIMATE_BATCH_LIMIT = 6
 
-export function useLiveScanBooks(libraryId: Ref<number | null>, existingBooks: Ref<BookCard[]>, total?: Ref<number>) {
+/**
+ * Streams the books a scan adds into an open library page. With `collapseSeries` on, the page shows
+ * one card per series, so an arriving book joins its series' card and does not get one of its own.
+ */
+export function useLiveScanBooks(libraryId: Ref<number | null>, existingBooks: Ref<BookCard[]>, total?: Ref<number>, collapseSeries?: Ref<boolean>) {
   const newBookIds = ref(new Set<number>())
+  const foldedBookIds = new Set<number>()
 
   let buffer: BookCard[] = []
   let flushTimer: ReturnType<typeof setTimeout> | null = null
@@ -39,21 +45,8 @@ export function useLiveScanBooks(libraryId: Ref<number | null>, existingBooks: R
     const batch = buffer
     buffer = []
 
-    const batchById = new Map(batch.map((b) => [b.id, b]))
-    const existingIdSet = new Set(existingBooks.value.map((b) => b.id))
-
-    const newBooks = batch.filter((b) => !existingIdSet.has(b.id))
-    const hasUpdates = batch.some((b) => existingIdSet.has(b.id))
-
-    if (newBooks.length === 0 && !hasUpdates) return
-
-    let updated = existingBooks.value
-    if (hasUpdates) {
-      updated = existingBooks.value.map((b) => batchById.get(b.id) ?? b)
-    }
-
-    existingBooks.value = newBooks.length > 0 ? [...newBooks, ...updated] : updated
-    if (newBooks.length > 0 && total) total.value += newBooks.length
+    const newBooks = collapseSeries?.value ? addFolded(batch) : addFlat(batch)
+    if (!newBooks) return
 
     if (newBooks.length > 0 && newBooks.length <= ANIMATE_BATCH_LIMIT) {
       const ids = new Set(newBooks.map((b) => b.id))
@@ -64,6 +57,34 @@ export function useLiveScanBooks(libraryId: Ref<number | null>, existingBooks: R
         newBookIds.value = current
       }, ANIMATION_DURATION_MS)
     }
+  }
+
+  /** Adds a batch to a flat page. Resolves the new cards, or null when the batch changed nothing. */
+  function addFlat(batch: BookCard[]): BookCard[] | null {
+    const batchById = new Map(batch.map((b) => [b.id, b]))
+    const existingIdSet = new Set(existingBooks.value.map((b) => b.id))
+
+    const newBooks = batch.filter((b) => !existingIdSet.has(b.id))
+    const hasUpdates = batch.some((b) => existingIdSet.has(b.id))
+
+    if (newBooks.length === 0 && !hasUpdates) return null
+
+    let updated = existingBooks.value
+    if (hasUpdates) {
+      updated = existingBooks.value.map((b) => batchById.get(b.id) ?? b)
+    }
+
+    existingBooks.value = newBooks.length > 0 ? [...newBooks, ...updated] : updated
+    if (newBooks.length > 0 && total) total.value += newBooks.length
+    return newBooks
+  }
+
+  /** Adds a batch to a page of one card per series. Resolves the new cards. */
+  function addFolded(batch: BookCard[]): BookCard[] {
+    const folded = foldScanBooks(existingBooks.value, batch, foldedBookIds)
+    existingBooks.value = folded.books
+    if (folded.arrived > 0 && total) total.value += folded.arrived
+    return folded.added
   }
 
   function currentPolicy() {
@@ -167,6 +188,7 @@ export function useLiveScanBooks(libraryId: Ref<number | null>, existingBooks: R
     flushDeadlineAt = null
     bufferStartedAt = null
     buffer = []
+    foldedBookIds.clear()
     newBookIds.value = new Set()
     mode = 'slow'
     lastEventAt = null

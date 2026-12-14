@@ -24,6 +24,7 @@ import {
 } from '../../db/schema';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { seriesIndexOrderBy } from '../../common/utils/series-index-sql.utils';
+import { sameDayIssueOrderBy } from '../../db/periodical-library-sql';
 import { foldWorks, WORK_FOLD_OVERFETCH } from './recommendation-work-fold';
 
 type Db = NodePgDatabase<typeof schema>;
@@ -298,6 +299,7 @@ export class RecommendationRepository {
     const onShelf = and(inArray(books.libraryId, libraryIds), eq(bookMetadata.seriesId, seriesId), ...filterClauses);
     const seriesOrder = [
       ...seriesIndexOrderBy(bookMetadata.seriesIndex, bookMetadata.seriesUnit, bookMetadata.seriesVolumeIndex, 'ASC'),
+      ...sameDayIssueOrderBy(),
       asc(bookMetadata.title),
       asc(books.id),
     ];

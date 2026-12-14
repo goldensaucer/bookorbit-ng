@@ -14,6 +14,7 @@ describe('SeriesService - newspapers', () => {
     findIssueYears: vi.fn(),
     findIssueMonths: vi.fn(),
     findIssueFacts: vi.fn(),
+    hasNewspaperIssues: vi.fn(),
   };
   const bookReadService = { findCardsByBookIds: vi.fn(), attachCardGuides: vi.fn() };
   const libraryService = { findAccessibleLibraryIds: vi.fn() };
@@ -46,6 +47,7 @@ describe('SeriesService - newspapers', () => {
     seriesRepo.findDetail.mockResolvedValue(courier);
     seriesRepo.findBookIds.mockResolvedValue({ bookIds: [], total: 143 });
     seriesRepo.findIssueMonths.mockResolvedValue(longRun);
+    seriesRepo.hasNewspaperIssues.mockResolvedValue(true);
   });
 
   it('opens a long run on its latest month, with the months it holds and no year runs', async () => {
@@ -56,12 +58,24 @@ describe('SeriesService - newspapers', () => {
     expect(result.seriesInfo).toMatchObject({ isMagazine: true, isNewspaper: true });
     expect(result).not.toHaveProperty('issueYears');
     expect(seriesRepo.findIssueYears).not.toHaveBeenCalled();
-    // The counts cover the whole run; the page is read again for the month it opens on.
+    // The counts cover the whole run, and are read before the issues, so only the opening month is listed.
+    expect(seriesRepo.findIssueMonths).toHaveBeenCalledTimes(1);
     expect(seriesRepo.findIssueMonths).toHaveBeenCalledWith(expect.not.objectContaining({ issuePeriod: expect.anything() }));
     expect(seriesRepo.findIssueMonths).toHaveBeenCalledWith(
       expect.objectContaining({ seriesId: 8, libraryIds: [1, 2], order: 'desc', collapseLinked: { userId: 7 } }),
     );
-    expect(seriesRepo.findBookIds).toHaveBeenLastCalledWith(expect.objectContaining({ issuePeriod: '2025-03', page: 0, size: 50 }));
+    expect(seriesRepo.findBookIds).toHaveBeenCalledTimes(1);
+    expect(seriesRepo.findBookIds).toHaveBeenCalledWith(expect.objectContaining({ issuePeriod: '2025-03', page: 0, size: 50 }));
+  });
+
+  it('lists the opening month in a second read when the title was not known to be a newspaper beforehand', async () => {
+    seriesRepo.hasNewspaperIssues.mockResolvedValue(false);
+
+    const result = await service().findBooks(reqUser(), 8, { withIssueMonths: true });
+
+    expect(result.issuePeriod).toBe('2025-03');
+    expect(seriesRepo.findBookIds).toHaveBeenCalledTimes(2);
+    expect(seriesRepo.findBookIds).toHaveBeenLastCalledWith(expect.objectContaining({ issuePeriod: '2025-03' }));
   });
 
   it('opens on the first month when the request lists oldest first, skipping months that hold nothing', async () => {
@@ -116,12 +130,14 @@ describe('SeriesService - newspapers', () => {
     expect(result).not.toHaveProperty('issueMonths');
     expect(result).not.toHaveProperty('issuePeriod');
     expect(seriesRepo.findIssueMonths).not.toHaveBeenCalled();
+    expect(seriesRepo.hasNewspaperIssues).not.toHaveBeenCalled();
     expect(seriesRepo.findBookIds).toHaveBeenCalledWith(expect.not.objectContaining({ issuePeriod: expect.anything() }));
   });
 
   it('never counts months for a magazine, however long, and does not call it a newspaper', async () => {
     seriesRepo.findDetail.mockResolvedValue({ ...courier, name: 'Wired', newspaper: undefined });
     seriesRepo.findIssueYears.mockResolvedValue([2026]);
+    seriesRepo.hasNewspaperIssues.mockResolvedValue(false);
 
     const result = await service().findBooks(reqUser(), 8, { withIssueMonths: true, withIssueYears: true });
 
