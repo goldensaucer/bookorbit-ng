@@ -450,6 +450,203 @@ describe('useBookWindow', () => {
     expect(window.total.value).toBe(50)
   })
 
+  describe('refreshRange', () => {
+    type PageAnswer = { ok: boolean; status?: number; json: () => Promise<BooksPage> }
+
+    /** Holds every request until the test answers it. */
+    function holdRequests() {
+      const held: Array<{ block: number; signal: AbortSignal; answer: (page: BooksPage) => void; fail: () => void }> = []
+      fetchMock.mockImplementation(
+        (_url, init) =>
+          new Promise<PageAnswer>((resolve) => {
+            const { page: block } = (JSON.parse(String(init?.body)) as { pagination: { page: number } }).pagination
+            held.push({
+              block,
+              signal: init!.signal as AbortSignal,
+              answer: (page) => resolve({ ok: true, json: () => Promise.resolve(page) }),
+              fail: () => resolve({ ok: false, status: 500, json: () => Promise.reject(new Error('no body')) }),
+            })
+          }),
+      )
+      return held
+    }
+
+    function renamed(page: BooksPage): BooksPage {
+      return { ...page, items: page.items.map((card) => makeBook(card.id, { title: `Fresh ${card.id}` })) }
+    }
+
+    const rows = (start: number, end: number) => () => ({ start, end })
+
+    it('keeps the rows shown until the new ones are read, then has rows elsewhere load again', async () => {
+      mockBlocks(350)
+      const { window } = makeWindow()
+      await flush()
+      await window.ensureRange(200, 220)
+      const held = holdRequests()
+
+      const refreshed = window.refreshRange(rows(210, 230))
+      await flush()
+      expect(held.map(({ block }) => block)).toEqual([2])
+      expect(window.loadedCards.value).toHaveLength(200)
+      expect(window.loading.value).toBe(false)
+
+      held[0]!.answer(renamed(pageFor(2, 351)))
+      await expect(refreshed).resolves.toBe(true)
+
+      expect(window.total.value).toBe(351)
+      expect(window.slots.value).toHaveLength(351)
+      expect((window.slots.value[200] as BookCard).title).toBe('Fresh 201')
+      expect(isBookPlaceholder(window.slots.value[0]!)).toBe(true)
+      expect(isBookPlaceholder(window.slots.value[300]!)).toBe(true)
+      expect(new Set(window.slots.value.map((slot) => slot.id)).size).toBe(351)
+    })
+
+    it('keeps the rows when one of the blocks cannot be read', async () => {
+      mockBlocks(250)
+      const { window } = makeWindow()
+      await flush()
+      const held = holdRequests()
+
+      const refreshed = window.refreshRange(rows(90, 110))
+      await flush()
+      held[0]!.answer(renamed(pageFor(0, 250)))
+      held[1]!.fail()
+      await expect(refreshed).resolves.toBe(false)
+
+      expect((window.slots.value[0] as BookCard).title).toBe('Book 1')
+      expect(window.total.value).toBe(250)
+      expect(window.error.value).toBeNull()
+    })
+
+    it('lives through cards that arrive while it reads, and gives way to a removal, a new query and a later refresh', async () => {
+      mockBlocks(50)
+      const { window, query } = makeWindow()
+      await flush()
+      const held = holdRequests()
+
+      const overArrival = window.refreshRange(rows(0, 20))
+      window.prependBooks([makeBook(900)])
+      held[0]!.answer(renamed(pageFor(0, 51)))
+      await overArrival
+      expect(window.total.value).toBe(51)
+      expect((window.slots.value[0] as BookCard).title).toBe('Fresh 1')
+
+      const overRemoval = window.refreshRange(rows(0, 20))
+      window.removeBooks([1])
+      expect(held[1]!.signal.aborted).toBe(true)
+      held[1]!.answer(pageFor(0, 51))
+      await expect(overRemoval).resolves.toBe(false)
+      expect(window.loadedCards.value.map((card) => card.id)).not.toContain(1)
+
+      const overRefresh = window.refreshRange(rows(0, 20))
+      const later = window.refreshRange(rows(0, 20))
+      expect(held[2]!.signal.aborted).toBe(true)
+      held[3]!.answer(renamed(pageFor(0, 60)))
+      held[2]!.answer(pageFor(0, 51))
+      await expect(Promise.all([overRefresh, later])).resolves.toEqual([true, true])
+      expect(window.total.value).toBe(60)
+
+      const overQuery = window.refreshRange(rows(0, 20))
+      query.value = { sort: [{ field: 'addedAt', dir: 'desc' }] }
+      await nextTick()
+      expect(held[4]!.signal.aborted).toBe(true)
+      held[4]!.answer(pageFor(0, 70))
+      await expect(overQuery).resolves.toBe(true)
+      expect(window.total.value).toBe(60)
+    })
+
+    it('reads no further than the listing goes, and shows a row that moved between two requests once', async () => {
+      mockBlocks(150)
+      const { window } = makeWindow()
+      await flush()
+      const held = holdRequests()
+
+      const refreshed = window.refreshRange(rows(0, 900))
+      await flush()
+      expect(held.map(({ block }) => block)).toEqual([0, 1])
+
+      const second = pageFor(1, 151)
+      held[0]!.answer(pageFor(0, 150))
+      held[1]!.answer({ ...second, items: [makeBook(100), ...second.items.slice(0, 50)] })
+      await refreshed
+
+      expect(window.loadedCards.value.filter((card) => card.id === 100)).toHaveLength(1)
+      expect(isBookPlaceholder(window.slots.value[100]!)).toBe(true)
+      expect(window.total.value).toBe(151)
+    })
+
+    it('reads the rows the page moved on to as well before it changes anything', async () => {
+      mockBlocks(350)
+      const { window } = makeWindow()
+      await flush()
+      const held = holdRequests()
+      let end = 99
+
+      const refreshed = window.refreshRange(() => ({ start: 0, end }))
+      await flush()
+      end = 199
+      held[0]!.answer(renamed(pageFor(0, 350)))
+      await vi.waitFor(() => expect(held.map(({ block }) => block)).toEqual([0, 1]))
+      expect((window.slots.value[0] as BookCard).title).toBe('Book 1')
+
+      held[1]!.answer(renamed(pageFor(1, 350)))
+      await refreshed
+      expect(window.contiguousPrefix.value).toHaveLength(200)
+      expect(window.contiguousPrefix.value.every((card) => card.title?.startsWith('Fresh'))).toBe(true)
+    })
+
+    it('keeps what was changed on a card while it read, but not what the scan counted there', async () => {
+      mockBlocks(50)
+      const { window } = makeWindow()
+      await flush()
+      const held = holdRequests()
+      const counted = (bookCount: number) => ({ bookCount }) as BookCard['collapsedSeries']
+      const titled = (card: BookCard, changes: Partial<BookCard>) => ({ ...card, ...changes })
+
+      window.updateBook(titled(window.slots.value[2] as BookCard, { rating: 1 }))
+      const refreshed = window.refreshRange(rows(0, 20))
+      window.updateBook(titled(window.slots.value[0] as BookCard, { rating: 5 }))
+      window.updateBook(titled(window.slots.value[0] as BookCard, { collapsedSeries: counted(7) }))
+      const page = renamed(pageFor(0, 50))
+      held[0]!.answer({ ...page, items: page.items.map((card) => ({ ...card, collapsedSeries: counted(8) })) })
+      await refreshed
+
+      expect(window.slots.value[0]).toMatchObject({ title: 'Fresh 1', rating: 5, collapsedSeries: { bookCount: 8 } })
+      expect(window.slots.value[2]).toMatchObject({ title: 'Fresh 3', rating: null })
+    })
+
+    it('takes the error of a failed block away once the block is there', async () => {
+      mockBlocks(250)
+      const { window } = makeWindow()
+      await flush()
+      const held = holdRequests()
+      const failed = window.ensureRange(100, 120)
+      held[0]!.fail()
+      await failed
+      expect(window.error.value).toBe('HTTP 500')
+
+      const elsewhere = window.refreshRange(rows(0, 20))
+      held[1]!.answer(pageFor(0, 250))
+      await elsewhere
+      expect(window.error.value).toBe('HTTP 500')
+
+      const there = window.refreshRange(rows(100, 120))
+      held[2]!.answer(pageFor(1, 250))
+      await there
+      expect(window.error.value).toBeNull()
+    })
+
+    it('asks for nothing before the page has loaded', async () => {
+      const held = holdRequests()
+      const { window } = makeWindow()
+      await flush()
+      expect(held).toHaveLength(1)
+
+      await expect(window.refreshRange(rows(0, 20))).resolves.toBe(false)
+      expect(held).toHaveLength(1)
+    })
+  })
+
   it('removeBooks is a no-op when none of the ids are loaded', async () => {
     mockBlocks(20)
     const { window } = makeWindow()

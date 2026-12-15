@@ -311,6 +311,46 @@ describe('useBookViewWindow', () => {
     expect(win.firstVisibleIndex.value).toBe(42)
   })
 
+  it('refreshShown reads the rows on screen again, and in list mode every row loaded', async () => {
+    mockApi(500)
+    const { win, viewMode } = setup()
+    await flush()
+    win.handleRange(300, 320)
+    await flush()
+    fetchMock.mockClear()
+
+    await win.refreshShown()
+    expect(listRequests()).toEqual([3])
+
+    viewMode.value = 'list'
+    win.handleRange(0, 20)
+    await flush()
+    await win.loadMorePrefix()
+    fetchMock.mockClear()
+
+    await win.refreshShown()
+    expect(listRequests()).toEqual([0, 1])
+    expect(win.contiguousPrefix.value).toHaveLength(200)
+  })
+
+  it('refreshShown keeps the rows list mode loaded while it was reading', async () => {
+    mockApi(500)
+    const { win, viewMode } = setup()
+    viewMode.value = 'list'
+    await flush()
+    expect(win.contiguousPrefix.value).toHaveLength(100)
+
+    const refreshed = win.refreshShown()
+    const more = win.loadMorePrefix()
+    await Promise.all([refreshed, more])
+    await win.loadMorePrefix()
+    const loaded = win.contiguousPrefix.value.length
+    expect(loaded).toBeGreaterThanOrEqual(200)
+
+    await Promise.all([win.refreshShown(), win.loadMorePrefix()])
+    expect(win.contiguousPrefix.value.length).toBeGreaterThanOrEqual(loaded)
+  })
+
   it('reflects filter, collapse, and search in the query', async () => {
     mockApi(120)
     const { win } = setup({ collapse: true, q: '  dune  ' })

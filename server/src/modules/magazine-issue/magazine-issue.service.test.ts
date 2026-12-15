@@ -175,7 +175,7 @@ describe('MagazineIssueService', () => {
       await expect(service.reset(7, user)).resolves.toBe(book);
 
       expect(repository.deleteManual).toHaveBeenCalledWith(7);
-      expect(scanner.reapplyMagazineIssue).toHaveBeenCalledWith(7);
+      expect(scanner.reapplyMagazineIssue).toHaveBeenCalledWith(7, manual.issue);
       expect(repository.upsertManual).not.toHaveBeenCalled();
     });
 

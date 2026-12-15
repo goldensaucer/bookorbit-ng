@@ -5,8 +5,15 @@ import type { BookCard, BookQuery, BooksPage } from '@bookorbit/types'
 export const BOOK_WINDOW_BLOCK_SIZE = 100
 const FAILED_BLOCK_RETRY_MS = 2000
 const MAX_ITEMS_PER_ENSURE = 1000
+const REFRESH_BLOCKS_AT_ONCE = 3
+const ROWS_REMOVED = 'rows-removed'
 
 export type BookWindowQuery = Omit<BookQuery, 'pagination'>
+
+export interface BookWindowRange {
+  start: number
+  end: number
+}
 
 export type BookPlaceholder = { id: number; placeholder: true }
 export type BookSlot = BookCard | BookPlaceholder
@@ -49,6 +56,11 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
   const failedAt = new Map<number, number>()
   let generation = 0
   let controller: AbortController | null = null
+  // A refresh outlives the prepends that end other requests, as it replaces every index. Only another
+  // query, or a removal it may not know of yet, makes what it reads wrong.
+  let refreshController: AbortController | null = null
+  // What was changed on the cards since the running refresh began, which what it reads may not have yet.
+  let editsDuringRefresh: Map<number, Partial<BookCard>> | null = null
   let placeholderSeq = 0
   let loadedEndpoint: string | null = null
   // Set while the next query's first block is in flight and the previous query's rows are still on
@@ -90,6 +102,25 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     return promise
   }
 
+  function requestBlock(endpoint: string, block: number, signal: AbortSignal | undefined) {
+    const body: BookQuery = {
+      ...options.query.value,
+      pagination: { page: block, size: BOOK_WINDOW_BLOCK_SIZE },
+    }
+    return api(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    })
+  }
+
+  function setTotals(data: BooksPage) {
+    total.value = data.total
+    bookTotal.value = data.bookTotal ?? data.total
+    workTotal.value = data.workTotal ?? bookTotal.value
+  }
+
   async function loadBlock(block: number) {
     const endpoint = options.endpoint.value
     if (!endpoint) return
@@ -99,16 +130,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     loading.value = true
 
     try {
-      const body: BookQuery = {
-        ...options.query.value,
-        pagination: { page: block, size: BOOK_WINDOW_BLOCK_SIZE },
-      }
-      const res = await api(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal,
-      })
+      const res = await requestBlock(endpoint, block, signal)
       if (gen !== generation) return
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
@@ -122,9 +144,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
         next[start + i] = data.items[i]!
       }
       slots.value = next
-      total.value = data.total
-      bookTotal.value = data.bookTotal ?? data.total
-      workTotal.value = data.workTotal ?? bookTotal.value
+      setTotals(data)
       error.value = null
       failedAt.delete(block)
     } catch (e) {
@@ -176,6 +196,83 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     return pending.length > 0 ? Promise.all(pending).then(() => undefined) : Promise.resolve()
   }
 
+  /**
+   * Reads the rows of a range again and puts the listing on screen as it stands now, in one go: the rows
+   * shown stay until then, and for good when the read fails. `range` is asked again as the blocks come
+   * in, so rows the page moved on to meanwhile are there too. Rows elsewhere may have moved, so they load
+   * again when they are scrolled to. Resolves false when the page is left as it was and needs another try.
+   */
+  async function refreshRange(range: () => BookWindowRange): Promise<boolean> {
+    const endpoint = options.endpoint.value
+    if (!endpoint) return true
+    if (!initialized.value || swapPending) return false
+    refreshController?.abort()
+    const request = new AbortController()
+    refreshController = request
+    const edits = new Map<number, Partial<BookCard>>()
+    editsDuringRefresh = edits
+    const pages = new Map<number, BooksPage>()
+    let latest: BooksPage | null = null
+    try {
+      for (let blocks = blocksOf(range()); blocks.length > 0; blocks = blocksOf(range()).filter((block) => !pages.has(block))) {
+        const read = await Promise.all(
+          blocks.slice(0, REFRESH_BLOCKS_AT_ONCE).map(async (block) => {
+            const res = await requestBlock(endpoint, block, request.signal)
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
+            return [block, (await res.json()) as BooksPage] as const
+          }),
+        )
+        if (request.signal.aborted) break
+        for (const [block, page] of read) pages.set(block, page)
+        latest = read.at(-1)![1]
+      }
+    } catch {
+      if (!request.signal.aborted) return false
+    } finally {
+      if (editsDuringRefresh === edits) editsDuringRefresh = null
+    }
+    // Another query or refresh brings the page up to date itself.
+    if (request.signal.aborted) return request.signal.reason !== ROWS_REMOVED
+    if (!latest) return false
+
+    invalidateInFlight()
+    const next = Array.from({ length: latest.total }, (_, index) => {
+      const current = slots.value[index]
+      return current && isBookPlaceholder(current) ? current : makePlaceholder()
+    }) as BookSlot[]
+    // The listing can move on between two of the requests, which would show a row that moved twice.
+    const placed = new Set<number>()
+    for (const [block, page] of [...pages].sort(([a], [b]) => a - b)) {
+      page.items.forEach((card, index) => {
+        const at = block * BOOK_WINDOW_BLOCK_SIZE + index
+        if (at >= next.length || placed.has(card.id)) return
+        placed.add(card.id)
+        next[at] = edits.has(card.id) ? { ...card, ...edits.get(card.id) } : card
+      })
+      failedAt.delete(block)
+    }
+    slots.value = next
+    setTotals(latest)
+    if (failedAt.size === 0) error.value = null
+    return true
+  }
+
+  /** The blocks that hold a range of rows, as far as the listing goes. */
+  function blocksOf({ start, end }: BookWindowRange): number[] {
+    const lastIndex = Math.max(0, total.value - 1)
+    const from = Math.min(Math.max(0, start), lastIndex)
+    const firstBlock = Math.floor(from / BOOK_WINDOW_BLOCK_SIZE)
+    const lastBlock = Math.floor(Math.min(Math.max(from, end), lastIndex) / BOOK_WINDOW_BLOCK_SIZE)
+    return Array.from({ length: lastBlock - firstBlock + 1 }, (_, offset) => firstBlock + offset)
+  }
+
+  /** What a card changed into, less its series: the scan counts arrivals there, which the server knows better. */
+  function noteEdit(from: BookCard, to: BookCard) {
+    if (!editsDuringRefresh) return
+    const fields = Object.entries(to).filter(([field, value]) => field !== 'collapsedSeries' && value !== from[field as keyof BookCard])
+    if (fields.length > 0) editsDuringRefresh.set(to.id, { ...editsDuringRefresh.get(to.id), ...Object.fromEntries(fields) })
+  }
+
   function invalidateInFlight() {
     generation += 1
     controller?.abort()
@@ -200,6 +297,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
    * series collapse.
    */
   function startQuery(preserveContent: boolean) {
+    refreshController?.abort()
     invalidateInFlight()
     failedAt.clear()
     error.value = null
@@ -261,6 +359,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
       const replacement = byId.get(slot.id)
       if (!replacement || replacement === slot) return slot
       changed = true
+      noteEdit(slot, replacement)
       return replacement
     })
     if (changed) slots.value = next
@@ -275,6 +374,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     const next = slots.value.filter((slot) => isBookPlaceholder(slot) || !idSet.has(slot.id))
     const removed = slots.value.length - next.length
     if (removed === 0) return
+    refreshController?.abort(ROWS_REMOVED)
     invalidateInFlight()
     slots.value = next
     total.value = Math.max(0, total.value - removed)
@@ -341,6 +441,7 @@ export function useBookWindow(options: { endpoint: Ref<string | null>; query: Re
     initialized,
     error,
     ensureRange,
+    refreshRange,
     reset,
     retry,
     contiguousPrefix,

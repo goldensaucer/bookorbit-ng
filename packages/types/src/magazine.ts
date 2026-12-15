@@ -108,8 +108,9 @@ export const MAGAZINE_ISSUE_EDITION_SEPARATOR = " · ";
 /**
  * Words that make a newspaper file a section or pull-out of the day's paper and not an edition of it.
  * "Sport" and "Weekend Magazine" are supplements; "Evening" and "Scotland" are editions. In English,
- * French, German, Spanish, Italian and Dutch, each spelled as `foldWord` leaves it. A title whose
- * sections the list misses, or names wrongly, is taught by setting one file's kind by hand.
+ * French, German, Spanish, Italian and Dutch, each spelled as `foldWord` leaves it. Sections the list
+ * misses are named in the library's own words (`Library.newspaperSectionWords`), and a title the words
+ * read wrongly is taught by setting one file's kind by hand.
  */
 const NEWSPAPER_SUPPLEMENT_WORDS: ReadonlySet<string> = new Set([
   "sport",
@@ -175,17 +176,44 @@ const NEWSPAPER_SUPPLEMENT_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 /** Whether a file named by this edition already reads back as its kind, so the kind's word is not added: "Sport", "Christmas Special". */
-function editionSaysKind(edition: string | null, kind: MagazineIssueKind, kindWord: string): boolean {
+function editionSaysKind(edition: string | null, kind: MagazineIssueKind, kindWord: string, sectionKeys: readonly string[]): boolean {
   if (!edition) return false;
-  return (kind === "supplement" && isNewspaperSupplementName(edition)) || edition.toLowerCase().includes(kindWord.toLowerCase());
+  return (kind === "supplement" && isNewspaperSupplementName(edition, sectionKeys)) || edition.toLowerCase().includes(kindWord.toLowerCase());
 }
 
-/** Whether an edition's words name a section or supplement, which makes its file a supplement. */
-export function isNewspaperSupplementName(edition: string | null | undefined): boolean {
+/**
+ * Whether an edition's words name a section or supplement, which makes its file a supplement. `sectionKeys`
+ * are a library's own words for its sections, as `newspaperSectionKeys` gives them.
+ */
+export function isNewspaperSupplementName(edition: string | null | undefined, sectionKeys: readonly string[] = []): boolean {
   if (!edition) return false;
-  return foldWord(edition)
-    .split(/[^\p{L}]+/u)
-    .some((word) => NEWSPAPER_SUPPLEMENT_WORDS.has(word));
+  if (
+    foldWord(edition)
+      .split(/[^\p{L}]+/u)
+      .some((word) => NEWSPAPER_SUPPLEMENT_WORDS.has(word))
+  ) {
+    return true;
+  }
+  const named = ` ${magazineIssueEditionKey(edition)} `;
+  return sectionKeys.some((key) => named.includes(` ${key} `));
+}
+
+/** The most words of its own a newspaper library can have for its sections. */
+export const NEWSPAPER_SECTION_WORDS_MAX = 100;
+
+/** A library's words for its sections, each once however it is spelled, without those that hold no letter or digit. */
+export function normalizeNewspaperSectionWords(words: readonly string[]): string[] {
+  const byKey = new Map<string, string>();
+  for (const word of words) {
+    const key = magazineIssueEditionKey(word);
+    if (key && !byKey.has(key)) byKey.set(key, word.trim().replace(/\s+/g, " "));
+  }
+  return [...byKey.values()];
+}
+
+/** The form a library's section words are compared in, see `isNewspaperSupplementName`. */
+export function newspaperSectionKeys(words: readonly string[]): string[] {
+  return normalizeNewspaperSectionWords(words).map(magazineIssueEditionKey);
 }
 
 /** The form an edition is compared in, so "Économie" and "economie" name one section of a title. */
@@ -388,7 +416,8 @@ export function formatMagazineIssueMonth(
  * `2025-11-08 to 2025-11-14`, `2023-12 Winter`, `2024 Q2`, `2024-W12`, `2024 #25`, `2024 #7-8`,
  * `2024 Special`, and `2025-11-08 Sport` for a newspaper's edition). The date stays out when its run
  * orders the issue by number (`orderedByNumber`, else when the date was found inside the file): a date
- * in the name would take over the order on the next scan.
+ * in the name would take over the order on the next scan. `sectionKeys` are the own section words of the
+ * library the file is named for, as `newspaperSectionKeys` gives them: its names read back by them too.
  */
 export function formatMagazineIssueKey(
   issue: Pick<
@@ -396,7 +425,7 @@ export function formatMagazineIssueKey(
     "issueDate" | "precision" | "issueNumber" | "issueVolume" | "kind" | "label" | "issueEndDate" | "issueNumberEnd" | "issueEdition"
   > &
     Partial<Pick<MagazineIssue, "source">>,
-  options: { orderedByNumber?: boolean } = {},
+  options: { orderedByNumber?: boolean; sectionKeys?: readonly string[] } = {},
 ): string | null {
   const parts: string[] = [];
   if (issue.issueDate && issue.precision && dateOrdersIssue(issue, options)) {
@@ -433,7 +462,7 @@ export function formatMagazineIssueKey(
   const edition = issue.issueEdition || null;
   if (edition) parts.push(edition);
   const kindWord = ISSUE_KIND_FILE_WORDS[issue.kind];
-  if (kindWord && !editionSaysKind(edition, issue.kind, kindWord)) parts.push(kindWord);
+  if (kindWord && !editionSaysKind(edition, issue.kind, kindWord, options.sectionKeys ?? [])) parts.push(kindWord);
   return parts.length > 0 ? parts.join(" ") : null;
 }
 

@@ -12,6 +12,7 @@ import {
   DEFAULT_FORMAT_PRIORITY,
   DEFAULT_MAGAZINE_FILE_PATTERN,
   DEFAULT_NEWSPAPER_FILE_PATTERN,
+  normalizeNewspaperSectionWords,
   periodicalKindOf,
   resolveRegexMetadataConfig,
 } from '@bookorbit/types';
@@ -223,13 +224,18 @@ export class LibraryService {
     return { samples };
   }
 
-  /** For a library that exists, the reader its scans use, so its preview counts what its hand edits teach its titles. */
+  /**
+   * For a library that exists, the reader its scans use, so its preview counts what its hand edits teach
+   * its titles. Section words the request names count in place of the saved ones.
+   */
   private async previewNamingReader(dto: MagazineIssuePreviewDto): Promise<MagazineNamingReader> {
     const kind = periodicalKindOf(dto.contentType) ?? 'magazine';
     const library = dto.libraryId === undefined ? null : await this.findOne(dto.libraryId);
-    return library && periodicalKindOf(library.contentType) === kind
-      ? this.scannerService.magazineNamingReader(library.id, library.contentType, 'kept', MAGAZINE_PREVIEW_ENTRY_BUDGET)
-      : new MagazineNamingReader(MAGAZINE_PREVIEW_ENTRY_BUDGET, kind);
+    const reader =
+      library && periodicalKindOf(library.contentType) === kind
+        ? this.scannerService.magazineNamingReader(library.id, library.contentType, 'kept', MAGAZINE_PREVIEW_ENTRY_BUDGET)
+        : new MagazineNamingReader(MAGAZINE_PREVIEW_ENTRY_BUDGET, kind);
+    return dto.newspaperSectionWords ? reader.withSectionWords(dto.newspaperSectionWords) : reader;
   }
 
   async create(dto: CreateLibraryDto) {
@@ -268,6 +274,7 @@ export class LibraryService {
       contentType,
       addedAtSource: dto.addedAtSource ?? DEFAULT_LIBRARY_ADDED_AT_SOURCE,
       excludePatterns: dto.excludePatterns ?? [],
+      ...(contentType === 'newspapers' ? { newspaperSectionWords: normalizeNewspaperSectionWords(dto.newspaperSectionWords ?? []) } : {}),
       coverAspectRatio: dto.coverAspectRatio ?? (periodical ? periodicalDefaults.coverAspectRatio : DEFAULT_LIBRARY_COVER_ASPECT_RATIO),
       readingThreshold: dto.readingThreshold ?? 0.25,
       markAsFinishedPercentComplete: dto.markAsFinishedPercentComplete ?? 98,
@@ -344,6 +351,11 @@ export class LibraryService {
     const { folders: rawFolderPaths, ...fields } = dto;
     if (!regexMetadataChanged) delete fields.regexMetadata;
     else fields.regexMetadata = incomingRegexMetadata;
+    const sectionWords =
+      existing.contentType === 'newspapers' && dto.newspaperSectionWords ? normalizeNewspaperSectionWords(dto.newspaperSectionWords) : null;
+    const sectionWordsChanged = sectionWords !== null && !isDeepStrictEqual(sectionWords, existing.newspaperSectionWords);
+    if (sectionWordsChanged) fields.newspaperSectionWords = sectionWords;
+    else delete fields.newspaperSectionWords;
     const folderPaths = rawFolderPaths === undefined ? undefined : await this.assertFolderPathsWithinBrowseRoot(rawFolderPaths);
     if (folderPaths !== undefined || (dto.readOnly && !existing.readOnly)) {
       const paths = folderPaths ?? (await this.libraryRepo.findFoldersByLibrary(id)).map((folder) => folder.path);
@@ -396,6 +408,8 @@ export class LibraryService {
         updated.readOnly,
       );
     }
+
+    if (sectionWordsChanged) void this.scannerService.followSectionWords(id);
 
     const shouldRescan =
       dto.formatPriority !== undefined || dto.allowedFormats !== undefined || dto.excludePatterns !== undefined || folderPaths !== undefined;

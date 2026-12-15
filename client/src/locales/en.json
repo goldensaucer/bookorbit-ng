@@ -14855,6 +14855,17 @@
           "placeholderMore": "Add another pattern",
           "remove": "Remove pattern {pattern}"
         },
+        "sections": {
+          "title": "Supplement names",
+          "count": "{count, plural, one {# name} other {# names}}",
+          "hint": "Common section names, like Sport or Business, are known already. A file that carries a name you add here is a supplement of its day's paper, in every title of this library.",
+          "full": "This library has as many names as it can hold.",
+          "inputLabel": "Section name to add",
+          "placeholder": "Type a section name and press Enter",
+          "placeholderMore": "Add another name",
+          "add": "Add",
+          "remove": "Remove section name {word}"
+        },
         "series": {
           "title": "Series",
           "toggle": "Folders are series",

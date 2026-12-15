@@ -1001,6 +1001,21 @@ describe('LibraryService', () => {
         expect(result.samples[0]!.issue).toMatchObject({ issueDate: null });
       });
 
+      it('reads by the section words its editor has, saved or not', async () => {
+        const unsaved = { kind: 'newspaper', read: vi.fn().mockResolvedValue({ naming: { sectionKeys: ['heimat'] }, decided: [] }) };
+        const withSectionWords = vi.fn().mockReturnValue(unsaved);
+        magazineNamingReader.mockReturnValue({ ...scansRead, withSectionWords });
+        mockSample.mockResolvedValue(['Morning Ledger/Ledger 2025-11-08 Heimat.pdf']);
+        const asked = { paths: ['/papers'], contentType: 'newspapers' as const, newspaperSectionWords: ['Heimat'] };
+
+        const ofLibrary = await service.previewMagazineIssues({ ...asked, libraryId: 6 });
+        const beingMade = await service.previewMagazineIssues(asked);
+
+        expect(withSectionWords).toHaveBeenCalledWith(['Heimat']);
+        expect(ofLibrary.samples[0]!.issue).toMatchObject({ kind: 'supplement', issueEdition: 'Heimat' });
+        expect(beingMade.samples[0]!.issue).toMatchObject({ kind: 'supplement', issueEdition: 'Heimat' });
+      });
+
       it('reads by the kind asked for when the library is of another kind', async () => {
         await service.previewMagazineIssues({ paths: ['/papers'], contentType: 'magazines', libraryId: 6 });
 
@@ -1057,6 +1072,54 @@ describe('LibraryService', () => {
         ).rejects.toBeInstanceOf(BadRequestException);
       }
       expect(libraryRepo.insert).not.toHaveBeenCalled();
+    });
+
+    it('keeps the section words of a newspaper library, each once, and none for another kind', async () => {
+      const newspaperSectionWords = [' Heimat', 'HEIMAT', 'Vie pratique', '-'];
+
+      await service.create({ name: 'Papers', icon: 'ScrollText', folders: ['/a'], contentType: 'newspapers', newspaperSectionWords } as any);
+      await service.create({ name: 'Papers', icon: 'Newspaper', folders: ['/a'], contentType: 'magazines', newspaperSectionWords } as any);
+
+      const [[newspapers], [magazines]] = libraryRepo.insert.mock.calls;
+      expect(newspapers.newspaperSectionWords).toEqual(['Heimat', 'Vie pratique']);
+      expect(magazines).not.toHaveProperty('newspaperSectionWords');
+    });
+
+    describe('changing the section words', () => {
+      const followSectionWords = vi.fn();
+      const stored = (contentType: string) => {
+        const library = { id: 6, name: 'Papers', icon: 'ScrollText', watch: false, contentType, newspaperSectionWords: ['Heimat'] };
+        libraryRepo.findById.mockResolvedValue([library]);
+        libraryRepo.update.mockResolvedValue([library]);
+        libraryRepo.findFoldersByLibrary.mockResolvedValue([{ id: 1, path: '/papers' }]);
+      };
+
+      beforeEach(() => {
+        Object.assign(scannerService, { followSectionWords });
+        followSectionWords.mockReset().mockResolvedValue(undefined);
+      });
+
+      it('has the files follow the new ones', async () => {
+        stored('newspapers');
+
+        await service.update(6, { newspaperSectionWords: ['Heimat', 'heimat', 'Wissen'] } as any);
+
+        expect(libraryRepo.update).toHaveBeenCalledWith(6, { newspaperSectionWords: ['Heimat', 'Wissen'] });
+        expect(followSectionWords).toHaveBeenCalledWith(6);
+      });
+
+      it('does nothing for the same words, or for a library of another kind', async () => {
+        stored('newspapers');
+        await service.update(6, { newspaperSectionWords: ['Heimat'] } as any);
+        stored('magazines');
+        await service.update(6, { newspaperSectionWords: ['Wissen'] } as any);
+
+        expect(libraryRepo.update.mock.calls).toEqual([
+          [6, {}],
+          [6, {}],
+        ]);
+        expect(followSectionWords).not.toHaveBeenCalled();
+      });
     });
   });
 

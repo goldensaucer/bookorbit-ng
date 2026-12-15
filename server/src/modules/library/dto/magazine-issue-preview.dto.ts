@@ -1,4 +1,9 @@
-import { PERIODICAL_LIBRARY_CONTENT_TYPES, type PeriodicalLibraryContentType } from '@bookorbit/types';
+import {
+  MAGAZINE_ISSUE_EDITION_MAX_LENGTH,
+  NEWSPAPER_SECTION_WORDS_MAX,
+  PERIODICAL_LIBRARY_CONTENT_TYPES,
+  type PeriodicalLibraryContentType,
+} from '@bookorbit/types';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
 export class MagazineIssuePreviewDto {
@@ -21,4 +26,12 @@ export class MagazineIssuePreviewDto {
   @IsInt()
   @Min(1)
   libraryId?: number;
+
+  /** A newspaper library's section words as its editor has them, saved or not. Omitted, the ones saved for the library. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(NEWSPAPER_SECTION_WORDS_MAX)
+  @IsString({ each: true })
+  @MaxLength(MAGAZINE_ISSUE_EDITION_MAX_LENGTH, { each: true })
+  newspaperSectionWords?: string[];
 }

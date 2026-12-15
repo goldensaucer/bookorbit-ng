@@ -5,6 +5,7 @@ import {
   isMagazineIssueOrderedByNumber,
   type MagazineIssue,
   type MetadataSeriesMembership,
+  newspaperSectionKeys,
   type SeriesUnit,
   seriesRunOf,
 } from '@bookorbit/types';
@@ -15,7 +16,10 @@ export type PatternSeriesMembership = MetadataSeriesMembership & { volumeIndex?:
 export type PatternMagazineIssue = Pick<
   MagazineIssue,
   'issueDate' | 'precision' | 'issueNumber' | 'issueVolume' | 'kind' | 'label' | 'source' | 'issueEndDate' | 'issueNumberEnd' | 'issueEdition'
->;
+> & {
+  /** For a supplement named by an edition: the own section words of the library the file is named for. */
+  sectionWords?: string[] | null;
+};
 
 /**
  * The metadata a naming pattern can draw on. Every consumer reads these same field names
@@ -109,7 +113,8 @@ export function buildPatternTokens(input: PatternTokenInput): Record<string, str
   if (metadata.magazineIssue) {
     // The series index says how the issue's run orders it, which an issue edited by hand does not record.
     const orderedByNumber = metadata.seriesIndex != null ? isMagazineIssueOrderedByNumber(metadata.seriesIndex, metadata.magazineIssue) : undefined;
-    const issue = formatMagazineIssueKey(metadata.magazineIssue, { orderedByNumber });
+    const sectionKeys = newspaperSectionKeys(metadata.magazineIssue.sectionWords ?? []);
+    const issue = formatMagazineIssueKey(metadata.magazineIssue, { orderedByNumber, sectionKeys });
     if (issue) tokens['issue'] = issue;
     const issueMonth = formatMagazineIssueMonth(metadata.magazineIssue, { orderedByNumber });
     if (issueMonth) tokens['issueMonth'] = issueMonth;

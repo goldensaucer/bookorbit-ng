@@ -52,11 +52,13 @@ function withOneMore(card: BookCard, book: BookCard): BookCard {
  * that series' card, which counts one more, and the first book of a series the page does not show
  * becomes its card. A book without a series, or one the page already shows, is handled as on a flat
  * page. `counted` remembers the books already inside a card, so one that arrives again is not counted
- * twice. The card keeps its covers and its place: those settle when the page is next loaded.
+ * twice. The card keeps its covers and its place: those settle when the page reads its rows again,
+ * which it does shortly after (`useSettledScanCards`).
  *
  * `allShown` says the page holds every card of its listing. While some are still to load, a series the
  * page does not show may have its card among them, so its book is counted and becomes no card: a card
- * made here would stand beside the real one and count the arrivals alone.
+ * made here would stand beside the real one and count the arrivals alone. Reading the rows again shows
+ * such a series at its place.
  */
 export function foldScanBooks(shown: readonly BookCard[], arrivals: readonly BookCard[], counted: Set<number>, allShown = true): FoldedScanBooks {
   const books = [...shown]

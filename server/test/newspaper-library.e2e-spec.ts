@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { mkdir, writeFile } from 'fs/promises';
+import { mkdir, rename, writeFile } from 'fs/promises';
 import { join } from 'path';
 
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -8,6 +8,7 @@ import {
   DEFAULT_NEWSPAPER_FILE_PATTERN,
   NEWSPAPER_MONTH_PAGING_MIN_ISSUES,
   type BookDetail,
+  type BulkRenamePreviewPage,
   type LibraryContentType,
   type MagazineIssueGapsResponse,
   type MagazineIssuePreview,
@@ -502,7 +503,12 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       headers: authHeader(ctx.adminToken),
     });
     expect(reset.statusCode, reset.body).toBe(200);
-    for (const day of ['251103', '251104', '251105', '251110']) expect((await issueOf(day))?.issueDate ?? null).toBeNull();
+    for (const day of ['251103', '251104', '251105', '251110']) {
+      const open = await detail((await locateBookFileByRelPath(ctx, library.libraryId, file(day))).bookId);
+      expect(open.magazineIssue?.issueDate ?? null).toBeNull();
+      // Without a day it is again what its file says it is, at no place in the run, for the file the answer was given on too.
+      expect(open).toMatchObject({ title: 'Front page', seriesIndex: null, publishedDate: null, publishedYear: null });
+    }
     expect(((await openDays()).json() as OpenIssueDaysResponse).count).toBe(4);
     expect((await pick(asked.example!.bookId, 'year-last')).json()).toEqual({ reread: 3, continuing: false });
     expect(await issueOf('251110')).toMatchObject({ issueDate: '2010-11-25', source: digits === '251110' ? 'manual' : 'path' });
@@ -562,6 +568,84 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     });
     expect(await issueOf(digits('251104'))).toMatchObject({ issueDate: '2025-11-04', kind: 'regular', source: 'path' });
     expect(await issueOf(dated('2025-11-08 - Heimat'))).toMatchObject({ kind: 'supplement', source: 'path' });
+  });
+
+  it('keeps to what one hand edit taught a title, however many edits elsewhere came after it', async () => {
+    const library = await libraryOf('newspapers');
+    const paper = `Anzeiger ${lettersOnly()}`;
+    const digits = (name: string) => join(paper, `${paper.replace(' ', '')}_${name}.pdf`);
+    const other = `Bote ${lettersOnly()} - 2025-11-03.pdf`;
+    for (const path of [digits('251103'), digits('251104'), join('Bote', other)]) await createPdfFixture(library.folderPath, path, 'Front page');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const picked = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/books/${(await locateBookFileByRelPath(ctx, library.libraryId, digits('251103'))).bookId}/magazine-issue/day-order`,
+      headers: authHeader(ctx.adminToken),
+      payload: { order: 'year-first' },
+    });
+    expect(picked.statusCode, picked.body).toBe(200);
+
+    // Later edits of another paper's files, as dates accepted from covers leave them: more than were once read of a library.
+    const later = 5_001;
+    const books = await ctx.db
+      .insert(schema.books)
+      .values(
+        Array.from({ length: later }, () => ({
+          libraryId: library.libraryId,
+          libraryFolderId: library.libraryFolderId,
+          folderPath: `${library.folderPath}/${randomUUID()}`,
+          status: 'present' as const,
+        })),
+      )
+      .returning({ id: schema.books.id });
+    await ctx.db.insert(schema.bookFiles).values(
+      books.map(({ id }, index) => {
+        const relPath = `Bote/Bote - scan ${String(index).padStart(4, '0')}.pdf`;
+        return {
+          bookId: id,
+          libraryFolderId: library.libraryFolderId,
+          absolutePath: `${library.folderPath}/${relPath}`,
+          relPath,
+          ino: BigInt((inoSequence += 1)),
+          sizeBytes: 2048,
+          format: 'pdf' as const,
+          role: 'content' as const,
+        };
+      }),
+    );
+    await ctx.db.execute(sql`
+      update books set primary_file_id = book_files.id from book_files
+      where book_files.book_id = books.id and books.library_id = ${library.libraryId} and books.primary_file_id is null
+    `);
+    await ctx.db.insert(schema.magazineMetadata).values(
+      books.map(({ id }) => ({
+        bookId: id,
+        issueDate: '2025-11-05',
+        issueDatePrecision: 'day' as const,
+        source: 'manual' as const,
+        updatedAt: new Date(Date.now() + DAY_MS),
+      })),
+    );
+    // An edit through the app has the library's edits read again.
+    const edited = await ctx.app.inject({
+      method: 'PUT',
+      url: `/api/v1/books/${(await locateBookFileByRelPath(ctx, library.libraryId, join('Bote', other))).bookId}/magazine-issue`,
+      headers: authHeader(ctx.adminToken),
+      payload: { issueDate: '2025-11-03', precision: 'day', issueNumber: null, issueVolume: null, kind: 'special', label: null },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+
+    await createPdfFixture(library.folderPath, digits('251110'), 'Front page');
+    const added = join(library.folderPath, digits('251110'));
+    const previewed = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/libraries/magazine-issues/preview',
+      headers: authHeader(ctx.adminToken),
+      payload: { paths: [library.folderPath], contentType: 'newspapers', libraryId: library.libraryId },
+    });
+    expect(previewed.statusCode, previewed.body).toBe(200);
+    const sample = (previewed.json() as MagazineIssuePreview).samples.filter(({ relativePath }) => added.replace(/\\/g, '/').endsWith(relativePath));
+    expect(sample.map(({ issue }) => issue.issueDate)).toEqual(['2025-11-10']);
   });
 
   it('does not name a day the paper skips in every year of its run, and names one it skipped once', async () => {
@@ -627,6 +711,102 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       gaps: [{ year: 2025, count: 1, firstLabel: '12 February 2025', lastLabel: '12 February 2025' }],
     });
     expect((await gapsOf('magazines'))!.count).toBeGreaterThan(10);
+  });
+
+  it("takes the library's own words for its sections, in every title, for files it has and files it gets", async () => {
+    const library = await libraryOf('newspapers');
+    await ctx.db
+      .update(schema.libraries)
+      .set({ fileNamingPattern: DEFAULT_NEWSPAPER_FILE_PATTERN })
+      .where(eq(schema.libraries.id, library.libraryId));
+    const papers = [`Bote ${lettersOnly()}`, `Kurier ${lettersOnly()}`];
+    const file = (paper: string, name: string) => join(paper, `${paper} - ${name}.pdf`);
+    const issueOf = async (paper: string, name: string) =>
+      (await detail((await locateBookFileByRelPath(ctx, library.libraryId, file(paper, name))).bookId)).magazineIssue!;
+    for (const paper of papers) {
+      for (const name of ['2025-11-08', '2025-11-08 - Heimat', '2025-11-08 - Late Edition'])
+        await createPdfFixture(library.folderPath, file(paper, name), 'Front page');
+    }
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    for (const paper of papers) expect(await issueOf(paper, '2025-11-08 - Heimat')).toMatchObject({ kind: 'regular', issueEdition: 'Heimat' });
+
+    const save = async (newspaperSectionWords: unknown) =>
+      ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/v1/libraries/${library.libraryId}`,
+        headers: authHeader(ctx.adminToken),
+        payload: { newspaperSectionWords },
+      });
+    expect((await save('Heimat')).statusCode).toBe(400);
+    const saved = await save(['Heimat', 'HEIMAT', ' Vie pratique ']);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((saved.json() as { newspaperSectionWords: string[] }).newspaperSectionWords).toEqual(['Heimat', 'Vie pratique']);
+
+    for (const paper of papers) {
+      await expect.poll(async () => (await issueOf(paper, '2025-11-08 - Heimat')).kind, { timeout: 10_000 }).toBe('supplement');
+      expect(await issueOf(paper, '2025-11-08 - Late Edition')).toMatchObject({ kind: 'regular' });
+    }
+    // The file is named by its section alone, which the library's words read back as a supplement.
+    const renames = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/v1/libraries/${library.libraryId}/bulk-rename/preview?page=1&pageSize=50&search=Heimat`,
+      headers: authHeader(ctx.adminToken),
+    });
+    expect(renames.statusCode, renames.body).toBe(200);
+    const renamed = (renames.json() as BulkRenamePreviewPage).items.map(({ newPath }) => newPath?.replace(/\\/g, '/').split(' - ').at(-1));
+    expect(renamed).toEqual(['2025-11-08 Heimat.pdf', '2025-11-08 Heimat.pdf']);
+    await createPdfFixture(library.folderPath, file(papers[0]!, '2025-11-09 - Vie Pratique'), 'Front page');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    expect(await issueOf(papers[0]!, '2025-11-09 - Vie Pratique')).toMatchObject({ kind: 'supplement', source: 'path' });
+
+    // A list without the word gives its files back to the paper.
+    expect((await save(['Vie pratique'])).statusCode).toBe(200);
+    for (const paper of papers)
+      await expect.poll(async () => (await issueOf(paper, '2025-11-08 - Heimat')).kind, { timeout: 10_000 }).toBe('regular');
+    expect(await issueOf(papers[0]!, '2025-11-09 - Vie Pratique')).toMatchObject({ kind: 'supplement' });
+
+    // Another kind of library keeps none.
+    const magazines = await libraryOf('magazines');
+    const refused = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/libraries/${magazines.libraryId}`,
+      headers: authHeader(ctx.adminToken),
+      payload: { name: `Magazines ${lettersOnly()}`, newspaperSectionWords: ['Heimat'] },
+    });
+    expect(refused.statusCode, refused.body).toBe(200);
+    expect((refused.json() as { newspaperSectionWords: string[] }).newspaperSectionWords).toEqual([]);
+  });
+
+  it('takes the day back from a file that names none any more, damaged or of a renamed series', async () => {
+    const library = await libraryOf('newspapers');
+    const paper = `Anzeiger ${lettersOnly()}`;
+    const renamed = `Anzeiger ${lettersOnly()}`;
+    const file = (name: string) => join(paper, `${paper} - ${name}.pdf`);
+    for (const name of ['2025-11-12', '251103']) await createPdfFixture(library.folderPath, file(name), 'Front page');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    const bookOf = async (name: string) => (await locateBookFileByRelPath(ctx, library.libraryId, file(name))).bookId;
+    const request = (method: 'PATCH' | 'POST' | 'DELETE', url: string, payload?: object) =>
+      ctx.app.inject({ method, url: `/api/v1/books/${url}`, headers: authHeader(ctx.adminToken), payload });
+
+    const damaged = await bookOf('2025-11-12');
+    expect(await detail(damaged)).toMatchObject({ title: `${paper} - 12 November 2025`, seriesIndex: '2025.1112', publishedDate: '2025-11-12' });
+    await rename(join(library.folderPath, file('2025-11-12')), join(library.folderPath, file('torn')));
+    await writeFile(join(library.folderPath, file('torn')), 'not a PDF at all');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+    expect(await bookOf('torn')).toBe(damaged);
+    expect(await detail(damaged)).toMatchObject({ title: `${paper} - torn`, seriesIndex: null, publishedDate: null, publishedYear: null });
+
+    const undated = await bookOf('251103');
+    const { title: ownTitle, magazineIssue: unread } = await detail(undated);
+    expect(unread?.issueDate ?? null).toBeNull();
+    const series = await request('PATCH', `${undated}/metadata`, { seriesName: renamed });
+    expect(series.statusCode, series.body).toBe(200);
+    const dated = await request('POST', `${undated}/magazine-issue/day-order`, { order: 'year-first' });
+    expect(dated.statusCode, dated.body).toBe(200);
+    expect(await detail(undated)).toMatchObject({ title: `${renamed} - 3 November 2025`, seriesIndex: '2025.1103', publishedDate: '2025-11-03' });
+    const reset = await request('DELETE', `${undated}/magazine-issue`);
+    expect(reset.statusCode, reset.body).toBeLessThan(300);
+    expect(await detail(undated)).toMatchObject({ title: ownTitle, seriesIndex: null, publishedDate: null });
   });
 
   it('previews names by the defaults of the kind of library being made', async () => {

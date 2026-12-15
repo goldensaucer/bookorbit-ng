@@ -70,6 +70,8 @@ export interface MoveTargetLibrary {
   folderId: number;
   folderPath: string;
   watch: boolean;
+  /** A newspaper library's own section words, which its scans read the moved files' names by. */
+  newspaperSectionWords?: string[];
 }
 
 export interface BookFileMoveUpdate {
@@ -109,6 +111,7 @@ export class BookMoveRepository {
         allowedFormats: libraries.allowedFormats,
         formatPriority: libraries.formatPriority,
         watch: libraries.watch,
+        newspaperSectionWords: libraries.newspaperSectionWords,
         folderId: libraryFolders.id,
         folderPath: libraryFolders.path,
       })

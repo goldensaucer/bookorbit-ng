@@ -138,4 +138,38 @@ describe('LibraryCreatorModal for a newspaper library', () => {
     expect(wrapper.getComponent(LibraryCreatorDetails).props()).toMatchObject({ contentType: 'newspapers', contentTypeLocked: true })
     wrapper.unmount()
   })
+
+  it('takes the names of its supplements, shows them to the preview and saves them, which a magazine library does not', async () => {
+    const wrapper = await mountCreator()
+    const details = () => wrapper.getComponent(LibraryCreatorDetails)
+    details().vm.$emit('update:name', 'Papers')
+    await choose(wrapper, 'newspapers')
+    await navButton(wrapper, 'Scanning').trigger('click')
+    expect(wrapper.getComponent(LibraryCreatorScanner).props('newspaperSectionWords')).toEqual([])
+
+    wrapper.getComponent(LibraryCreatorScanner).vm.$emit('update:newspaperSectionWords', ['Heimat'])
+    await navButton(wrapper, 'Folders').trigger('click')
+    expect(wrapper.getComponent(LibraryCreatorFolders).props('newspaperSectionWords')).toEqual(['Heimat'])
+    wrapper.getComponent(LibraryCreatorFolders).vm.$emit('update:folders', ['/papers'])
+    await flushPromises()
+
+    const savedBodies = () =>
+      apiMock.mock.calls
+        .filter(([url, init]) => url === '/api/v1/libraries' && init?.method === 'POST')
+        .map(([, init]) => JSON.parse(init!.body as string) as Partial<Library>)
+    const saveButton = () => wrapper.findAll('button').find((button) => button.text() === 'Create library')!
+    await saveButton().trigger('click')
+    await flushPromises()
+    expect(savedBodies()).toEqual([expect.objectContaining({ contentType: 'newspapers', newspaperSectionWords: ['Heimat'] })])
+
+    await navButton(wrapper, 'Library').trigger('click')
+    await choose(wrapper, 'magazines')
+    await saveButton().trigger('click')
+    await flushPromises()
+    expect(savedBodies()[1]).toMatchObject({ contentType: 'magazines' })
+    expect(savedBodies()[1]).not.toHaveProperty('newspaperSectionWords')
+    await navButton(wrapper, 'Scanning').trigger('click')
+    expect(wrapper.getComponent(LibraryCreatorScanner).props('newspaperSectionWords')).toBeNull()
+    wrapper.unmount()
+  })
 })

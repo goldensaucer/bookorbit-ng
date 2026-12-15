@@ -57,6 +57,8 @@ export interface IssueNamingProof extends IssueNaming {
   sixDigits?: SixDigitOrder;
   /** The kind of the title's files named by an edition, by `magazineIssueEditionKey`: "sport" a supplement. */
   editionKinds?: Readonly<Record<string, MagazineIssueKind>>;
+  /** The library's own words for sections that are supplements, as `newspaperSectionKeys` gives them. */
+  sectionKeys?: readonly string[];
 }
 
 /**
@@ -530,7 +532,7 @@ export function parseMagazinePath(relativePath: string, proven: IssueNamingProof
   const saysNothing = date === null && numbers.issueNumber === null && numbers.issueVolume === null;
   const { magazineName, kind } = nameAndKind(reading, stem, folders);
   const edition = periodical === 'newspaper' ? editionOf(folders, stem, reading, proven) : null;
-  // What someone set by hand for a file of this edition counts for more than what its words suggest.
+  // What someone set by hand for a file of this edition counts for more than what its words, or the library's, suggest.
   const learnedKind = edition ? learnedKindOf(proven.editionKinds, magazineIssueEditionKey(edition)) : undefined;
   const parse: MagazineIssueParse = {
     magazineName: magazineName ?? (saysNothing ? stem || null : null),
@@ -538,7 +540,7 @@ export function parseMagazinePath(relativePath: string, proven: IssueNamingProof
     precision: date?.precision ?? null,
     issueNumber: numbers.issueNumber,
     issueVolume: numbers.issueVolume,
-    kind: learnedKind ?? (kind === 'regular' && isNewspaperSupplementName(edition) ? 'supplement' : kind),
+    kind: learnedKind ?? (kind === 'regular' && isNewspaperSupplementName(edition, proven.sectionKeys) ? 'supplement' : kind),
     label: issueLabel(date, numbers, edition),
     issueEndDate: date?.endDate ?? null,
     issueNumberEnd: numbers.issueNumberEnd,

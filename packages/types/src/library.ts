@@ -65,6 +65,8 @@ export interface Library {
   organizationMode: OrganizationMode;
   addedAtSource: AddedAtSource;
   excludePatterns: string[];
+  /** A newspaper library's own words for the sections that are supplements, beside the built-in ones. Older servers omit this field. */
+  newspaperSectionWords?: string[];
   readingThreshold: number;
   markAsFinishedPercentComplete: number;
   fileNamingPattern?: string | null;

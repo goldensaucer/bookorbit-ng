@@ -1,4 +1,10 @@
-import { formatMagazineIssueKey, isNewspaperSupplementName, magazineIssueLabel, type MagazineIssueInput } from '@bookorbit/types';
+import {
+  formatMagazineIssueKey,
+  isNewspaperSupplementName,
+  magazineIssueLabel,
+  newspaperSectionKeys,
+  type MagazineIssueInput,
+} from '@bookorbit/types';
 
 import { manualIssueAsParse, readManualMagazineIssue } from './magazine-issue-edit';
 import { issueReadsDifferently } from './magazine-issue-naming';
@@ -97,6 +103,17 @@ describe("a newspaper file's edition", () => {
     expect(formatMagazineIssueKey({ ...issue, kind: 'special', issueEdition: 'Scotland' })).toBe('2025-11-08 Scotland Special');
     expect(formatMagazineIssueKey({ ...issue, kind: 'supplement', issueEdition: null })).toBe('2025-11-08 Supplement');
     expect(formatMagazineIssueKey({ ...issue, kind: 'regular', issueEdition: 'Evening' })).toBe('2025-11-08 Evening');
+  });
+
+  it("leaves the kind out for a section the library names itself, whose file reads back by the library's words", () => {
+    const sectionKeys = newspaperSectionKeys(['Harbourside']);
+    const first = parseMagazinePath(`${PAPER}/${PAPER} - 2025-11-10 Harbourside.pdf`, { sectionKeys }, 'newspaper');
+    const key = formatMagazineIssueKey({ ...first, source: 'path' }, { sectionKeys });
+
+    expect(first.kind).toBe('supplement');
+    expect(key).toBe('2025-11-10 Harbourside');
+    expect(parseMagazinePath(`${PAPER}/2025/11/${PAPER} - ${key}.pdf`, { sectionKeys }, 'newspaper')).toEqual(first);
+    expect(formatMagazineIssueKey({ ...first, source: 'path' })).toBe('2025-11-10 Harbourside Supplement');
   });
 
   it('labels an issue by its date, numbers and edition', () => {

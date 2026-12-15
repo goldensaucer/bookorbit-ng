@@ -14,6 +14,7 @@ describe('SeriesService - newspapers', () => {
     findIssueYears: vi.fn(),
     findIssueMonths: vi.fn(),
     findIssueFacts: vi.fn(),
+    listsAnyIssue: vi.fn(),
     hasNewspaperIssues: vi.fn(),
   };
   const bookReadService = { findCardsByBookIds: vi.fn(), attachCardGuides: vi.fn() };
@@ -198,6 +199,41 @@ describe('SeriesService - newspapers', () => {
       seriesRepo.findIssueFacts.mockResolvedValue(null);
 
       await expect(service().findIssueGaps(reqUser(), 8, {})).resolves.toEqual({ issueGaps: null });
+    });
+
+    describe('for someone who hides a library from the Series page', () => {
+      const hidesTwo = { ...reqUser(), settings: { libraryVisibility: { hidden: { series: [2] } } } };
+      const regular = () => run.map((issue) => ({ ...issue, inNewspaperLibrary: true }));
+
+      it('reads the libraries the page shows, and no hidden one while those hold an issue of any kind', async () => {
+        seriesRepo.findIssueFacts.mockResolvedValue([]);
+        seriesRepo.listsAnyIssue.mockResolvedValue(true);
+
+        await service().findIssueGaps(hidesTwo, 8, {});
+
+        expect(seriesRepo.findIssueFacts).toHaveBeenCalledTimes(1);
+        expect(seriesRepo.findIssueFacts).toHaveBeenCalledWith(expect.objectContaining({ libraryIds: [1] }), expect.any(Number));
+        expect(seriesRepo.listsAnyIssue).toHaveBeenCalledWith(expect.objectContaining({ seriesId: 8, libraryIds: [1] }));
+      });
+
+      it('reads every library once the shown ones hold no issue at all, as its page lists them then', async () => {
+        seriesRepo.findIssueFacts.mockResolvedValueOnce([]).mockResolvedValueOnce(regular());
+        seriesRepo.listsAnyIssue.mockResolvedValue(false);
+
+        const result = await service().findIssueGaps(hidesTwo, 8, {});
+
+        expect(seriesRepo.findIssueFacts).toHaveBeenLastCalledWith(expect.objectContaining({ libraryIds: [1, 2] }), expect.any(Number));
+        expect(result.issueGaps).toMatchObject({ count: 1 });
+      });
+
+      it('asks nothing more when the shown libraries gave regular issues', async () => {
+        seriesRepo.findIssueFacts.mockResolvedValue(regular());
+
+        await service().findIssueGaps(hidesTwo, 8, {});
+
+        expect(seriesRepo.findIssueFacts).toHaveBeenCalledTimes(1);
+        expect(seriesRepo.listsAnyIssue).not.toHaveBeenCalled();
+      });
     });
 
     it('still works them out for a magazine', async () => {

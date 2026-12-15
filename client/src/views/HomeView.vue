@@ -54,6 +54,7 @@ import { useBookLinkSync } from '@/features/book/composables/useBookLinkSync'
 import { useBookNavigation } from '@/features/book/composables/useBookNavigation'
 import { useLiveScanBooks } from '@/features/scanner/composables/useLiveScanBooks'
 import { useLibraryScan } from '@/features/scanner/composables/useLibraryScan'
+import { useSettledScanCards } from '@/features/scanner/composables/useSettledScanCards'
 import { useFilterPanel } from '@/features/book/composables/useFilterPanel'
 import { useFilterTokens } from '@/features/book/composables/useFilterTokens'
 import { useSortBarLabels } from '@/features/book/composables/useSortFields'
@@ -159,6 +160,7 @@ const {
   hasMorePrefix,
   loadMorePrefix,
   handleRange,
+  refreshShown,
   handleFirstVisibleIndex,
   registerScroller,
   handleJump,
@@ -351,11 +353,12 @@ const { subscribeLibrary, getProgress, isScanning } = useScanProgress()
 const liveAddedCount = ref(0)
 /** Every card of the listing is on the page, none still to load. */
 const allCardsLoaded = computed(() => booksInitialized.value && books.value.length >= total.value)
+const { settleSoon } = useSettledScanCards({ libraryId, enabled: effectiveCollapseEnabled, refresh: refreshShown })
 const {
   newBookIds,
   start: startLiveScan,
   stop: stopLiveScan,
-} = useLiveScanBooks(libraryId, books, liveAddedCount, effectiveCollapseEnabled, allCardsLoaded)
+} = useLiveScanBooks(libraryId, books, liveAddedCount, effectiveCollapseEnabled, allCardsLoaded, settleSoon)
 
 watch(
   libraryId,
@@ -408,6 +411,7 @@ const { sizeBytes, lastScanAt, refresh: refreshHeaderFacts } = useLibraryHeaderF
 const libraryScanning = computed(() => libraryId.value !== null && isScanning(libraryId.value))
 
 function reloadAfterLibraryChange() {
+  settleSoon()
   refreshBuckets()
   void refreshHeaderFacts()
 }

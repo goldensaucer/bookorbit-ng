@@ -16,6 +16,7 @@ import { formatNumber } from '@/i18n/formatters'
 import { formatColorVar } from '@/features/book/lib/format-colors'
 import { formatFamilyColor } from '@/features/settings/libraries/lib/library-formats'
 import LibraryCreatorCard from './LibraryCreatorCard.vue'
+import LibraryCreatorSectionWords from './LibraryCreatorSectionWords.vue'
 import LibraryOrganizationPreview from './LibraryOrganizationPreview.vue'
 import LibrarySeriesPreview from './LibrarySeriesPreview.vue'
 
@@ -34,6 +35,8 @@ const props = defineProps<{
   recomputeJob?: AddedAtRecomputeJob | null
   recomputeErrorKey?: string | null
   excludePatterns: string[]
+  /** A newspaper library's own words for its supplements. Null for another kind of library, which has none. */
+  newspaperSectionWords?: string[] | null
   regexMetadata?: RegexMetadataConfig | null
   /** Custom rules that turning folders-as-series on replaced, brought back when it is turned off. */
   replacedRegexMetadata?: RegexMetadataConfig | null
@@ -44,6 +47,7 @@ const emit = defineEmits<{
   'update:allowedFormats': [value: string[]]
   'update:addedAtSource': [value: AddedAtSource]
   'update:excludePatterns': [value: string[]]
+  'update:newspaperSectionWords': [value: string[]]
   'update:regexMetadata': [value: RegexMetadataConfig | null]
   'update:replacedRegexMetadata': [value: RegexMetadataConfig | null]
   recompute: []
@@ -144,6 +148,10 @@ function onPatternKeydown(event: KeyboardEvent) {
     event.preventDefault()
     addPattern()
   }
+}
+
+function updateSectionWords(words: string[]) {
+  emit('update:newspaperSectionWords', words)
 }
 
 // ── Organization ────────────────────────────────────────────────────────────────
@@ -367,6 +375,8 @@ async function confirmRecompute() {
         </p>
       </template>
     </LibraryCreatorCard>
+
+    <LibraryCreatorSectionWords v-if="newspaperSectionWords" :words="newspaperSectionWords" @update:words="updateSectionWords" />
 
     <LibraryCreatorCard :label="t('library.creator.scanner.skip.title')">
       <template #meta>{{

@@ -590,8 +590,10 @@ export class SeriesRepository {
   }
 
   /**
-   * What the gap rules read about every issue of a magazine in the listing's libraries, or null past
-   * `limit` issues. Linked editions of one issue each come back; the rules count an issue once.
+   * What the gap rules read about every regular issue of a magazine in the listing's libraries, or null
+   * past `limit` of them. A supplement or special neither fills a gap nor makes one, so none is read:
+   * a daily with a section a day is half the rows. Linked editions of one issue each come back; the
+   * rules count an issue once.
    */
   async findIssueFacts(
     listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'>,
@@ -616,9 +618,23 @@ export class SeriesRepository {
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
       .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
       .innerJoin(libraries, eq(libraries.id, books.libraryId))
-      .where(this.plainListingWhere(listing, filterClauses))
+      .where(and(this.plainListingWhere(listing, filterClauses), eq(magazineMetadata.issueKind, 'regular')))
       .limit(limit + 1);
     return rows.length > limit ? null : rows;
+  }
+
+  /** Whether the listing's libraries hold an issue of the magazine of any kind, which `findIssueFacts` leaves unsaid when it reads none. */
+  async listsAnyIssue(listing: Pick<SeriesBookListing, 'seriesId' | 'libraryIds' | 'contentFilters'>): Promise<boolean> {
+    const filterClauses = listing.contentFilters ? buildContentFilterClauses(listing.contentFilters, this.db) : [];
+    const rows = await this.db
+      .select({ id: books.id })
+      .from(books)
+      .innerJoin(bookSeriesMemberships, eq(bookSeriesMemberships.bookId, books.id))
+      .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .innerJoin(magazineMetadata, eq(magazineMetadata.bookId, books.id))
+      .where(this.plainListingWhere(listing, filterClauses))
+      .limit(1);
+    return rows.length > 0;
   }
 
   /** Every book of the listing with its library, in the listing's order, or null past `limit` of them. */

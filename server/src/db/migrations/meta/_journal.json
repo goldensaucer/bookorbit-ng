@@ -1331,6 +1331,13 @@
       "when": 1797256139746,
       "tag": "0189_add_magazine_issue_edition",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1797334279113,
+      "tag": "0190_add_newspaper_section_words",
+      "breakpoints": true
     }
   ]
 }

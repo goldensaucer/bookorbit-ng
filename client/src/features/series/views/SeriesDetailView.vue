@@ -392,8 +392,9 @@ function reloadIssues() {
 }
 
 function handleIssuesChanged() {
-  // A date set by hand can settle the title's six-digit names.
+  // A date set by hand can settle the title's six-digit names, and can make its issue the latest one.
   issueEdits.value += 1
+  void loadLeadBookPreview(true)
   reloadIssues()
 }
 
@@ -506,9 +507,9 @@ async function loadLeadBookPreview(preserveCurrent = false) {
     leadCoverVersions.value = new Map()
     failedLeadCovers.value = new Set<number>()
     leadCoverRatios.value = new Map<number, number>()
+    leadDescriptionExpanded.value = false
+    leadGenresExpanded.value = false
   }
-  leadDescriptionExpanded.value = false
-  leadGenresExpanded.value = false
 
   try {
     const firstPage = await fetchSeriesBooks(seriesId.value, {
@@ -541,7 +542,7 @@ async function loadLeadBookPreview(preserveCurrent = false) {
       language: firstBook.language,
       rating: firstBook.rating,
       genres: firstBook.genres,
-      description: null,
+      description: leadBook.value?.id === firstBook.id ? leadBook.value.description : null,
     }
     leadBook.value = baseLeadBook
 

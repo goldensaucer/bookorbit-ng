@@ -18,7 +18,8 @@ const ANIMATE_BATCH_LIMIT = 6
  * Streams the books a scan adds into an open library page. With `collapseSeries` on, the page shows
  * one card per series, so an arriving book joins its series' card and does not get one of its own.
  * `allShown` says that page holds every card of its listing: while it is false, a series the page does
- * not show gets no card, as its own may be among those still to load.
+ * not show gets no card, as its own may be among those still to load. `onFolded` runs after books joined
+ * the cards of such a page, which then count right but keep their covers and places until read again.
  */
 export function useLiveScanBooks(
   libraryId: Ref<number | null>,
@@ -26,6 +27,7 @@ export function useLiveScanBooks(
   total?: Ref<number>,
   collapseSeries?: Ref<boolean>,
   allShown?: Ref<boolean>,
+  onFolded?: () => void,
 ) {
   const newBookIds = ref(new Set<number>())
   const foldedBookIds = new Set<number>()
@@ -92,6 +94,7 @@ export function useLiveScanBooks(
     const folded = foldScanBooks(existingBooks.value, batch, foldedBookIds, allShown?.value ?? true)
     existingBooks.value = folded.books
     if (folded.arrived > 0 && total) total.value += folded.arrived
+    if (folded.arrived > 0) onFolded?.()
     return folded.added
   }
 

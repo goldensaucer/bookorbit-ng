@@ -419,7 +419,7 @@ export class SeriesService {
   /**
    * Issues a magazine may be missing, worked out from the issues this user can see in the libraries
    * its page lists (see `possibleIssueGaps`). Asked for only while the page shows them, since it
-   * reads every issue of the run; null for a series that is not a magazine or has too many issues.
+   * reads every regular issue of the run; null for a series that is not a magazine or has too many.
    */
   async findIssueGaps(user: RequestUser, seriesId: number, dto: ListSeriesIssueGapsDto): Promise<MagazineIssueGapsResponse> {
     const [accessibleLibraryIds, magazineSeriesIds] = await Promise.all([
@@ -432,12 +432,10 @@ export class SeriesService {
     const contentFilters = user.isSuperuser ? undefined : user.contentFilters;
     const shownLibraryIds = dto.libraryId ? accessibleLibraryIds : withoutHiddenLibraries(accessibleLibraryIds, user, 'series');
     const narrowed = shownLibraryIds.length > 0 && shownLibraryIds.length < accessibleLibraryIds.length;
-    let issues = await this.seriesRepo.findIssueFacts(
-      { seriesId, libraryIds: narrowed ? shownLibraryIds : accessibleLibraryIds, contentFilters },
-      ISSUE_YEAR_LISTING_LIMIT,
-    );
+    const shown = { seriesId, libraryIds: narrowed ? shownLibraryIds : accessibleLibraryIds, contentFilters };
+    let issues = await this.seriesRepo.findIssueFacts(shown, ISSUE_YEAR_LISTING_LIMIT);
     // Like the listing: a magazine kept entirely in hidden libraries still opens with all its issues.
-    if (narrowed && issues?.length === 0) {
+    if (narrowed && issues?.length === 0 && !(await this.seriesRepo.listsAnyIssue(shown))) {
       issues = await this.seriesRepo.findIssueFacts({ seriesId, libraryIds: accessibleLibraryIds, contentFilters }, ISSUE_YEAR_LISTING_LIMIT);
     }
     if (!issues) return { issueGaps: null };

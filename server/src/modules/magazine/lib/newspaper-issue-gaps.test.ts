@@ -112,6 +112,59 @@ describe('possibleNewspaperIssueGaps', () => {
     });
   });
 
+  describe('a holiday that moves from year to year', () => {
+    const goodFridays = ['2023-04-07', '2024-03-29', '2025-04-18'];
+    const easterMondays = ['2023-04-10', '2024-04-01', '2025-04-21'];
+
+    it('is not named once two years of the run show the paper skips it: Good Friday and Easter Monday', () => {
+      const issues = run('2023-01-02', '2025-11-08', MONDAY_TO_SATURDAY, [...goodFridays, ...easterMondays]);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 0, gaps: [] });
+    });
+
+    it('is named when the run passes it once', () => {
+      const issues = run('2025-01-01', '2025-11-08', MONDAY_TO_SATURDAY, ['2025-04-18', '2025-04-21']);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({
+        count: 2,
+        gaps: [gap(2025, 1, '18 April 2025'), gap(2025, 1, '21 April 2025')],
+      });
+    });
+
+    it('is named in every year when the paper came out on it in one', () => {
+      const issues = run('2023-01-02', '2025-11-08', MONDAY_TO_SATURDAY, ['2024-03-29', '2025-04-18']);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({
+        count: 2,
+        gaps: [gap(2024, 1, '29 March 2024'), gap(2025, 1, '18 April 2025')],
+      });
+    });
+
+    it('is still named where it is fixed to a weekday of a month, which lost issues of one weekday would look like', () => {
+      const firstMondaysOfMay = ['2023-05-01', '2024-05-06', '2025-05-05'];
+      const issues = run('2023-01-02', '2025-11-08', MONDAY_TO_SATURDAY, firstMondaysOfMay);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({
+        count: 3,
+        gaps: [gap(2023, 1, '1 May 2023'), gap(2024, 1, '6 May 2024'), gap(2025, 1, '5 May 2025')],
+      });
+    });
+
+    it('leaves a day lost beside the holiday named', () => {
+      const issues = run('2023-01-02', '2025-11-08', MONDAY_TO_SATURDAY, [...goodFridays, '2024-03-28']);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 1, gaps: [gap(2024, 1, '28 March 2024')] });
+    });
+
+    it('covers Ascension Day and Whit Monday, forty and fifty-one days after Good Friday', () => {
+      const ascension = ['2024-05-09', '2025-05-29'];
+      const whitMonday = ['2024-05-20', '2025-06-09'];
+      const issues = run('2024-01-01', '2025-11-08', MONDAY_TO_SATURDAY, [...ascension, ...whitMonday]);
+
+      expect(possibleNewspaperIssueGaps(issues)).toEqual({ count: 0, gaps: [] });
+    });
+  });
+
   it('names no Sundays before a paper added its Sunday edition, and a missing one after', () => {
     const issues = [...run('2025-01-01', '2025-05-31', MONDAY_TO_SATURDAY), ...run('2025-06-01', '2025-11-08', EVERY_DAY, ['2025-09-14'])];
 

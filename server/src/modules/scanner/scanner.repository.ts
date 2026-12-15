@@ -329,6 +329,7 @@ export class ScannerRepository {
         organizationMode: libraries.organizationMode,
         addedAtSource: libraries.addedAtSource,
         contentType: libraries.contentType,
+        newspaperSectionWords: libraries.newspaperSectionWords,
       })
       .from(libraries)
       .where(eq(libraries.id, libraryId));

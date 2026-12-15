@@ -4,6 +4,7 @@ import { join } from 'path';
 import {
   foldWord,
   magazineIssueEditionKey,
+  newspaperSectionKeys,
   settleIssueShapes,
   type IssueNameReading,
   type IssueNaming,
@@ -294,6 +295,14 @@ async function provenBelow(
   return evidence.proven();
 }
 
+/** Gives a newspaper library's own words for the sections that are supplements. */
+export type SectionWordLoader = () => Promise<readonly string[]>;
+
+/** What a title's names prove, with what the library's own section words say of its files. */
+function withSectionKeys(proven: ProvenMagazineNaming, sectionKeys: readonly string[]): ProvenMagazineNaming {
+  return sectionKeys.length === 0 ? proven : { ...proven, naming: { ...proven.naming, sectionKeys } };
+}
+
 const NO_HAND_EDITS: ScopeHandEdits = { edits: [], settledByNames: false };
 
 /**
@@ -322,33 +331,53 @@ export function handEditsByScope(edits: readonly HandEditedIssue[]): HandEditsBy
  * a name that reads two ways, or a newspaper's six-digit day, lists anything, and most magazines have
  * none. `kind` is the library's: a newspaper's names settle less (see `provenNamingFor`), and the parser
  * reads its paths by the same kind. `loadHandEdits` gives a newspaper library's hand-edited issues, read
- * once, which its titles learn from (see `HandEditedIssue`); they alone list no folder.
+ * once, which its titles learn from (see `HandEditedIssue`); they alone list no folder. `loadSectionWords`
+ * gives the library's own words for its sections, read once as well.
  */
 export class MagazineNamingReader {
   private readonly listings = new Map<string, Promise<Map<string, ProvenMagazineNaming>>>();
   private handEdits: Promise<HandEditsByScope> | null = null;
+  private unproven: Promise<ProvenMagazineNaming> | null = null;
 
   constructor(
     private readonly maxEntries = MAGAZINE_NAMING_ENTRY_BUDGET,
     readonly kind: PeriodicalKind = 'magazine',
     private readonly loadHandEdits?: HandEditLoader,
+    private readonly loadSectionWords?: SectionWordLoader,
   ) {}
+
+  /** A reader like this one that goes by these section words instead of the library's, for a list not saved yet. */
+  withSectionWords(words: readonly string[]): MagazineNamingReader {
+    return new MagazineNamingReader(this.maxEntries, this.kind, this.loadHandEdits, () => Promise.resolve(words));
+  }
 
   async read(libraryFolder: string, relativePath: string): Promise<ProvenMagazineNaming> {
     const path = relativePath.replace(/\\/g, '/');
     const scope = scopeOf(path);
-    const handEdits = await this.handEditsIn(scope);
+    const [handEdits, unproven] = await Promise.all([this.handEditsIn(scope), this.readUnproven()]);
     const listsFolder = handEdits.settledByNames || isSettledByNames(path, this.kind);
-    if (!listsFolder && handEdits.edits.length === 0) return NOTHING_PROVEN;
+    if (!listsFolder && handEdits.edits.length === 0) return unproven;
     const key = `${libraryFolder}\n${scope.folder}\n${listsFolder}`;
     let listing = this.listings.get(key);
     if (!listing) {
-      listing = listsFolder
-        ? provenBelow(libraryFolder, scope, this.maxEntries, this.kind, handEdits.edits)
-        : Promise.resolve(provenFromHandEdits(handEdits.edits, this.kind));
+      const { sectionKeys = [] } = unproven.naming;
+      listing = (
+        listsFolder
+          ? provenBelow(libraryFolder, scope, this.maxEntries, this.kind, handEdits.edits)
+          : Promise.resolve(provenFromHandEdits(handEdits.edits, this.kind))
+      ).then((titles) => new Map([...titles].map(([title, proven]) => [title, withSectionKeys(proven, sectionKeys)])));
       this.listings.set(key, listing);
     }
-    return (await listing).get(magazineKey(readUnsettledIssueName(path, this.kind))) ?? NOTHING_PROVEN;
+    return (await listing).get(magazineKey(readUnsettledIssueName(path, this.kind))) ?? unproven;
+  }
+
+  /** What holds for a title whose names prove nothing: the library's section words, if it has any. */
+  private readUnproven(): Promise<ProvenMagazineNaming> {
+    this.unproven ??=
+      this.kind === 'newspaper' && this.loadSectionWords
+        ? this.loadSectionWords().then((words) => withSectionKeys(NOTHING_PROVEN, newspaperSectionKeys(words)))
+        : Promise.resolve(NOTHING_PROVEN);
+    return this.unproven;
   }
 
   private async handEditsIn(scope: NamingScope): Promise<ScopeHandEdits> {

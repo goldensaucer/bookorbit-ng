@@ -2,6 +2,7 @@ import { RegexMetadataConfigDto } from './regex-metadata.dto';
 import { Type } from 'class-transformer';
 import { IsObject, ValidateNested } from 'class-validator';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
@@ -18,7 +19,15 @@ import {
 } from 'class-validator';
 import { IsOptionalNotNull } from './optional-not-null.decorator';
 import { Transform } from 'class-transformer';
-import { ICON_VALUE_MAX_LENGTH, type AddedAtSource, type CoverAspectRatio, type LibraryContentType, type OrganizationMode } from '@bookorbit/types';
+import {
+  ICON_VALUE_MAX_LENGTH,
+  MAGAZINE_ISSUE_EDITION_MAX_LENGTH,
+  NEWSPAPER_SECTION_WORDS_MAX,
+  type AddedAtSource,
+  type CoverAspectRatio,
+  type LibraryContentType,
+  type OrganizationMode,
+} from '@bookorbit/types';
 
 import {
   LIBRARY_ADDED_AT_SOURCES,
@@ -115,6 +124,14 @@ export class UpdateLibraryDto {
   @IsArray()
   @IsString({ each: true })
   excludePatterns?: string[];
+
+  /** A newspaper library's own words for the sections that are supplements. Another kind of library keeps none. */
+  @IsOptionalNotNull()
+  @IsArray()
+  @ArrayMaxSize(NEWSPAPER_SECTION_WORDS_MAX)
+  @IsString({ each: true })
+  @MaxLength(MAGAZINE_ISSUE_EDITION_MAX_LENGTH, { each: true })
+  newspaperSectionWords?: string[];
 
   @IsOptionalNotNull()
   @IsNumber()

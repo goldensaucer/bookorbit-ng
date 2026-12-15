@@ -13,6 +13,8 @@ type MagazineIssuePreviewOptions = {
   newspapers?: () => boolean
   /** The library being edited. Its names then read as its scans read them, with what its hand edits teach. */
   libraryId?: () => number | null | undefined
+  /** A newspaper library's section words as its editor has them. Its names then read by these, saved or not. */
+  sectionWords?: () => string[] | undefined
 }
 
 /** A few real files from the chosen folders, read the way a magazine library's scan will read them. */
@@ -32,6 +34,7 @@ export function useMagazineIssuePreview(options: MagazineIssuePreviewOptions) {
 
   const forNewspapers = () => options.newspapers?.() === true
   const ofLibrary = () => options.libraryId?.() ?? null
+  const bySectionWords = () => (forNewspapers() ? options.sectionWords?.() : undefined)
 
   async function read(folders: string[]): Promise<void> {
     cancel()
@@ -47,6 +50,7 @@ export function useMagazineIssuePreview(options: MagazineIssuePreviewOptions) {
           paths: folders,
           ...(forNewspapers() ? { contentType: 'newspapers' } : {}),
           ...(ofLibrary() !== null ? { libraryId: ofLibrary() } : {}),
+          ...(bySectionWords() ? { newspaperSectionWords: bySectionWords() } : {}),
         }),
         signal: request.signal,
       })
@@ -69,7 +73,10 @@ export function useMagazineIssuePreview(options: MagazineIssuePreviewOptions) {
   }
 
   watch(
-    () => (options.enabled() ? [forNewspapers() ? 'newspapers' : '', ofLibrary() ?? '', ...options.folders()].join('\n') : ''),
+    () =>
+      options.enabled()
+        ? [forNewspapers() ? 'newspapers' : '', ofLibrary() ?? '', bySectionWords()?.join('\t') ?? '', ...options.folders()].join('\n')
+        : '',
     (key) => {
       cancel()
       if (!key) {

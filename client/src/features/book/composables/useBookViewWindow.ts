@@ -139,8 +139,19 @@ export function useBookViewWindow<Id extends ViewScopeId = number>(options: {
     firstVisibleIndex.value = index
   }
 
+  let shownRange = { start: 0, end: 0 }
+
   function handleRange(startIndex: number, endIndex: number) {
+    shownRange = { start: startIndex, end: endIndex }
     window.ensureRange(startIndex, endIndex)
+  }
+
+  /**
+   * Reads the rows on screen again without taking them away first. List mode shows every row it has
+   * loaded. Resolves false when it could not, and the page still shows the listing as it was.
+   */
+  function refreshShown(): Promise<boolean> {
+    return window.refreshRange(() => (options.viewMode.value === 'list' ? { start: 0, end: window.contiguousPrefix.value.length - 1 } : shownRange))
   }
 
   const bucketKind = computed(() => jumpBucketKindForSort(sort.value))
@@ -204,6 +215,7 @@ export function useBookViewWindow<Id extends ViewScopeId = number>(options: {
     firstVisibleIndex,
     handleFirstVisibleIndex,
     handleRange,
+    refreshShown,
     hasMorePrefix,
     loadMorePrefix,
     bucketKind,

@@ -1,7 +1,8 @@
-import { type MagazineIssueParse, type RegexMetadataFields, seriesUnitClass } from '@bookorbit/types';
+import { type MagazineIssue, type MagazineIssueParse, type RegexMetadataFields, seriesUnitClass } from '@bookorbit/types';
 import { decideRegexFields, mergeRegexMetadata, type RegexDecisionOptions, silentPathKeepsVolume } from './regex/merge-regex-metadata';
 import type { FiledSeriesVolume } from './regex/regex-metadata.service';
 import { stat } from 'fs/promises';
+import { basename, extname } from 'path';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { and, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
@@ -92,6 +93,12 @@ export interface MetadataSourceFile {
 
 /** What applying path rules did to a book; `unreadable` means its files could not be read, so nothing was written. */
 export type RegexRulesWriteResult = 'updated' | 'unchanged' | 'unreadable';
+
+/** An issue a book holds, with the name its magazine went by at the time. */
+interface HeldMagazineIssue {
+  issue: MagazineIssue;
+  seriesName: string | null;
+}
 
 /** The issue read from a magazine path ranks above every file source. */
 const MAGAZINE_ISSUE_PRECEDENCE = ['regex'];
@@ -215,15 +222,23 @@ export class MetadataService {
     }
     const archiveDated = await this.issueWithArchiveDate(issue, sources);
     const detected = archiveDated ?? issue;
+    const before = await this.issueHeldBefore(bookId, detected);
     await this.extractAndSaveWithRegex(bookId, sources, magazineIssueMetadataFields(detected), MAGAZINE_ISSUE_PRECEDENCE);
     await this.magazineMetadataRepository?.upsertDetected(bookId, detected, archiveDated ? 'embedded' : 'path');
+    if (before) await this.takeBackLostIssueFields(bookId, sources, before, detected);
   }
 
   /**
    * Writes only what an issue decides (title, magazine, order, date) and the issue itself. The file's
-   * own metadata is not read: a re-read of a whole library lists archive folders at most.
+   * own metadata is not read: a re-read of a whole library lists archive folders at most. `dropped` is
+   * the hand edit the book held until just now, for a re-read that follows its removal.
    */
-  async applyMagazineIssue(bookId: number, sources: MetadataSourceFile[], issue: MagazineIssueParse): Promise<'updated' | 'unchanged'> {
+  async applyMagazineIssue(
+    bookId: number,
+    sources: MetadataSourceFile[],
+    issue: MagazineIssueParse,
+    dropped?: MagazineIssue,
+  ): Promise<'updated' | 'unchanged'> {
     const handEdited = await this.handEditedIssue(bookId, issue);
     if (handEdited) {
       const written = await this.applyRegexMetadataRules(bookId, [], magazineIssueMetadataFields(handEdited), MAGAZINE_ISSUE_PRECEDENCE);
@@ -231,9 +246,90 @@ export class MetadataService {
     }
     const archiveDated = await this.issueWithArchiveDate(issue, sources);
     const detected = archiveDated ?? issue;
+    const before = await this.issueHeldBefore(bookId, detected, dropped);
     const written = await this.applyRegexMetadataRules(bookId, [], magazineIssueMetadataFields(detected), MAGAZINE_ISSUE_PRECEDENCE);
     const issueChanged = (await this.magazineMetadataRepository?.upsertDetected(bookId, detected, archiveDated ? 'embedded' : 'path')) ?? false;
-    return written === 'updated' || issueChanged ? 'updated' : 'unchanged';
+    const tookBack = before !== null && (await this.takeBackLostIssueFields(bookId, sources, before, detected));
+    return written === 'updated' || issueChanged || tookBack ? 'updated' : 'unchanged';
+  }
+
+  /**
+   * The issue a book holds, or held until it was `dropped`, with the name its magazine goes by. Read only
+   * when the issue about to replace it leaves a field unset that the old one may have set.
+   */
+  private async issueHeldBefore(bookId: number, detected: MagazineIssueParse, dropped?: MagazineIssue): Promise<HeldMagazineIssue | null> {
+    const gives = magazineIssueMetadataFields(detected);
+    if (gives.title !== undefined && gives.seriesIndex !== undefined && gives.publishedDate !== undefined) return null;
+    const issue = dropped ?? (await this.magazineMetadataRepository?.findByBookId(bookId));
+    if (!issue) return null;
+    const [book] = await this.db.select({ seriesName: bookMetadata.seriesName }).from(bookMetadata).where(eq(bookMetadata.bookId, bookId)).limit(1);
+    return { issue, seriesName: book?.seriesName ?? null };
+  }
+
+  /**
+   * Takes back the title, order and date an issue gave its book once the issue read now gives none:
+   * a file that lost its date would go on sorting, and reading, as the day it was taken for. A field is
+   * touched only while it still holds what the old issue gave, and gets what the file itself says, as
+   * at its first scan. A file that cannot be read says nothing: the old issue is gone by now, so no
+   * later read would know what to take back. Resolves whether anything was written.
+   */
+  private async takeBackLostIssueFields(
+    bookId: number,
+    sources: MetadataSourceFile[],
+    before: HeldMagazineIssue,
+    detected: MagazineIssueParse,
+  ): Promise<boolean> {
+    const gives = magazineIssueMetadataFields(detected);
+    const [current] = await this.db
+      .select({
+        title: bookMetadata.title,
+        seriesName: bookMetadata.seriesName,
+        seriesIndex: bookMetadata.seriesIndex,
+        publishedDate: bookMetadata.publishedDate,
+      })
+      .from(bookMetadata)
+      .where(eq(bookMetadata.bookId, bookId))
+      .limit(1);
+    if (!current) return false;
+
+    const gaveUnder = (magazineName: string | null) =>
+      magazineIssueMetadataFields(manualIssueAsParse(before.issue, magazineName, current.seriesIndex));
+    const gave = gaveUnder(detected.magazineName ?? current.seriesName);
+    // A scan writes the title under the name in the path, an edit under the series' own name, which someone may have changed.
+    const gaveTitles = [detected.magazineName, before.seriesName, current.seriesName].map((name) => gaveUnder(name).title);
+    const lostTitle = gives.title === undefined && current.title !== null && gaveTitles.includes(current.title);
+    const lostOrder = gives.seriesIndex === undefined && gave.seriesIndex !== undefined && current.seriesIndex === gave.seriesIndex;
+    const lostDate =
+      gives.publishedDate === undefined && gave.publishedDate !== undefined && current.publishedDate === normalizePublishedDate(gave.publishedDate);
+    if (!lostTitle && !lostOrder && !lostDate) return false;
+
+    const { base } = await this.readFirstMetadataSource(bookId, sources, { cover: false });
+    const update: Parameters<BookMetadataLockService['filterAutomatedBookUpdate']>[1] = {};
+    const ownTitle = normalizeMetadataText(base?.title) ?? (sources[0] ? basename(sources[0].absolutePath, extname(sources[0].absolutePath)) : null);
+    if (lostTitle && ownTitle && ownTitle !== current.title) update.title = ownTitle;
+    if (lostOrder) update.seriesIndex = base?.seriesIndex ?? null;
+    if (lostDate) {
+      const publishedDate = normalizePublishedDate(base?.publishedDate) ?? null;
+      update.publishedDate = publishedDate;
+      update.publishedYear = publishedDate ? publishedYearFromDateKey(publishedDate) : (normalizePublishedYear(base?.publishedYear) ?? null);
+    }
+    if (Object.keys(update).length === 0) return false;
+
+    const { dto: filtered } = await this.bookMetadataLockService.filterAutomatedBookUpdate(bookId, update);
+    const scalarFields: Partial<typeof schema.bookMetadata.$inferInsert> = {};
+    if (filtered.title !== undefined) scalarFields.title = filtered.title;
+    if (filtered.seriesIndex !== undefined) scalarFields.seriesIndex = filtered.seriesIndex;
+    if (filtered.publishedYear !== undefined) {
+      scalarFields.publishedYear = filtered.publishedYear;
+      scalarFields.publishedDate = filtered.publishedDate ?? null;
+    }
+    if (Object.keys(scalarFields).length === 0) return false;
+
+    scalarFields.updatedAt = new Date();
+    await this.db.update(bookMetadata).set(scalarFields).where(eq(bookMetadata.bookId, bookId));
+    if (scalarFields.seriesIndex !== undefined) await this.seriesMemberships?.syncPrimaryFromMetadata(bookId);
+    await this.scoreService.calculateAndSave(bookId);
+    return true;
   }
 
   /** An issue someone edited decides its book's fields on every later read; the path still names the magazine. */

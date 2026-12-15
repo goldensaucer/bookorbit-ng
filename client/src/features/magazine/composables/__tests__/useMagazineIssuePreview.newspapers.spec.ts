@@ -52,6 +52,34 @@ describe('useMagazineIssuePreview for a newspaper library', () => {
     scope.stop()
   })
 
+  it('reads by the section words the editor has, again as they change, and sends none for magazines', async () => {
+    const words = ref<string[]>([])
+    const newspapers = ref(true)
+    const scope = effectScope()
+    scope.run(() =>
+      useMagazineIssuePreview({
+        folders: () => ['/papers'],
+        enabled: () => true,
+        newspapers: () => newspapers.value,
+        sectionWords: () => words.value,
+      }),
+    )
+    await vi.advanceTimersByTimeAsync(300)
+    words.value = ['Heimat']
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(300)
+    newspapers.value = false
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(300)
+
+    expect(bodies()).toEqual([
+      { paths: ['/papers'], contentType: 'newspapers', newspaperSectionWords: [] },
+      { paths: ['/papers'], contentType: 'newspapers', newspaperSectionWords: ['Heimat'] },
+      { paths: ['/papers'] },
+    ])
+    scope.stop()
+  })
+
   it('reads the folders again when the kind of library changes', async () => {
     const newspapers = ref(false)
     const scope = effectScope()

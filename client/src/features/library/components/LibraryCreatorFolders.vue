@@ -28,6 +28,8 @@ const props = withDefaults(
     magazines?: boolean
     /** The periodical library is a newspaper one, whose names read by its own defaults. */
     newspapers?: boolean
+    /** The newspaper library's own words for its supplements, as the editor has them. */
+    newspaperSectionWords?: string[]
   }>(),
   {
     checks: () => ({}),
@@ -39,6 +41,7 @@ const props = withDefaults(
     organizationModeLocked: false,
     magazines: false,
     newspapers: false,
+    newspaperSectionWords: undefined,
   },
 )
 
@@ -75,6 +78,7 @@ const {
   enabled: () => props.magazines,
   newspapers: () => props.newspapers,
   libraryId: () => props.libraryId,
+  sectionWords: () => props.newspaperSectionWords,
 })
 
 const checkedFolders = computed(() => props.folders.map((folder) => props.checks[folder]).filter((check) => check?.state === 'checked'))

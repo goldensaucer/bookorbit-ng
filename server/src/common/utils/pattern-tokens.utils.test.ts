@@ -293,6 +293,28 @@ describe('pattern-tokens.utils', () => {
       expect(issueKey('1988.1100')).toBe('1988-11 Vol. 3');
     });
 
+    it("names a supplement by its edition alone where the library's own section words say what it is", () => {
+      const issue = {
+        issueDate: '2025-11-10',
+        precision: 'day' as const,
+        issueNumber: null,
+        issueVolume: null,
+        kind: 'supplement' as const,
+        label: '10 November 2025 · Harbourside',
+        source: 'path' as const,
+        issueEdition: 'Harbourside',
+      };
+      const named = (sectionWords?: string[]) =>
+        buildPatternTokens({
+          metadata: { seriesName: 'Evening Post', magazineIssue: { ...issue, sectionWords } },
+          originalStem: 'Post_251110 Harbourside',
+          format: 'pdf',
+        })['issue'];
+
+      expect(named(['harbourside'])).toBe('2025-11-10 Harbourside');
+      expect(named()).toBe('2025-11-10 Harbourside Supplement');
+    });
+
     it('leaves the issue tokens out for a book that is not a magazine issue', () => {
       const tokens = buildPatternTokens({ metadata: { title: 'Dune' }, originalStem: 'dune', format: 'epub' });
       expect(tokens['issue']).toBeUndefined();

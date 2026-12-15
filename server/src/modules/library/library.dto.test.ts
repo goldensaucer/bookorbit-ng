@@ -132,6 +132,22 @@ describe('Library DTO validation', () => {
     expect(await hasErrors(plainToInstance(UpdateLibraryDto, { fileWriteReadAlongEnabled: 'yes' }))).toBe(true);
   });
 
+  it('bounds the section words of a newspaper library', async () => {
+    const base = { name: 'Papers', icon: 'ScrollText', folders: ['/papers'] };
+    for (const [words, refused] of [
+      [['Heimat', 'Vie pratique'], false],
+      [[], false],
+      [Array.from({ length: 100 }, (_, index) => `Section ${index}`), false],
+      [Array.from({ length: 101 }, (_, index) => `Section ${index}`), true],
+      [['x'.repeat(61)], true],
+      [[7], true],
+      ['Heimat', true],
+    ] as const) {
+      expect(await hasErrors(plainToInstance(CreateLibraryDto, { ...base, newspaperSectionWords: words }))).toBe(refused);
+      expect(await hasErrors(plainToInstance(UpdateLibraryDto, { newspaperSectionWords: words }))).toBe(refused);
+    }
+  });
+
   describe('null on settings that cannot be null', () => {
     const NOT_NULL_FIELDS = [
       'displayOrder',
@@ -142,6 +158,7 @@ describe('Library DTO validation', () => {
       'allowedFormats',
       'organizationMode',
       'excludePatterns',
+      'newspaperSectionWords',
       'readingThreshold',
       'markAsFinishedPercentComplete',
       'readOnly',

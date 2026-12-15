@@ -218,8 +218,11 @@ export class BookMovePlannerService {
 
   private resolvePathForFile(file: MoveBookFile, book: MoveBookData, input: PlanInput, format: string): string | null {
     const originalStem = basename(file.absolutePath, extname(file.absolutePath));
+    const { magazineIssue } = book.metadata;
     const tokens = buildPatternTokens({
-      metadata: book.metadata,
+      metadata: magazineIssue
+        ? { ...book.metadata, magazineIssue: { ...magazineIssue, sectionWords: input.target.newspaperSectionWords } }
+        : book.metadata,
       authors: book.authors,
       narrators: book.narrators,
       originalStem,

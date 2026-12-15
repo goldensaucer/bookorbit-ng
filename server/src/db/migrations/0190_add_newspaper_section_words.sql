@@ -1,0 +1,1 @@
+ALTER TABLE "libraries" ADD COLUMN "newspaper_section_words" jsonb DEFAULT '[]'::jsonb NOT NULL;

@@ -1,5 +1,12 @@
 import { isTransientRegexFailure, RegexMetadataService } from '../metadata/regex/regex-metadata.service';
-import type { LibraryContentType, MagazineIssueKind, MagazineIssueParse, RegexMetadataConfig, RegexMetadataPreview } from '@bookorbit/types';
+import type {
+  LibraryContentType,
+  MagazineIssue,
+  MagazineIssueKind,
+  MagazineIssueParse,
+  RegexMetadataConfig,
+  RegexMetadataPreview,
+} from '@bookorbit/types';
 import { isPeriodicalLibrary, periodicalKindOf } from '@bookorbit/types';
 import { ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -38,7 +45,7 @@ import {
   type ProvenMagazineNaming,
 } from '../magazine/lib/magazine-issue-naming';
 import { parseMagazinePath, sixDigitNameOf, type IssueNamingProof } from '../magazine/lib/magazine-issue-parser';
-import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
+import { MagazineMetadataRepository, type DetectedEdition } from '../magazine/magazine-metadata.repository';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
 import { BookMetadataFetchOrchestratorService } from '../book-metadata-fetch/book-metadata-fetch-orchestrator.service';
 import { BookCoverStore } from '../book-cover-store/book-cover-store.service';
@@ -144,7 +151,7 @@ const REGEX_SCAN_FAILURE_LIMIT = 3;
 const MAGAZINE_NAMING_FOLLOW_BATCH = 200;
 /** How long an issue edit waits for its title's other files to follow it. A longer title finishes in the background. */
 const HAND_EDIT_FOLLOW_WAIT_MS = 10_000;
-/** How long a library's hand-edited issues are kept, so a burst of file events reads them once, and for how many libraries. */
+/** How long a library's hand-edited issues and section words are kept, so a burst of file events reads them once, and for how many libraries. */
 const HAND_EDITS_KEPT_MS = 30_000;
 const HAND_EDITS_KEPT_LIBRARIES = 16;
 
@@ -259,6 +266,8 @@ export interface LibraryRules {
   magazines: boolean;
   /** Shared by the books of one run, so each magazine's folder is listed once. It reads names by the library's kind. */
   naming?: MagazineNamingReader;
+  /** The hand edit the book held until it was dropped just now, so what it gave the book can be taken back. */
+  droppedIssue?: MagazineIssue;
 }
 
 /** Files read back from the database, shaped like a scan that found nothing new about them. */
@@ -373,7 +382,10 @@ const SCAN_HISTORY_LIMIT = 10;
 export class ScannerService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ScannerService.name);
   private readonly keptHandEdits = new StatsCache({ ttlMs: HAND_EDITS_KEPT_MS, maxEntries: HAND_EDITS_KEPT_LIBRARIES });
+  private readonly keptSectionWords = new StatsCache({ ttlMs: HAND_EDITS_KEPT_MS, maxEntries: HAND_EDITS_KEPT_LIBRARIES });
   private readonly handEditFollows = new HandEditFollows();
+  /** Libraries whose files follow their section words once more when what holds the library is done. */
+  private readonly sectionWordsFollowAgain = new Set<number>();
 
   constructor(
     private readonly scannerRepo: ScannerRepository,
@@ -2668,7 +2680,9 @@ export class ScannerService implements OnApplicationBootstrap {
       const naming = rules.naming ?? new MagazineNamingReader();
       const { proven } = await this.provenMagazineNaming(naming, primary.absolutePath, relativePath);
       const issue = parseMagazinePath(relativePath, proven.naming, naming.kind);
-      if (isUsefulMagazineIssue(issue)) return this.applyMagazineIssueToBook(book, files, primary.absolutePath, issue, rules.precedence);
+      if (isUsefulMagazineIssue(issue)) {
+        return this.applyMagazineIssueToBook(book, files, primary.absolutePath, issue, rules.precedence, rules.droppedIssue);
+      }
     }
     if (!rules.config) return 'skipped';
 
@@ -2692,9 +2706,10 @@ export class ScannerService implements OnApplicationBootstrap {
 
   /**
    * Re-reads one book of a magazine library from its path, writing only what the issue decides,
-   * as "Re-read issue details" does for a whole library. For an issue whose hand edit was dropped.
+   * as "Re-read issue details" does for a whole library. For an issue whose hand edit was dropped:
+   * `dropped` is that edit.
    */
-  async reapplyMagazineIssue(bookId: number): Promise<LibraryRulesOutcome> {
+  async reapplyMagazineIssue(bookId: number, dropped?: MagazineIssue): Promise<LibraryRulesOutcome> {
     const book = await this.scannerRepo.findBookById(bookId);
     if (!book) return 'skipped';
     const settings = await this.scannerRepo.findLibrarySettings(book.libraryId);
@@ -2710,6 +2725,7 @@ export class ScannerService implements OnApplicationBootstrap {
       precedence: settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT],
       magazines: true,
       naming: context.naming,
+      droppedIssue: dropped,
     });
   }
 
@@ -2717,7 +2733,8 @@ export class ScannerService implements OnApplicationBootstrap {
    * A reader of what the names of a library's titles prove. In a newspaper library the titles learn
    * from their hand-edited issues as well (see `HandEditedIssue`), which are read once per reader. They
    * are kept for a short while, so the file events of a burst read them once between them. `fresh`
-   * is for a reader made as hand edits change: it reads them as they are now, and keeps nothing.
+   * is for a reader made as hand edits change: it reads them as they are now, and keeps nothing. The
+   * library's own words for its sections are read and kept the same way.
    * `maxEntries` bounds how much of a title's folder it lists, where the scan's own bound is too wide.
    */
   magazineNamingReader(
@@ -2729,12 +2746,18 @@ export class ScannerService implements OnApplicationBootstrap {
     const issues = this.magazineMetadata;
     const kind = periodicalKindOf(contentType) ?? 'magazine';
     if (!issues || contentType !== 'newspapers') return new MagazineNamingReader(maxEntries, kind);
-    const load = async () => handEditsByScope(await issues.findHandEdited(libraryId));
+    const loadHandEdits = async () => handEditsByScope(await issues.findHandEdited(libraryId));
+    const loadSectionWords = async () => (await this.scannerRepo.findLibrarySettings(libraryId))?.newspaperSectionWords ?? [];
     if (handEdits === 'fresh') {
       this.forgetHandEdits(libraryId);
-      return new MagazineNamingReader(maxEntries, kind, load);
+      return new MagazineNamingReader(maxEntries, kind, loadHandEdits, loadSectionWords);
     }
-    return new MagazineNamingReader(maxEntries, kind, () => this.keptHandEdits.get(String(libraryId), 'hand-edits', load));
+    return new MagazineNamingReader(
+      maxEntries,
+      kind,
+      () => this.keptHandEdits.get(String(libraryId), 'hand-edits', loadHandEdits),
+      () => this.keptSectionWords.get(String(libraryId), 'section-words', loadSectionWords),
+    );
   }
 
   /** Drops what is kept of a library's hand edits, which one that was just made or taken back is not in. */
@@ -2803,7 +2826,10 @@ export class ScannerService implements OnApplicationBootstrap {
         if (proven.naming.sixDigits === undefined && sixDigitNameOf(relativePath) !== null) {
           reread += await this.followOpenSixDigitDays(bookId, libraryFolder, precedence, context);
         }
-        reread += await this.followLearnedEditionKinds(bookId, libraryFolder, context);
+        reread += await this.followEditionKinds(
+          context.naming,
+          async (afterBookId) => (await this.magazineMetadata?.findDetectedEditionsOfTitle(bookId, afterBookId, MAGAZINE_NAMING_FOLLOW_BATCH)) ?? [],
+        );
       })
       .then(
         () => {
@@ -2856,19 +2882,61 @@ export class ScannerService implements OnApplicationBootstrap {
     }
   }
 
-  /** Gives the title's files that name an edition the kind their path reads now. Only the kind is written. */
-  private async followLearnedEditionKinds(bookId: number, libraryFolder: string, context: RegexScanContext): Promise<number> {
+  /**
+   * Has a newspaper library's files follow its own section words after they were changed: each that
+   * names an edition takes the kind its path reads now. Runs in the background, behind the library's
+   * passes for hand edits, and never rejects. "Re-read issue details" does the same for one cut short.
+   * A scan reads the words once for its run, so the files one adds after they were changed still go by
+   * the old ones: where a scan holds the library, its files follow once more when it is done.
+   */
+  async followSectionWords(libraryId: number): Promise<void> {
+    const issues = this.magazineMetadata;
+    if (!issues) return;
+    this.keptSectionWords.clearForScope(String(libraryId));
+    const followsAgain = this.libraryGate.isHeld(libraryId) && !this.sectionWordsFollowAgain.has(libraryId);
+    const released = followsAgain ? this.libraryGate.whenReleased(libraryId) : null;
+    if (followsAgain) this.sectionWordsFollowAgain.add(libraryId);
+    await this.passSectionWords(libraryId, issues);
+    if (!released) return;
+    await released;
+    this.sectionWordsFollowAgain.delete(libraryId);
+    await this.passSectionWords(libraryId, issues);
+  }
+
+  private async passSectionWords(libraryId: number, issues: MagazineMetadataRepository): Promise<void> {
+    const event = 'scanner.section_words_follow';
+    const startedAt = Date.now();
+    this.logger.log(`[${event}] [start] libraryId=${libraryId} - files start to follow the library's section words`);
+    let changed = 0;
+    try {
+      await this.handEditFollows.run(libraryId, [], async () => {
+        changed = await this.followEditionKinds(this.magazineNamingReader(libraryId, 'newspapers'), (afterBookId) =>
+          issues.findDetectedEditionsOfLibrary(libraryId, afterBookId, MAGAZINE_NAMING_FOLLOW_BATCH),
+        );
+      });
+      this.logger.log(
+        `[${event}] [end] libraryId=${libraryId} durationMs=${Date.now() - startedAt} changed=${changed} - files follow the library's section words`,
+      );
+    } catch (error) {
+      this.logger.warn(
+        `[${event}] [fail] libraryId=${libraryId} durationMs=${Date.now() - startedAt} errorClass=${error instanceof Error ? error.name : 'Error'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - files do not all follow the library's section words`,
+      );
+    }
+  }
+
+  /** Gives files that name an edition the kind their path reads now, a page of them at a time. Only the kind is written. */
+  private async followEditionKinds(reader: MagazineNamingReader, pageAfter: (afterBookId: number) => Promise<DetectedEdition[]>): Promise<number> {
     if (!this.magazineMetadata) return 0;
     let changed = 0;
     let afterBookId = 0;
     for (;;) {
-      const issues = await this.magazineMetadata.findDetectedEditionsOfTitle(bookId, afterBookId, MAGAZINE_NAMING_FOLLOW_BATCH);
+      const issues = await pageAfter(afterBookId);
       if (issues.length === 0) return changed;
       afterBookId = issues.at(-1)!.bookId;
       const byKind = new Map<MagazineIssueKind, number[]>();
       for (const issue of issues) {
-        const { naming } = await context.naming.read(libraryFolder, issue.relativePath);
-        const read = parseMagazinePath(issue.relativePath, naming, context.naming.kind);
+        const { proven } = await this.provenMagazineNaming(reader, issue.absolutePath, issue.relativePath);
+        const read = parseMagazinePath(issue.relativePath, proven.naming, reader.kind);
         if (!read.issueEdition || read.kind === issue.kind) continue;
         byKind.set(read.kind, [...(byKind.get(read.kind) ?? []), issue.bookId]);
       }
@@ -2950,6 +3018,7 @@ export class ScannerService implements OnApplicationBootstrap {
     primaryPath: string,
     issue: MagazineIssueParse,
     precedence: string[],
+    dropped?: MagazineIssue,
   ): Promise<LibraryRulesOutcome> {
     try {
       await stat(primaryPath);
@@ -2963,6 +3032,7 @@ export class ScannerService implements OnApplicationBootstrap {
       book.id,
       sources.map((source) => ({ key: source.key, absolutePath: source.file.absolutePath, format: source.format })),
       issue,
+      ...(dropped ? [dropped] : []),
     );
   }
 

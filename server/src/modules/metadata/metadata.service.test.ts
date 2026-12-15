@@ -230,7 +230,11 @@ describe('MetadataService', () => {
       };
       embedder?: { embedBook: ReturnType<typeof vi.fn> } | null;
       seriesExpectedCount?: { record: ReturnType<typeof vi.fn> };
-      magazineMetadataRepository?: { upsertDetected: ReturnType<typeof vi.fn>; findManual: ReturnType<typeof vi.fn> };
+      magazineMetadataRepository?: {
+        upsertDetected: ReturnType<typeof vi.fn>;
+        findManual: ReturnType<typeof vi.fn>;
+        findByBookId: ReturnType<typeof vi.fn>;
+      };
       coverStore?: {
         mediaFor?: ReturnType<typeof vi.fn>;
         chooseWriteMedium?: ReturnType<typeof vi.fn>;
@@ -297,7 +301,11 @@ describe('MetadataService', () => {
     const sources = [{ key: 'cbr', absolutePath: '/magazines/Nintendo Power/Volume 22.cbr', format: 'cbr' }];
 
     function setUp(manual: { issue: MagazineIssue; seriesIndex: string | null } | null = null) {
-      const magazineMetadataRepository = { upsertDetected: vi.fn().mockResolvedValue(true), findManual: vi.fn().mockResolvedValue(manual) };
+      const magazineMetadataRepository = {
+        upsertDetected: vi.fn().mockResolvedValue(true),
+        findManual: vi.fn().mockResolvedValue(manual),
+        findByBookId: vi.fn().mockResolvedValue(null),
+      };
       const service = makeService({}, undefined, { magazineMetadataRepository });
       const saveWithRegex = vi.spyOn(service, 'extractAndSaveWithRegex').mockResolvedValue(undefined);
       return { service, saveWithRegex, upsertDetected: magazineMetadataRepository.upsertDetected };
@@ -408,6 +416,166 @@ describe('MetadataService', () => {
 
       expect(mockReadArchivePageFolders).not.toHaveBeenCalled();
       expect(upsertDetected).toHaveBeenCalledWith(9, issue, 'path');
+    });
+  });
+
+  describe('an issue its file no longer gives in full', () => {
+    const courier = { key: 'pdf', absolutePath: '/papers/The Daily Courier/Courier_251109 Gardening.pdf', format: 'pdf' };
+    const dated: MagazineIssue = {
+      issueDate: '2025-11-09',
+      precision: 'day',
+      issueNumber: null,
+      issueVolume: null,
+      kind: 'supplement',
+      label: '9 November 2025 · Gardening',
+      issueEdition: 'Gardening',
+      source: 'path',
+    };
+    const held = {
+      title: 'The Daily Courier - 9 November 2025 · Gardening',
+      seriesName: 'The Daily Courier',
+      seriesIndex: '2025.1109',
+      publishedDate: '2025-11-09',
+    };
+    const undated = () => parseMagazinePath('The Daily Courier/Courier_251109 Gardening.pdf', {}, 'newspaper');
+
+    function setUp({
+      stored = dated,
+      current = held,
+      own = {},
+      locked = [],
+    }: { stored?: MagazineIssue | null; current?: object; own?: object | Error; locked?: string[] } = {}) {
+      const { db, updateSet, selectLimit } = makeDb();
+      selectLimit.mockResolvedValue([current]);
+      mockReadArchivePageFolders.mockResolvedValue([]);
+      const repository = {
+        upsertDetected: vi.fn().mockResolvedValue(true),
+        findManual: vi.fn().mockResolvedValue(null),
+        findByBookId: vi.fn().mockResolvedValue(stored),
+      };
+      const service = makeService(db, undefined, {
+        magazineMetadataRepository: repository,
+        bookMetadataLockService: {
+          isFieldLocked: vi.fn().mockResolvedValue(false),
+          filterAutomatedBookUpdate: vi.fn().mockImplementation((_bookId: number, dto: Record<string, unknown>) => {
+            const kept = Object.fromEntries(Object.entries(dto).filter(([field]) => !locked.includes(field)));
+            return Promise.resolve({ dto: kept, skippedFields: locked });
+          }),
+        },
+      });
+      vi.spyOn(service, 'applyRegexMetadataRules').mockResolvedValue('unchanged');
+      const extract = vi.spyOn(MetadataExtractionService.prototype, 'extract');
+      if (own instanceof Error) extract.mockRejectedValue(own);
+      else extract.mockResolvedValue({ authors: [], genres: [], cover: null, ...own } as never);
+      return { service, repository, updateSet, selectLimit, extract };
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it("gives a file that lost its day the file's own name, no place in the run and no date", async () => {
+      const { service, updateSet } = setUp();
+
+      await expect(service.applyMagazineIssue(5, [courier], undated())).resolves.toBe('updated');
+
+      expect(updateSet).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Courier_251109 Gardening', seriesIndex: null, publishedDate: null, publishedYear: null }),
+      );
+    });
+
+    it('goes back to what the file itself says, where it says something', async () => {
+      const { service, updateSet } = setUp({ own: { title: 'Courier, autumn garden special', publishedYear: 2025, seriesIndex: '4' } });
+
+      await service.applyMagazineIssue(5, [courier], undated());
+
+      expect(updateSet).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Courier, autumn garden special', seriesIndex: '4', publishedDate: null, publishedYear: 2025 }),
+      );
+    });
+
+    it('takes back only the date of a magazine issue that keeps its number', async () => {
+      const stored: MagazineIssue = {
+        ...dated,
+        issueDate: '2024-03-01',
+        precision: 'month',
+        issueNumber: '12',
+        label: 'March 2024 No. 12',
+        kind: 'regular',
+      };
+      const { service, updateSet } = setUp({
+        stored,
+        current: { title: 'Wired - Issue 12', seriesName: 'Wired', seriesIndex: '12', publishedDate: '2024-03-01' },
+        own: { publishedDate: '2019-05-02' },
+      });
+
+      await service.applyMagazineIssue(6, [courier], parseMagazinePath('Wired/Wired 12.pdf'));
+
+      expect(updateSet).toHaveBeenCalledTimes(1);
+      expect(updateSet.mock.calls[0]![0]).toMatchObject({ publishedDate: '2019-05-02', publishedYear: 2019 });
+      expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('title');
+      expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('seriesIndex');
+    });
+
+    it('leaves a value someone changed since, and a locked field', async () => {
+      const { service, updateSet } = setUp({ current: { ...held, title: 'Garden pull-out' }, locked: ['seriesIndex'] });
+
+      await service.applyMagazineIssue(5, [courier], undated());
+
+      expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('title');
+      expect(updateSet.mock.calls[0]![0]).not.toHaveProperty('seriesIndex');
+      expect(updateSet.mock.calls[0]![0]).toMatchObject({ publishedDate: null, publishedYear: null });
+    });
+
+    it('takes the day back from a file that cannot be read too, since no later read knows of it', async () => {
+      const { service, updateSet } = setUp({ own: new Error('password needed') });
+
+      await expect(service.applyMagazineIssue(5, [courier], undated())).resolves.toBe('updated');
+
+      expect(updateSet).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Courier_251109 Gardening', seriesIndex: null, publishedDate: null, publishedYear: null }),
+      );
+    });
+
+    it("knows the old title under the series' own name, where someone renamed it", async () => {
+      const renamed = { ...held, title: 'The Courier - 9 November 2025 · Gardening', seriesName: 'The Courier' };
+      const { service, updateSet, selectLimit } = setUp({ current: renamed });
+      // The re-read files the book under the name in its path again.
+      selectLimit.mockResolvedValueOnce([renamed]).mockResolvedValueOnce([{ ...renamed, seriesName: 'The Daily Courier' }]);
+
+      await service.applyMagazineIssue(5, [courier], undated(), dated);
+
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ title: 'Courier_251109 Gardening', seriesIndex: null }));
+    });
+
+    it('goes by the hand edit just dropped, not by what is stored', async () => {
+      const { service, repository, updateSet } = setUp({ stored: null });
+
+      await service.applyMagazineIssue(5, [courier], undated(), dated);
+
+      expect(repository.findByBookId).not.toHaveBeenCalled();
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ seriesIndex: null, publishedDate: null }));
+    });
+
+    it('asks for the old issue only when the new one leaves something open, and takes nothing back that it never gave', async () => {
+      const { service, repository, updateSet } = setUp({ current: { ...held, seriesIndex: '7', publishedDate: '2001-01-01' } });
+
+      await service.applyMagazineIssue(5, [courier], parseMagazinePath('The Daily Courier/Courier 2025-11-10.pdf', {}, 'newspaper'));
+      expect(repository.findByBookId).not.toHaveBeenCalled();
+
+      await service.applyMagazineIssue(5, [courier], undated());
+      expect(repository.findByBookId).toHaveBeenCalledWith(5);
+      const written = updateSet.mock.calls.map(([fields]) => fields);
+      expect(written).toEqual([expect.objectContaining({ title: 'Courier_251109 Gardening' })]);
+      expect(written[0]).not.toHaveProperty('seriesIndex');
+      expect(written[0]).not.toHaveProperty('publishedDate');
+    });
+
+    it('does the same for a changed file read in full', async () => {
+      const { service, updateSet } = setUp();
+      vi.spyOn(service, 'extractAndSaveWithRegex').mockResolvedValue(undefined);
+
+      await service.extractAndSaveMagazineIssue(5, [courier], undated());
+
+      expect(updateSet).toHaveBeenCalledWith(expect.objectContaining({ seriesIndex: null, publishedDate: null, publishedYear: null }));
     });
   });
 

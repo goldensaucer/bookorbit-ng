@@ -314,6 +314,7 @@ const sectionProps = computed(() => ({
     organizationModeLocked: organizationModeLocked.value,
     magazines: periodical.value,
     newspapers: form.contentType === 'newspapers',
+    newspaperSectionWords: form.newspaperSectionWords,
   },
   scanner: {
     organizationMode: form.organizationMode,
@@ -327,6 +328,7 @@ const sectionProps = computed(() => ({
     recomputeJob: addedAtRecompute.job.value,
     recomputeErrorKey: addedAtRecompute.errorKey.value,
     excludePatterns: form.excludePatterns,
+    newspaperSectionWords: form.contentType === 'newspapers' ? form.newspaperSectionWords : null,
     regexMetadata: form.regexMetadata ?? null,
     replacedRegexMetadata: replacedRegexMetadata.value,
   },
@@ -550,6 +552,7 @@ const sectionListeners = {
   'update:formatPriority': (value: string[]) => (form.formatPriority = value),
   'update:allowedFormats': (value: string[]) => (form.allowedFormats = value),
   'update:excludePatterns': (value: string[]) => (form.excludePatterns = value),
+  'update:newspaperSectionWords': (value: string[]) => (form.newspaperSectionWords = value),
   'update:readingThreshold': (value: number) => (form.readingThreshold = value),
   'update:markAsFinishedPercentComplete': (value: number) => (form.markAsFinishedPercentComplete = value),
   'update:watch': handleWatchUpdate,

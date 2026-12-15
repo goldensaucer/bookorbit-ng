@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, inject, nextTick, reactive, ref, type PropType } from 'vue'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import type { BookCard, IssueMonths, SeriesDetail } from '@bookorbit/types'
 import type { IssueMonthPaging } from '@/features/magazine/composables/useIssueMonthPaging'
 import { ISSUE_WEEKDAY_LABELS_KEY } from '@/features/magazine/lib/issue-label'
 import IssueMonthBar from '@/features/magazine/components/IssueMonthBar.vue'
 import MagazineIssueGapPanel from '@/features/magazine/components/MagazineIssueGapPanel.vue'
+import MagazineIssueSuggestionPanel from '@/features/magazine/components/MagazineIssueSuggestionPanel.vue'
 import SeriesDetailView from './SeriesDetailView.vue'
 
 class MockIntersectionObserver {
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   monthPaging: null as IssueMonthPaging | null,
   fetchSeriesBooks: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   api: vi.fn<(url: string) => Promise<{ ok: boolean }>>(),
+  canEdit: false,
 }))
 
 vi.mock('vue-router', async (importOriginal) => ({
@@ -31,7 +33,7 @@ vi.mock('vue-router', async (importOriginal) => ({
 }))
 vi.mock('@/features/auth/composables/usePermissions', () => ({ usePermissions: () => ({ hasPermission: () => true }) }))
 vi.mock('@/features/library/composables/useLibraryPermissions', () => ({
-  useLibraryPermissions: () => ({ hasLibraryPermission: () => false, hasPermissionInAnyLibrary: () => false }),
+  useLibraryPermissions: () => ({ hasLibraryPermission: () => false, hasPermissionInAnyLibrary: () => mocks.canEdit }),
 }))
 vi.mock('@/features/book/composables/useBookNavigation', () => ({ useBookNavigation: () => ({ setBookContext: vi.fn<() => void>() }) }))
 vi.mock('@/features/book/composables/useCoverVersions', () => ({ useCoverVersions: () => ({ coverUrl: (bookId: number) => `/covers/${bookId}` }) }))
@@ -114,6 +116,7 @@ async function mountView() {
         BookQuickView: true,
         DeleteBookDialog: true,
         MagazineIssueSuggestionPanel: true,
+        OpenIssueDaysPanel: true,
         MagazineIssueGapPanel: true,
         SeriesCompletionBar: true,
         SeriesGapBanner: true,
@@ -148,6 +151,7 @@ describe('SeriesDetailView for a newspaper', () => {
     mocks.fetchSeriesBooks.mockResolvedValue({ items: [], total: 0, page: 0, size: 5, seriesInfo: mocks.seriesInfo.value })
     mocks.api.mockReset()
     mocks.api.mockResolvedValue({ ok: false })
+    mocks.canEdit = false
     vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
   })
 
@@ -215,6 +219,49 @@ describe('SeriesDetailView for a newspaper', () => {
       'Show issues this magazine may be missing, worked out from the issues you have',
     )
     expect(magazine.getComponent(MagazineIssueGapPanel).props('newspaper')).toBe(false)
+  })
+
+  it("reads the header's latest issue again once dates from covers were accepted, for a magazine as well", async () => {
+    mocks.canEdit = true
+    for (const isNewspaper of [true, undefined]) {
+      mocks.seriesInfo.value = { ...mocks.seriesInfo.value!, isNewspaper }
+      const wrapper = await mountView()
+      await flushPromises()
+      const headerReads = mocks.fetchSeriesBooks.mock.calls.length
+      mocks.loadBooks.mockClear()
+
+      wrapper.getComponent(MagazineIssueSuggestionPanel).vm.$emit('changed')
+      await flushPromises()
+
+      expect(mocks.fetchSeriesBooks.mock.calls.length).toBe(headerReads + 1)
+      expect(mocks.loadBooks).toHaveBeenCalledWith({ reset: true, keepPreviousData: true })
+    }
+  })
+
+  it('leaves the description someone opened in the header open while it reads the latest issue again', async () => {
+    mocks.canEdit = true
+    const latest = { ...issue(2, '2025-11-08'), description: 'A long front page' }
+    mocks.fetchSeriesBooks.mockResolvedValue({ items: [latest], total: 1, page: 0, size: 5, seriesInfo: mocks.seriesInfo.value })
+    mocks.api.mockResolvedValue({ ok: true, json: () => Promise.resolve(latest) } as never)
+    const wrapper = await mountView()
+    await flushPromises()
+    const description = () => wrapper.find('.description-content')
+    expect(description().classes()).toContain('line-clamp-3')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Show more')!
+      .trigger('click')
+
+    let answer!: (detail: unknown) => void
+    mocks.api.mockResolvedValue({ ok: true, json: () => new Promise((resolve) => (answer = resolve)) } as never)
+    wrapper.getComponent(MagazineIssueSuggestionPanel).vm.$emit('changed')
+    await flushPromises()
+    expect(description().exists()).toBe(true)
+    expect(description().classes()).not.toContain('line-clamp-3')
+
+    answer(latest)
+    await flushPromises()
+    expect(description().classes()).not.toContain('line-clamp-3')
   })
 
   it('says a newspaper has no issues where a magazine page would say magazine', async () => {

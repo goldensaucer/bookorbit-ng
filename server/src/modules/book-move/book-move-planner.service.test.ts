@@ -150,6 +150,29 @@ describe('eligibility', () => {
     expect(expectReady(outcome).targetPath).toBe('/libB/Frank Herbert/Dune.epub');
   });
 
+  it("names a newspaper's supplement by the section words of the library it goes to", () => {
+    const issue = {
+      issueDate: '2025-11-10',
+      precision: 'day' as const,
+      issueNumber: null,
+      issueVolume: null,
+      kind: 'supplement' as const,
+      label: '10 November 2025 · Harbourside',
+      source: 'path' as const,
+      issueEdition: 'Harbourside',
+      sectionWords: ['Harbourside'],
+    };
+    const book = makeBook();
+    book.metadata.magazineIssue = issue;
+    const targetPath = (newspaperSectionWords: string[]) =>
+      expectReady(planner.plan(makeInput({ books: [book], target: makeTarget({ newspaperSectionWords }), pattern: '{issue}/{issue}' }))[0])
+        .targetPath;
+
+    expect(targetPath(['harbourside'])).toContain('2025-11-10 Harbourside');
+    expect(targetPath(['harbourside'])).not.toContain('Supplement');
+    expect(targetPath([])).toContain('2025-11-10 Harbourside Supplement');
+  });
+
   it('uses ISBN-10 when the destination naming pattern needs an ISBN', () => {
     const book = makeBook();
     book.metadata.isbn10 = '0306406152';

@@ -313,6 +313,32 @@ describe('useLiveScanBooks', () => {
       ])
     })
 
+    it('tells the page when books joined its cards, and not for one it has counted or on a flat page', () => {
+      const existingBooks = ref<BookCard[]>([courierCard()])
+      const collapse = ref(true)
+      const onFolded = vi.fn<() => void>()
+      const { start } = useLiveScanBooks(ref<number | null>(1), existingBooks, ref(0), collapse, ref(false), onFolded)
+
+      start()
+      const handler = captureHandler()
+      handler({ books: [makeBook({ id: 50, ...courier })], libraryId: 1 })
+      vi.runAllTimers()
+      expect(onFolded).toHaveBeenCalledTimes(1)
+
+      handler({ books: [makeBook({ id: 50, ...courier })], libraryId: 1 })
+      vi.runAllTimers()
+      expect(onFolded).toHaveBeenCalledTimes(1)
+
+      handler({ books: [makeBook({ id: 60, seriesId: 9, seriesName: 'Harbour Weekly' })], libraryId: 1 })
+      vi.runAllTimers()
+      expect(onFolded).toHaveBeenCalledTimes(2)
+
+      collapse.value = false
+      handler({ books: [makeBook({ id: 70, ...courier })], libraryId: 1 })
+      vi.runAllTimers()
+      expect(onFolded).toHaveBeenCalledTimes(2)
+    })
+
     it('counts afresh after the stream is stopped and started again', () => {
       const existingBooks = ref<BookCard[]>([courierCard()])
       const { start, stop } = useLiveScanBooks(ref<number | null>(1), existingBooks, ref(0), ref(true))

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 
-import { isNewspaperSupplementName, type MagazineIssue } from '@bookorbit/types';
+import { isNewspaperSupplementName, newspaperSectionKeys, normalizeNewspaperSectionWords, type MagazineIssue } from '@bookorbit/types';
 
 import { handEditsByScope, issueReadsDifferently, MagazineNamingReader, settleSixDigitOrder, type HandEditedIssue } from './magazine-issue-naming';
 import { parseMagazinePath } from './magazine-issue-parser';
@@ -40,7 +40,80 @@ describe("a newspaper's hand-edited issues", () => {
     it("leave an edition of the paper as the paper's", () => {
       const editions = ['Abendausgabe', 'Édition du soir', 'Edición nacional', 'Edizione della sera', 'Avondeditie', 'Morgen'];
 
-      expect(editions.filter(isNewspaperSupplementName)).toEqual([]);
+      expect(editions.filter((edition) => isNewspaperSupplementName(edition))).toEqual([]);
+    });
+  });
+
+  describe("a library's own words for its sections", () => {
+    const readerBy = (words: string[], edits: HandEditedIssue[] = []) =>
+      new MagazineNamingReader(
+        undefined,
+        'newspaper',
+        () => Promise.resolve(handEditsByScope(edits)),
+        () => Promise.resolve(words),
+      );
+    const kindOf = async (reader: MagazineNamingReader, path: string) =>
+      parseMagazinePath(path, (await reader.read(join(root, 'not-listed'), path)).naming, 'newspaper').kind;
+
+    it('make a file that carries one of them a supplement, however it is spelled, in every title', async () => {
+      const reader = readerBy(['Heimat', 'Vie pratique']);
+
+      expect(await kindOf(reader, courier('2025-11-08', 'HEIMAT'))).toBe('supplement');
+      expect(await kindOf(reader, courier('2025-11-08', 'Heimat Nord'))).toBe('supplement');
+      expect(await kindOf(reader, 'Le Matin/Le Matin - 2025-11-08 - Vie-Pratique.pdf')).toBe('supplement');
+      expect(await kindOf(reader, courier('2025-11-08', 'Sport'))).toBe('supplement');
+    });
+
+    it('name whole words only, and leave an edition, and a special, as they are', async () => {
+      const reader = readerBy(['Heimat', 'Vie pratique', 'Christmas']);
+
+      expect(await kindOf(reader, courier('2025-11-08', 'Heimatland'))).toBe('regular');
+      expect(await kindOf(reader, courier('2025-11-08', 'Vie'))).toBe('regular');
+      expect(await kindOf(reader, courier('2025-11-08', 'Evening'))).toBe('regular');
+      expect(await kindOf(reader, courier('2025-11-08', 'Christmas Special'))).toBe('special');
+    });
+
+    it('give way to a kind set by hand, and count beside what names and hand edits prove', async () => {
+      await put(`${COURIER}/Courier_251103.pdf`, `${COURIER}/Courier_251104 Heimat.pdf`);
+      const edits: HandEditedIssue[] = [
+        { relativePath: courier('2025-11-07', 'Wissen'), issueDate: '2025-11-07', kind: 'regular' },
+        { relativePath: `${COURIER}/Courier_251103.pdf`, issueDate: '2025-11-03', kind: 'regular' },
+      ];
+      const reader = readerBy(['Heimat', 'Wissen'], edits);
+
+      const { naming } = await reader.read(root, `${COURIER}/Courier_251104 Heimat.pdf`);
+
+      expect(naming).toEqual({ sixDigits: 'year-first', editionKinds: { wissen: 'regular' }, sectionKeys: ['heimat', 'wissen'] });
+      expect(parseMagazinePath(`${COURIER}/Courier_251104 Heimat.pdf`, naming, 'newspaper')).toMatchObject({
+        issueDate: '2025-11-04',
+        kind: 'supplement',
+      });
+      expect(await kindOf(reader, courier('2025-11-08', 'Wissen'))).toBe('regular');
+    });
+
+    it('are read once for a reader, not at all for a magazine library, and give way to a list not saved yet', async () => {
+      const load = vi.fn().mockResolvedValue(['Heimat']);
+      const reader = new MagazineNamingReader(undefined, 'newspaper', undefined, load);
+      const magazines = new MagazineNamingReader(undefined, 'magazine', undefined, load);
+
+      await magazines.read(root, 'Wired/Wired - March 2024.pdf');
+      expect(load).not.toHaveBeenCalled();
+      expect(await kindOf(reader, courier('2025-11-08', 'Heimat'))).toBe('supplement');
+      expect(await kindOf(reader, courier('2025-11-09', 'Heimat'))).toBe('supplement');
+      expect(load).toHaveBeenCalledTimes(1);
+
+      const unsaved = reader.withSectionWords(['Wissen']);
+      expect(await kindOf(unsaved, courier('2025-11-08', 'Heimat'))).toBe('regular');
+      expect(await kindOf(unsaved, courier('2025-11-08', 'Wissen'))).toBe('supplement');
+    });
+
+    it('are kept once each, as first written, without what says nothing', () => {
+      expect(normalizeNewspaperSectionWords(['  Heimat ', 'heimat', 'Vie   pratique', '---', '', 'Économie'])).toEqual([
+        'Heimat',
+        'Vie pratique',
+        'Économie',
+      ]);
+      expect(newspaperSectionKeys(['Life & Style', 'LIFE  STYLE', 'Économie'])).toEqual(['life style', 'economie']);
     });
   });
 

@@ -48,6 +48,7 @@ function blankForm() {
     organizationMode: 'book_per_folder' as OrganizationMode,
     addedAtSource: 'imported' as AddedAtSource,
     excludePatterns: [] as string[],
+    newspaperSectionWords: [] as string[],
     readingThreshold: 0.25,
     markAsFinishedPercentComplete: 98,
     fileWriteEnabled: false,
@@ -198,6 +199,7 @@ export function useLibraryCreator() {
     form.addedAtSource = library.addedAtSource
     storedAddedAtSource.value = library.addedAtSource
     form.excludePatterns = [...library.excludePatterns]
+    form.newspaperSectionWords = [...(library.newspaperSectionWords ?? [])]
     form.readingThreshold = library.readingThreshold
     form.markAsFinishedPercentComplete = library.markAsFinishedPercentComplete
     form.fileWriteEnabled = library.fileWriteEnabled
@@ -278,8 +280,10 @@ export function useLibraryCreator() {
     error.value = null
     loading.value = true
     try {
+      const { newspaperSectionWords, ...settings } = form
       const payload = {
-        ...form,
+        ...settings,
+        ...(form.contentType === 'newspapers' ? { newspaperSectionWords } : {}),
         name: form.name.trim(),
         icon: form.icon!.trim(),
         folders: [...new Set(form.folders.map((path) => path.trim()))],

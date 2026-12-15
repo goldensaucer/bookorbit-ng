@@ -46,10 +46,12 @@ function setup(contentType: 'newspapers' | 'magazines' = 'newspapers') {
     findHandEdited: vi.fn().mockResolvedValue([taught]),
     findSeriesIdsOfBook: vi.fn().mockResolvedValue([5]),
     findDetectedEditionsOfTitle: vi.fn().mockResolvedValue([]),
+    findDetectedEditionsOfLibrary: vi.fn().mockResolvedValue([]),
     findDetectedSixDigitDaysOfTitle: vi.fn().mockResolvedValue([]),
     findDetectedByPrimaryPaths: vi.fn().mockResolvedValue([]),
     setDetectedKind: vi.fn().mockResolvedValue(0),
   };
+  const libraryGate = new LibraryOperationGate();
   const service = new ScannerService(
     repo as never,
     metadata as never,
@@ -59,7 +61,7 @@ function setup(contentType: 'newspapers' | 'magazines' = 'newspapers') {
     new SelfWriteRegistry(),
     {} as never,
     { evaluate: vi.fn() } as never,
-    new LibraryOperationGate(),
+    libraryGate,
     {} as never,
     undefined,
     undefined,
@@ -68,7 +70,7 @@ function setup(contentType: 'newspapers' | 'magazines' = 'newspapers') {
   );
   const read = (libraryId = 1, type: 'newspapers' | 'magazines' = contentType) =>
     service.magazineNamingReader(libraryId, type).read('/library', courier('2025-11-09', 'Wissen'));
-  return { service, repo, issues, metadata, read };
+  return { service, repo, issues, metadata, libraryGate, read };
 }
 
 /** What a newspaper's titles learn from issues set by hand, as the scanner reads and follows it. */
@@ -120,6 +122,84 @@ describe("a newspaper library's hand edits in the scanner", () => {
 
       await read();
       expect(issues.findHandEdited).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe("the library's own words for its sections", () => {
+    const settings = (newspaperSectionWords: string[]) => ({
+      metadataPrecedence: ['embedded'],
+      regexMetadata: null,
+      contentType: 'newspapers',
+      newspaperSectionWords,
+    });
+    const edition = (bookId: number, name: string, kind: string) => ({
+      bookId,
+      absolutePath: `/library/${courier('2025-11-09', name)}`,
+      relativePath: courier('2025-11-09', name),
+      kind,
+    });
+
+    it('are given with what a title learned, and kept between readers', async () => {
+      const { service, repo, read } = setup();
+      repo.findLibrarySettings.mockResolvedValue(settings(['Heimat']));
+
+      expect((await read()).naming).toEqual({ editionKinds: { wissen: 'supplement' }, sectionKeys: ['heimat'] });
+      await read();
+      expect(repo.findLibrarySettings).toHaveBeenCalledTimes(1);
+
+      await expect(service.newspaperNamingProof(7)).resolves.toEqual({ editionKinds: { wissen: 'supplement' }, sectionKeys: ['heimat'] });
+    });
+
+    it('give the files that name an edition their kind once changed, both ways, and a kind set by hand stays', async () => {
+      const { service, repo, issues, read } = setup();
+      repo.findLibrarySettings.mockResolvedValue(settings(['Garten']));
+      await read();
+      repo.findLibrarySettings.mockResolvedValue(settings(['Heimat']));
+      issues.findDetectedEditionsOfLibrary
+        .mockResolvedValueOnce([edition(1, 'Heimat', 'regular'), edition(2, 'Garten', 'supplement'), edition(3, 'Wissen', 'supplement')])
+        .mockResolvedValueOnce([edition(8, 'Heimat Nord', 'regular'), edition(9, 'Evening', 'regular')]);
+
+      await service.followSectionWords(1);
+
+      expect(issues.findDetectedEditionsOfLibrary.mock.calls.map(([libraryId, after]) => [libraryId, after])).toEqual([
+        [1, 0],
+        [1, 3],
+        [1, 9],
+      ]);
+      expect(issues.setDetectedKind.mock.calls).toEqual([
+        [[1], 'supplement'],
+        [[2], 'regular'],
+        [[8], 'supplement'],
+      ]);
+    });
+
+    it('are followed once more after a scan that was running, however often they changed meanwhile', async () => {
+      const { service, repo, issues, libraryGate } = setup();
+      repo.findLibrarySettings.mockResolvedValue(settings(['Heimat']));
+      const scanEnds = libraryGate.tryAcquire(1, 'scan')!;
+
+      const follows = service.followSectionWords(1);
+      await service.followSectionWords(1);
+      await settle();
+      expect(issues.findDetectedEditionsOfLibrary).toHaveBeenCalledTimes(2);
+
+      issues.findDetectedEditionsOfLibrary.mockResolvedValueOnce([edition(4, 'Heimat', 'regular')]);
+      scanEnds();
+      await follows;
+      expect(issues.findDetectedEditionsOfLibrary).toHaveBeenCalledTimes(4);
+      expect(issues.setDetectedKind.mock.calls).toEqual([[[4], 'supplement']]);
+
+      await service.followSectionWords(1);
+      expect(issues.findDetectedEditionsOfLibrary).toHaveBeenCalledTimes(5);
+    });
+
+    it('leave a warning, not an error, when the files cannot be read', async () => {
+      const { service, issues } = setup();
+      issues.findDetectedEditionsOfLibrary.mockRejectedValue(new Error('database away'));
+
+      await expect(service.followSectionWords(1)).resolves.toBeUndefined();
+
+      expect(Logger.prototype.warn).toHaveBeenCalledWith(expect.stringContaining('[scanner.section_words_follow] [fail] libraryId=1'));
     });
   });
 

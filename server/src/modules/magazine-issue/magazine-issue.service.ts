@@ -94,7 +94,7 @@ export class MagazineIssueService {
       const manual = await this.magazineMetadata.findManual(bookId);
       let outcome = 'unchanged';
       if (manual && (await this.magazineMetadata.deleteManual(bookId))) {
-        outcome = await this.scanner.reapplyMagazineIssue(bookId);
+        outcome = await this.scanner.reapplyMagazineIssue(bookId, manual.issue);
         if (outcome === 'file_unavailable' || outcome === 'rules_unavailable') {
           await this.magazineMetadata.upsertManual(bookId, manual.issue);
           throw new ServiceUnavailableException("The issue's file cannot be read right now. Try again later.");
@@ -141,8 +141,8 @@ export class MagazineIssueService {
     const day = sixDigitNameOf(relativePath)?.[order] ?? null;
     const unreadable = new BadRequestException("The file's name does not read as a day in that order");
     if (day === null) throw unreadable;
-    const { editionKinds } = await this.scanner.newspaperNamingProof(bookId);
-    const read = parseMagazinePath(relativePath, { sixDigits: order, ...(editionKinds ? { editionKinds } : {}) }, 'newspaper');
+    const { editionKinds, sectionKeys } = await this.scanner.newspaperNamingProof(bookId);
+    const read = parseMagazinePath(relativePath, { sixDigits: order, editionKinds, sectionKeys }, 'newspaper');
     if (read.issueDate !== day) throw unreadable;
     await this.save(
       bookId,
