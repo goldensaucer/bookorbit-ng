@@ -115,6 +115,7 @@ export class MagazineIssueService {
   /**
    * A newspaper's undated files whose six-digit names read as two days ("251103" as 3 November 2025 or
    * 25 November 2003), which the title's names could not settle between. One is given read both ways.
+   * While the title's files are still being read again after an edit, some of them may yet be dated.
    */
   async openDays(user: RequestUser, page: MagazinePageDto): Promise<OpenIssueDaysResponse> {
     const files = (await this.series.findUndatedSixDigitFiles(user, page.seriesId, page.libraryId)) ?? [];
@@ -125,20 +126,24 @@ export class MagazineIssueService {
       const fileName = relativePath.replace(/\\/g, '/').split('/').pop() ?? relativePath;
       return [{ bookId, fileName, days: { 'year-first': yearFirst, 'year-last': yearLast } }];
     });
-    return { count: open.length, example: open[0] ?? null };
+    return { count: open.length, example: open[0] ?? null, continuing: this.scanner.isFollowingHandEdits(page.seriesId) };
   }
 
   /**
    * Dates a newspaper file by one reading of its six-digit name, as a hand edit. The title's other
-   * six-digit names follow the same order, now and when files are added later.
+   * six-digit names follow the same order, now and when files are added later. The file keeps the kind
+   * its title learned for its edition: as the newest hand edit, it would teach the title any other.
    */
   async pickDayOrder(bookId: number, order: SixDigitDayOrder, user: RequestUser): Promise<PickIssueDayOrderResponse> {
     await this.assertEditableIssue(bookId, user);
     const relativePath = await this.magazineMetadata.findNewspaperFilePath(bookId);
     if (!relativePath) throw new BadRequestException('Only a file in a newspaper library has a day to choose');
     const day = sixDigitNameOf(relativePath)?.[order] ?? null;
-    const read = parseMagazinePath(relativePath, { sixDigits: order }, 'newspaper');
-    if (day === null || read.issueDate !== day) throw new BadRequestException("The file's name does not read as a day in that order");
+    const unreadable = new BadRequestException("The file's name does not read as a day in that order");
+    if (day === null) throw unreadable;
+    const { editionKinds } = await this.scanner.newspaperNamingProof(bookId);
+    const read = parseMagazinePath(relativePath, { sixDigits: order, ...(editionKinds ? { editionKinds } : {}) }, 'newspaper');
+    if (read.issueDate !== day) throw unreadable;
     await this.save(
       bookId,
       {

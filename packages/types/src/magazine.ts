@@ -538,6 +538,8 @@ export interface OpenIssueDaysResponse {
   count: number;
   /** One of them to choose a reading for. The title's other names follow the choice. */
   example: OpenIssueDay | null;
+  /** The title's files are still being read again after an edit, so those counted may yet be dated. */
+  continuing: boolean;
 }
 
 /** `POST /books/:id/magazine-issue/day-order`: date the file by this order, which its title's other names then follow. */

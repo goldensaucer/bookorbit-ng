@@ -4,12 +4,12 @@ import { dirname, join } from 'path';
 
 import { isNewspaperSupplementName, type MagazineIssue } from '@bookorbit/types';
 
-import { issueReadsDifferently, MagazineNamingReader, settleSixDigitOrder, type HandEditedIssue } from './magazine-issue-naming';
+import { handEditsByScope, issueReadsDifferently, MagazineNamingReader, settleSixDigitOrder, type HandEditedIssue } from './magazine-issue-naming';
 import { parseMagazinePath } from './magazine-issue-parser';
 
 const COURIER = 'The Daily Courier';
 const courier = (day: string, edition: string) => `${COURIER}/${COURIER} - ${day} - ${edition}.pdf`;
-const readerOf = (edits: HandEditedIssue[]) => new MagazineNamingReader(undefined, 'newspaper', () => Promise.resolve(edits));
+const readerOf = (edits: HandEditedIssue[]) => new MagazineNamingReader(undefined, 'newspaper', () => Promise.resolve(handEditsByScope(edits)));
 
 /** A newspaper's title learns from the issues someone set by hand. */
 describe("a newspaper's hand-edited issues", () => {
@@ -82,7 +82,7 @@ describe("a newspaper's hand-edited issues", () => {
 
     it('teaches its own title only, and a magazine nothing', async () => {
       const harbour = 'Harbour Weekly/Harbour Weekly - 2025-11-09 - Wissen.pdf';
-      const load = vi.fn(() => Promise.resolve([taught]));
+      const load = vi.fn(() => Promise.resolve(handEditsByScope([taught])));
 
       expect(await readerOf([taught]).read(root, harbour)).toEqual({ naming: {}, decided: [] });
       expect(await new MagazineNamingReader(undefined, 'magazine', load).read(root, courier('2025-11-09', 'Wissen'))).toEqual({
@@ -93,7 +93,7 @@ describe("a newspaper's hand-edited issues", () => {
     });
 
     it('is read once for all the files a reader reads', async () => {
-      const load = vi.fn(() => Promise.resolve([taught]));
+      const load = vi.fn(() => Promise.resolve(handEditsByScope([taught])));
       const reader = new MagazineNamingReader(undefined, 'newspaper', load);
 
       const first = await reader.read(root, courier('2025-11-09', 'Wissen'));
@@ -101,6 +101,24 @@ describe("a newspaper's hand-edited issues", () => {
 
       expect(second).toBe(first);
       expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it('is filed by the folder of its title, the oldest first, with its path spelled with forward slashes', () => {
+      const moved: HandEditedIssue = { relativePath: `${COURIER}\\${COURIER} - 2025-11-07 - Wissen.pdf`, issueDate: null, kind: 'regular' };
+      const loose: HandEditedIssue = { relativePath: 'Ledger_251103.pdf', issueDate: '2025-11-03', kind: 'regular' };
+      const oneWay: HandEditedIssue = {
+        relativePath: 'Harbour Weekly/Harbour Weekly - 25 November 2025 - Wissen.pdf',
+        issueDate: null,
+        kind: 'special',
+      };
+
+      const filed = handEditsByScope([taught, loose, moved, oneWay]);
+
+      expect([...filed.keys()]).toEqual([COURIER, '', 'Harbour Weekly']);
+      expect(filed.get(COURIER)?.edits).toEqual([taught, { ...moved, relativePath: `${COURIER}/${COURIER} - 2025-11-07 - Wissen.pdf` }]);
+      // Only a name that its folder's other names settle needs the folder listed.
+      expect(filed.get('')).toEqual({ edits: [loose], settledByNames: true });
+      expect(filed.get('Harbour Weekly')).toEqual({ edits: [oneWay], settledByNames: false });
     });
 
     it('makes a stored issue of that edition read differently, and no other', () => {

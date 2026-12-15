@@ -4,6 +4,7 @@ import { isPeriodicalLibrary, periodicalKindOf } from '@bookorbit/types';
 import { ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { mapWithConcurrency, pipelineWithConcurrency } from '../../common/utils/batch.utils';
+import { StatsCache } from '../../common/cache/stats-cache';
 import { sanitizeLogValue } from '../../common/utils/log-sanitize.utils';
 import { seriesUnitsApplyToPath } from '../../common/utils/series-unit.utils';
 import { audioBookPercentageAt, compareBookFilePaths, remapAudioBookPosition, type AudioTrackSpan } from '../../common/utils/audio-track-order.utils';
@@ -28,8 +29,15 @@ import type {
 } from '@bookorbit/types';
 import { NotificationType, resolveRegexMetadataConfig } from '@bookorbit/types';
 import { isUsefulMagazineIssue } from '../magazine/lib/magazine-issue-metadata';
-import { issueReadsDifferently, libraryFolderOf, MagazineNamingReader, type ProvenMagazineNaming } from '../magazine/lib/magazine-issue-naming';
-import { parseMagazinePath, sixDigitNameOf } from '../magazine/lib/magazine-issue-parser';
+import { HandEditFollows } from '../magazine/lib/hand-edit-follows';
+import {
+  handEditsByScope,
+  issueReadsDifferently,
+  libraryFolderOf,
+  MagazineNamingReader,
+  type ProvenMagazineNaming,
+} from '../magazine/lib/magazine-issue-naming';
+import { parseMagazinePath, sixDigitNameOf, type IssueNamingProof } from '../magazine/lib/magazine-issue-parser';
 import { MagazineMetadataRepository } from '../magazine/magazine-metadata.repository';
 import { AchievementEventsService, ACHIEVEMENT_EVENT_LIBRARY_CATALOG_CHANGED } from '../achievement/achievement-events.service';
 import { BookMetadataFetchOrchestratorService } from '../book-metadata-fetch/book-metadata-fetch-orchestrator.service';
@@ -136,6 +144,9 @@ const REGEX_SCAN_FAILURE_LIMIT = 3;
 const MAGAZINE_NAMING_FOLLOW_BATCH = 200;
 /** How long an issue edit waits for its title's other files to follow it. A longer title finishes in the background. */
 const HAND_EDIT_FOLLOW_WAIT_MS = 10_000;
+/** How long a library's hand-edited issues are kept, so a burst of file events reads them once, and for how many libraries. */
+const HAND_EDITS_KEPT_MS = 30_000;
+const HAND_EDITS_KEPT_LIBRARIES = 16;
 
 function createRegexScanContext(
   config: RegexMetadataConfig | null | undefined,
@@ -361,6 +372,8 @@ const SCAN_HISTORY_LIMIT = 10;
 @Injectable()
 export class ScannerService implements OnApplicationBootstrap {
   private readonly logger = new Logger(ScannerService.name);
+  private readonly keptHandEdits = new StatsCache({ ttlMs: HAND_EDITS_KEPT_MS, maxEntries: HAND_EDITS_KEPT_LIBRARIES });
+  private readonly handEditFollows = new HandEditFollows();
 
   constructor(
     private readonly scannerRepo: ScannerRepository,
@@ -2690,7 +2703,7 @@ export class ScannerService implements OnApplicationBootstrap {
     const context = createRegexScanContext(
       settings.regexMetadata,
       settings.contentType,
-      this.magazineNamingReader(book.libraryId, settings.contentType),
+      this.magazineNamingReader(book.libraryId, settings.contentType, 'fresh'),
     );
     return this.applyLibraryRulesToBook(book, files, {
       config: context.config,
@@ -2702,66 +2715,110 @@ export class ScannerService implements OnApplicationBootstrap {
 
   /**
    * A reader of what the names of a library's titles prove. In a newspaper library the titles learn
-   * from their hand-edited issues as well (see `HandEditedIssue`), which are read once per reader.
+   * from their hand-edited issues as well (see `HandEditedIssue`), which are read once per reader. They
+   * are kept for a short while, so the file events of a burst read them once between them. `fresh`
+   * is for a reader made as hand edits change: it reads them as they are now, and keeps nothing.
    */
-  magazineNamingReader(libraryId: number, contentType: LibraryContentType | null | undefined): MagazineNamingReader {
+  magazineNamingReader(
+    libraryId: number,
+    contentType: LibraryContentType | null | undefined,
+    handEdits: 'kept' | 'fresh' = 'kept',
+  ): MagazineNamingReader {
     const issues = this.magazineMetadata;
-    return new MagazineNamingReader(
-      undefined,
-      periodicalKindOf(contentType) ?? 'magazine',
-      issues && contentType === 'newspapers' ? () => issues.findHandEdited(libraryId) : undefined,
-    );
+    const kind = periodicalKindOf(contentType) ?? 'magazine';
+    if (!issues || contentType !== 'newspapers') return new MagazineNamingReader(undefined, kind);
+    const load = async () => handEditsByScope(await issues.findHandEdited(libraryId));
+    if (handEdits === 'fresh') {
+      this.forgetHandEdits(libraryId);
+      return new MagazineNamingReader(undefined, kind, load);
+    }
+    return new MagazineNamingReader(undefined, kind, () => this.keptHandEdits.get(String(libraryId), 'hand-edits', load));
+  }
+
+  /** Drops what is kept of a library's hand edits, which one that was just made or taken back is not in. */
+  private forgetHandEdits(libraryId: number): void {
+    this.keptHandEdits.clearForScope(String(libraryId));
+  }
+
+  /** Where a newspaper's file sits and how its library reads it. Null for a book outside a newspaper library, or a file out of place. */
+  private async newspaperFileOf(bookId: number) {
+    const book = await this.scannerRepo.findBookById(bookId);
+    const settings = book ? await this.scannerRepo.findLibrarySettings(book.libraryId) : null;
+    if (!book || !settings || settings.contentType !== 'newspapers') return null;
+    const files = await this.scannerRepo.findBookFilesByBookId(bookId);
+    const primary = files.find((file) => file.id === book.primaryFileId);
+    const relativePath = primary?.relPath;
+    const libraryFolder = primary && relativePath ? libraryFolderOf(primary.absolutePath, relativePath) : null;
+    if (!relativePath || libraryFolder === null) return null;
+    return { libraryId: book.libraryId, settings, relativePath, libraryFolder };
+  }
+
+  /**
+   * What the title of a newspaper's file has proven by its names and learned from its hand edits, as a
+   * scan reads the file under. Nothing for a book outside a newspaper library.
+   */
+  async newspaperNamingProof(bookId: number): Promise<IssueNamingProof> {
+    const file = await this.newspaperFileOf(bookId);
+    if (!file) return {};
+    const reader = this.magazineNamingReader(file.libraryId, file.settings.contentType);
+    return (await reader.read(file.libraryFolder, file.relativePath)).naming;
+  }
+
+  /** Whether files of the series are still to be read again after a hand edit: a pass for it is waiting or running. */
+  isFollowingHandEdits(seriesId: number): boolean {
+    return this.handEditFollows.isFollowing(seriesId);
   }
 
   /**
    * A newspaper's title learns from an issue set by hand: where the year sits in its six-digit days,
    * and the kind of the files its edition names. After such an edit, or after one is handed back to
-   * its file, the title's other files are read again under what its hand edits teach now. Waits
-   * `waitMs` at most, and a long title finishes in the background.
+   * its file, the title's other files are read again under what its hand edits teach now. A library's
+   * passes run one after the other (see `HandEditFollows`). Waits `waitMs` at most, and a long title, or
+   * one behind another's pass, finishes in the background.
    */
   async followHandEditedIssue(bookId: number, waitMs = HAND_EDIT_FOLLOW_WAIT_MS): Promise<{ reread: number; continuing: boolean }> {
     const event = 'scanner.hand_edit_follow';
     const startedAt = Date.now();
-    const book = await this.scannerRepo.findBookById(bookId);
-    const settings = book ? await this.scannerRepo.findLibrarySettings(book.libraryId) : null;
-    if (!book || !settings || settings.contentType !== 'newspapers') return { reread: 0, continuing: false };
-    const files = await this.scannerRepo.findBookFilesByBookId(bookId);
-    const primary = files.find((file) => file.id === book.primaryFileId);
-    const relativePath = primary?.relPath;
-    const libraryFolder = primary && relativePath ? libraryFolderOf(primary.absolutePath, relativePath) : null;
-    if (!relativePath || libraryFolder === null) return { reread: 0, continuing: false };
+    const file = await this.newspaperFileOf(bookId);
+    if (!file) return { reread: 0, continuing: false };
+    const { libraryId, settings, relativePath, libraryFolder } = file;
+    this.forgetHandEdits(libraryId);
+    const seriesIds = (await this.magazineMetadata?.findSeriesIdsOfBook(bookId)) ?? [];
 
     let reread = 0;
-    const context = createRegexScanContext(
-      settings.regexMetadata,
-      settings.contentType,
-      this.magazineNamingReader(book.libraryId, settings.contentType),
-    );
     const precedence = settings.metadataPrecedence ?? [...LIBRARY_METADATA_PRECEDENCE_DEFAULT];
-    const work = (async () => {
-      const proven = await context.naming.read(libraryFolder, relativePath);
-      reread += await this.followProvenMagazineNaming(book.libraryId, libraryFolder, proven, precedence, context);
-      // An edit taken back, or moved off both readings of its name, can leave the order open again.
-      if (proven.naming.sixDigits === undefined && sixDigitNameOf(relativePath) !== null) {
-        reread += await this.followOpenSixDigitDays(bookId, libraryFolder, precedence, context);
-      }
-      reread += await this.followLearnedEditionKinds(bookId, libraryFolder, context);
-    })().then(
-      () => {
-        if (reread > 0) {
-          this.logger.log(
-            `[${event}] [end] bookId=${bookId} libraryId=${book.libraryId} durationMs=${Date.now() - startedAt} reread=${reread} - the title's other files follow the hand edit`,
-          );
-        }
-        return true;
-      },
-      (error: unknown) => {
-        this.logger.warn(
-          `[${event}] [fail] bookId=${bookId} libraryId=${book.libraryId} durationMs=${Date.now() - startedAt} reread=${reread} errorClass=${error instanceof Error ? error.name : 'Error'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - the title's other files not re-read`,
+    const work = this.handEditFollows
+      .run(libraryId, seriesIds, async () => {
+        // Made when the pass's turn comes, so it reads the hand edits as they are by then.
+        const context = createRegexScanContext(
+          settings.regexMetadata,
+          settings.contentType,
+          this.magazineNamingReader(libraryId, settings.contentType),
         );
-        return true;
-      },
-    );
+        const proven = await context.naming.read(libraryFolder, relativePath);
+        reread += await this.followProvenMagazineNaming(libraryId, libraryFolder, proven, precedence, context);
+        // An edit taken back, or moved off both readings of its name, can leave the order open again.
+        if (proven.naming.sixDigits === undefined && sixDigitNameOf(relativePath) !== null) {
+          reread += await this.followOpenSixDigitDays(bookId, libraryFolder, precedence, context);
+        }
+        reread += await this.followLearnedEditionKinds(bookId, libraryFolder, context);
+      })
+      .then(
+        () => {
+          if (reread > 0) {
+            this.logger.log(
+              `[${event}] [end] bookId=${bookId} libraryId=${libraryId} durationMs=${Date.now() - startedAt} reread=${reread} - the title's other files follow the hand edit`,
+            );
+          }
+          return true;
+        },
+        (error: unknown) => {
+          this.logger.warn(
+            `[${event}] [fail] bookId=${bookId} libraryId=${libraryId} durationMs=${Date.now() - startedAt} reread=${reread} errorClass=${error instanceof Error ? error.name : 'Error'} error="${sanitizeLogValue(error instanceof Error ? error.message : String(error))}" - the title's other files not re-read`,
+          );
+          return true;
+        },
+      );
     let timer: NodeJS.Timeout | undefined;
     const waited = new Promise<boolean>((resolve) => {
       timer = setTimeout(() => resolve(false), waitMs);

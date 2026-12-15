@@ -14,7 +14,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  /** Issues were dated, so the page's listing is out of date. */
+  /** Issues were dated or read again, so the page's listing is out of date. */
   changed: []
 }>()
 
@@ -35,6 +35,9 @@ const choices = computed(() =>
 )
 
 watch(() => props.refreshKey, reload)
+watch(continuing, (now, before) => {
+  if (before && !now) emit('changed')
+})
 
 async function handlePick(order: SixDigitDayOrder) {
   if (await pick(order)) emit('changed')
@@ -50,7 +53,10 @@ async function handlePick(order: SixDigitDayOrder) {
   >
     <div class="flex items-start gap-2">
       <CalendarDays :size="16" class="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <div v-if="example" class="min-w-0">
+      <p v-if="continuing" class="text-xs text-muted-foreground" data-testid="open-issue-days-continuing">
+        {{ t('series.openIssueDays.continuing') }}
+      </p>
+      <div v-else-if="example" class="min-w-0">
         <p class="text-sm font-medium text-foreground">{{ t('series.openIssueDays.heading', { count: open?.count ?? 0 }) }}</p>
         <p class="mt-0.5 text-xs text-muted-foreground">{{ t('series.openIssueDays.explain') }}</p>
         <p class="mt-2 break-all text-xs text-foreground" data-testid="open-issue-days-file">
@@ -72,7 +78,6 @@ async function handlePick(order: SixDigitDayOrder) {
         </div>
         <p v-if="failed" class="mt-2 text-xs text-destructive">{{ t('series.openIssueDays.failed') }}</p>
       </div>
-      <p v-else class="text-xs text-muted-foreground" data-testid="open-issue-days-continuing">{{ t('series.openIssueDays.continuing') }}</p>
     </div>
   </section>
 </template>

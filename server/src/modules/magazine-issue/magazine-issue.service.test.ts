@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { MagazineIssue } from '@bookorbit/types';
+import { magazineIssueEditionKey, type MagazineIssue } from '@bookorbit/types';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,7 +47,7 @@ describe('MagazineIssueService', () => {
     isInNewspaperLibrary: vi.fn(),
     findNewspaperFilePath: vi.fn(),
   };
-  const scanner = { reapplyMagazineIssue: vi.fn(), followHandEditedIssue: vi.fn() };
+  const scanner = { reapplyMagazineIssue: vi.fn(), followHandEditedIssue: vi.fn(), newspaperNamingProof: vi.fn(), isFollowingHandEdits: vi.fn() };
   const suggestions = { deleteForBooks: vi.fn() };
   const series = { findUndatedSixDigitFiles: vi.fn() };
 
@@ -59,6 +59,8 @@ describe('MagazineIssueService', () => {
     repository.isInMagazineLibrary.mockResolvedValue(true);
     repository.runOrdersByDate.mockResolvedValue(true);
     scanner.followHandEditedIssue.mockResolvedValue({ reread: 0, continuing: false });
+    scanner.newspaperNamingProof.mockResolvedValue({});
+    scanner.isFollowingHandEdits.mockReturnValue(false);
     const moduleRef = await Test.createTestingModule({
       providers: [
         MagazineIssueService,
@@ -228,14 +230,23 @@ describe('MagazineIssueService', () => {
       await expect(service.openDays(user, page)).resolves.toEqual({
         count: 2,
         example: { bookId: 32, fileName: 'Post_251103.pdf', days: { 'year-first': '2025-11-03', 'year-last': '2003-11-25' } },
+        continuing: false,
       });
       expect(series.findUndatedSixDigitFiles).toHaveBeenCalledWith(user, 12, 6);
+    });
+
+    it("says when the title's files are still being read again, so some of those listed may yet be dated", async () => {
+      series.findUndatedSixDigitFiles.mockResolvedValue([{ bookId: 32, relativePath: 'Evening Post/Post_251103.pdf' }]);
+      scanner.isFollowingHandEdits.mockReturnValue(true);
+
+      await expect(service.openDays(user, page)).resolves.toMatchObject({ count: 1, continuing: true });
+      expect(scanner.isFollowingHandEdits).toHaveBeenCalledWith(12);
     });
 
     it('has nothing to offer a title with no such file, or one too long to list', async () => {
       series.findUndatedSixDigitFiles.mockResolvedValue(null);
 
-      await expect(service.openDays(user, page)).resolves.toEqual({ count: 0, example: null });
+      await expect(service.openDays(user, page)).resolves.toEqual({ count: 0, example: null, continuing: false });
     });
 
     it('dates the file by the order chosen, as a hand edit, and has the title follow', async () => {
@@ -258,6 +269,29 @@ describe('MagazineIssueService', () => {
         source: 'manual',
       });
       expect(scanner.followHandEditedIssue).toHaveBeenCalledWith(7);
+    });
+
+    it("keeps the kind the title learned for the file's edition, which the file would otherwise teach away", async () => {
+      repository.findNewspaperFilePath.mockResolvedValue('Evening Post/Post_251103 Gardening.pdf');
+      repository.isInNewspaperLibrary.mockResolvedValue(true);
+      bookService.getDetail.mockResolvedValue({ ...book, title: 'Evening Post', seriesIndex: null, publishedDate: null, magazineIssue: null });
+
+      await service.pickDayOrder(7, 'year-first', user);
+      expect(bookService.updateMetadata.mock.calls[0]![3].magazineIssue).toMatchObject({ kind: 'regular', issueEdition: 'Gardening' });
+
+      bookService.updateMetadata.mockClear();
+      scanner.newspaperNamingProof.mockResolvedValue({
+        sixDigits: 'year-last',
+        editionKinds: { [magazineIssueEditionKey('Gardening')]: 'supplement' },
+      });
+      await service.pickDayOrder(7, 'year-first', user);
+
+      expect(scanner.newspaperNamingProof).toHaveBeenCalledWith(7);
+      expect(bookService.updateMetadata.mock.calls[0]![3].magazineIssue).toMatchObject({
+        issueDate: '2025-11-03',
+        kind: 'supplement',
+        issueEdition: 'Gardening',
+      });
     });
 
     it('reads the year last when that is the order chosen', async () => {

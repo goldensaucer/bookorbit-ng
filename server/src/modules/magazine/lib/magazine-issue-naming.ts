@@ -48,8 +48,17 @@ export interface HandEditedIssue {
   kind: MagazineIssueKind;
 }
 
-/** Gives a library's hand-edited issues, the oldest edit first, so the latest says what holds. */
-export type HandEditLoader = () => Promise<readonly HandEditedIssue[]>;
+interface ScopeHandEdits {
+  edits: readonly HandEditedIssue[];
+  /** One of them has a name the folder's other names settle, so what it teaches needs the folder listed. */
+  settledByNames: boolean;
+}
+
+/** A newspaper library's hand-edited issues, by the folder whose names settle their titles. */
+export type HandEditsByScope = ReadonlyMap<string, ScopeHandEdits>;
+
+/** Gives a newspaper library's hand-edited issues, as `handEditsByScope` files them. */
+export type HandEditLoader = () => Promise<HandEditsByScope>;
 
 interface TwoWayName {
   path: string;
@@ -127,7 +136,7 @@ function learnedEditionKinds(edits: readonly HandEditedIssue[], naming: IssueNam
 
 /** Whether a name is one a title's other names settle: one that reads two ways, or a newspaper's six-digit day. */
 function isSettledByNames(path: string, kind: PeriodicalKind): boolean {
-  return readUnsettledIssueName(path, kind).twoWay !== undefined || (kind === 'newspaper' && sixDigitNameOf(path) !== null);
+  return readUnsettledIssueName(path, kind).twoWay !== null || (kind === 'newspaper' && sixDigitNameOf(path) !== null);
 }
 
 class NamingEvidence {
@@ -285,13 +294,27 @@ async function provenBelow(
   return evidence.proven();
 }
 
-interface ScopeHandEdits {
-  edits: readonly HandEditedIssue[];
-  /** One of them has a name the folder's other names settle, so what it teaches needs the folder listed. */
-  settledByNames: boolean;
-}
-
 const NO_HAND_EDITS: ScopeHandEdits = { edits: [], settledByNames: false };
+
+/**
+ * Files a newspaper library's hand-edited issues, given the oldest edit first so the latest says what
+ * holds, by the folder whose names settle their titles. Done once for a library's readers to share.
+ */
+export function handEditsByScope(edits: readonly HandEditedIssue[]): HandEditsByScope {
+  const byScope = new Map<string, { edits: HandEditedIssue[]; settledByNames: boolean }>();
+  for (const edit of edits) {
+    const relativePath = edit.relativePath.replace(/\\/g, '/');
+    const folder = scopeOf(relativePath).folder;
+    let held = byScope.get(folder);
+    if (!held) {
+      held = { edits: [], settledByNames: false };
+      byScope.set(folder, held);
+    }
+    held.edits.push({ ...edit, relativePath });
+    held.settledByNames ||= isSettledByNames(relativePath, 'newspaper');
+  }
+  return byScope;
+}
 
 /**
  * Reads what magazines' names prove, listing each magazine's folder once for as long as the reader is
@@ -303,7 +326,7 @@ const NO_HAND_EDITS: ScopeHandEdits = { edits: [], settledByNames: false };
  */
 export class MagazineNamingReader {
   private readonly listings = new Map<string, Promise<Map<string, ProvenMagazineNaming>>>();
-  private handEditsByScope: Promise<Map<string, ScopeHandEdits>> | null = null;
+  private handEdits: Promise<HandEditsByScope> | null = null;
 
   constructor(
     private readonly maxEntries = MAGAZINE_NAMING_ENTRY_BUDGET,
@@ -330,20 +353,8 @@ export class MagazineNamingReader {
 
   private async handEditsIn(scope: NamingScope): Promise<ScopeHandEdits> {
     if (this.kind !== 'newspaper' || !this.loadHandEdits) return NO_HAND_EDITS;
-    this.handEditsByScope ??= this.loadHandEdits().then((edits) => {
-      const byScope = new Map<string, ScopeHandEdits>();
-      for (const edit of edits) {
-        const relativePath = edit.relativePath.replace(/\\/g, '/');
-        const folder = scopeOf(relativePath).folder;
-        const held = byScope.get(folder) ?? NO_HAND_EDITS;
-        byScope.set(folder, {
-          edits: [...held.edits, { ...edit, relativePath }],
-          settledByNames: held.settledByNames || isSettledByNames(relativePath, this.kind),
-        });
-      }
-      return byScope;
-    });
-    return (await this.handEditsByScope).get(scope.folder) ?? NO_HAND_EDITS;
+    this.handEdits ??= this.loadHandEdits();
+    return (await this.handEdits).get(scope.folder) ?? NO_HAND_EDITS;
   }
 }
 

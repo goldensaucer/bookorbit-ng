@@ -472,7 +472,7 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
       '4 November 2025',
       '5 November 2025',
     ]);
-    expect((await openDays()).json()).toEqual({ count: 0, example: null });
+    expect((await openDays()).json()).toEqual({ count: 0, example: null, continuing: false });
     // The file the answer was given for is titled like the files that followed it.
     expect((await detail(asked.example!.bookId)).title).toBe(`${paper} - ${Number(digits.slice(4))} November 2025`);
 
@@ -498,6 +498,56 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     await triggerAndWaitForLibraryScan(ctx, magazines.libraryId);
     const magazine = await locateBookFileByRelPath(ctx, magazines.libraryId, join('Wired', 'Wired_251103.pdf'));
     expect((await pick(magazine.bookId, 'year-first')).statusCode).toBe(400);
+  });
+
+  it('keeps the kind a title learned for an edition when the year of its six-digit names is answered on a file of that edition', async () => {
+    const library = await libraryOf('newspapers');
+    const paper = `Kurier ${lettersOnly()}`;
+    const dated = (name: string) => join(paper, `${paper} - ${name}.pdf`);
+    const digits = (name: string) => join(paper, `${paper.replace(' ', '')}_${name}.pdf`);
+    const issueOf = async (path: string) => (await detail((await locateBookFileByRelPath(ctx, library.libraryId, path)).bookId)).magazineIssue;
+    for (const path of [dated('2025-11-07 - Heimat'), dated('2025-11-08 - Heimat'), digits('251103 Heimat'), digits('251104'), digits('251105')]) {
+      await createPdfFixture(library.folderPath, path, 'Front page');
+    }
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
+
+    const taught = await locateBookFileByRelPath(ctx, library.libraryId, dated('2025-11-07 - Heimat'));
+    const edited = await ctx.app.inject({
+      method: 'PUT',
+      url: `/api/v1/books/${taught.bookId}/magazine-issue`,
+      headers: authHeader(ctx.adminToken),
+      payload: {
+        issueDate: '2025-11-07',
+        precision: 'day',
+        issueNumber: null,
+        issueVolume: null,
+        kind: 'supplement',
+        label: null,
+        issueEdition: 'Heimat',
+      },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(await issueOf(dated('2025-11-08 - Heimat'))).toMatchObject({ kind: 'supplement', source: 'path' });
+    expect((await issueOf(digits('251103 Heimat')))?.issueDate ?? null).toBeNull();
+
+    const asked = await locateBookFileByRelPath(ctx, library.libraryId, digits('251103 Heimat'));
+    const picked = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/v1/books/${asked.bookId}/magazine-issue/day-order`,
+      headers: authHeader(ctx.adminToken),
+      payload: { order: 'year-first' },
+    });
+    expect(picked.statusCode, picked.body).toBe(200);
+
+    // The answer is the title's newest hand edit, and a file of the section: it must not teach the section another kind.
+    expect(await issueOf(digits('251103 Heimat'))).toMatchObject({
+      issueDate: '2025-11-03',
+      kind: 'supplement',
+      issueEdition: 'Heimat',
+      source: 'manual',
+    });
+    expect(await issueOf(digits('251104'))).toMatchObject({ issueDate: '2025-11-04', kind: 'regular', source: 'path' });
+    expect(await issueOf(dated('2025-11-08 - Heimat'))).toMatchObject({ kind: 'supplement', source: 'path' });
   });
 
   it('does not name a day the paper skips in every year of its run, and names one it skipped once', async () => {

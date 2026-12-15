@@ -17022,7 +17022,7 @@
       "yearFirst": "year first",
       "yearLast": "year last",
       "failed": "The choice could not be saved. Try again.",
-      "continuing": "The rest of this paper's files are being read again in the background. Reload the page in a moment to see them dated."
+      "continuing": "This paper's files are being read again in the background. The page updates when that is done."
     },
     "issueMonths": {
       "label": "Browse by month",

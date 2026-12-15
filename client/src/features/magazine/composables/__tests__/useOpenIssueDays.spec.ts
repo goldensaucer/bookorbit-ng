@@ -1,6 +1,6 @@
 import { effectScope, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OpenIssueDaysResponse } from '@bookorbit/types'
 import { useOpenIssueDays } from '../useOpenIssueDays'
 
@@ -12,8 +12,10 @@ vi.mock('@/lib/api', () => ({ api: mocks.api }))
 const OPEN: OpenIssueDaysResponse = {
   count: 3,
   example: { bookId: 41, fileName: 'Post_251103.pdf', days: { 'year-first': '2025-11-03', 'year-last': '2003-11-25' } },
+  continuing: false,
 }
-const SETTLED: OpenIssueDaysResponse = { count: 0, example: null }
+const SETTLED: OpenIssueDaysResponse = { count: 0, example: null, continuing: false }
+const BEING_READ: OpenIssueDaysResponse = { ...OPEN, count: 900, continuing: true }
 
 const answer = (value: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => value })
 
@@ -29,6 +31,10 @@ function setup(enabled = true) {
 describe('useOpenIssueDays', () => {
   beforeEach(() => {
     mocks.api.mockReset()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('asks nothing while off, then asks for the title in the library its page lists', async () => {
@@ -78,17 +84,46 @@ describe('useOpenIssueDays', () => {
     expect(continuing.value).toBe(false)
   })
 
-  it('says when the rest of the title is still being read again', async () => {
+  it('says while the title is still being read again, and asks what is open again until it is done', async () => {
+    vi.useFakeTimers()
     mocks.api
       .mockResolvedValueOnce(answer(OPEN))
       .mockResolvedValueOnce(answer({ reread: 400, continuing: true }))
-      .mockResolvedValueOnce(answer({ ...OPEN, count: 900 }))
-    const { pick, continuing } = setup()
+      .mockResolvedValueOnce(answer(BEING_READ))
+      .mockResolvedValueOnce(answer(BEING_READ))
+      .mockResolvedValueOnce(answer(SETTLED))
+    const { open, pick, continuing } = setup()
     await flushPromises()
 
     await pick('year-last')
-
     expect(continuing.value).toBe(true)
+    expect(mocks.api).toHaveBeenCalledTimes(3)
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mocks.api).toHaveBeenCalledTimes(4)
+    expect(continuing.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(open.value).toEqual(SETTLED)
+    expect(continuing.value).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mocks.api).toHaveBeenCalledTimes(5)
+  })
+
+  it('finds a title still being read again when its page opens, and stops asking once the page is left', async () => {
+    vi.useFakeTimers()
+    mocks.api.mockResolvedValue(answer(BEING_READ))
+    const { continuing, scope } = setup()
+    await flushPromises()
+    expect(continuing.value).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(mocks.api).toHaveBeenCalledTimes(2)
+
+    scope.stop()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(mocks.api).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the question when the choice cannot be saved, and takes one choice at a time', async () => {

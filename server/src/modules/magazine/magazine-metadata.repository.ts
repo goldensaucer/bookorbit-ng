@@ -82,6 +82,15 @@ export class MagazineMetadataRepository {
       .map((row) => ({ relativePath: row.relativePath!, issueDate: row.precision === 'day' ? row.issueDate : null, kind: row.kind }));
   }
 
+  /** The series a book is filed under: the titles its issue belongs to. */
+  async findSeriesIdsOfBook(bookId: number): Promise<number[]> {
+    const rows = await this.db
+      .select({ seriesId: bookSeriesMemberships.seriesId })
+      .from(bookSeriesMemberships)
+      .where(eq(bookSeriesMemberships.bookId, bookId));
+    return rows.map((row) => row.seriesId);
+  }
+
   /**
    * The issues of a book's title, in the book's library, that were read from files naming an edition:
    * a page of them by book id, after `afterBookId`. Hand-edited issues are left out.

@@ -156,6 +156,15 @@ describe('MagazineNamingReader', () => {
     expect(await reader.read(join(root, 'missing'), "c't/c't 2024-03.pdf")).toEqual(NOTHING);
   });
 
+  it('leaves the folder unlisted for a name that reads one way, though its magazine has names that are settled', async () => {
+    await library(["c't/c't 2024-03.pdf", "c't/c't 2024-13.pdf", "c't/c't 2024-14.pdf"]);
+    const reader = new MagazineNamingReader();
+
+    // Listed, the folder would hand this name its magazine's proof as well.
+    expect(await reader.read(root, "c't/c't - March 2024.pdf")).toEqual(NOTHING);
+    expect((await reader.read(root, "c't/c't 2024-03.pdf")).naming).toEqual({ 'YYYY-NN': 'issue' });
+  });
+
   it('stops reading names at its budget', async () => {
     await library(["c't/c't 2024-03.pdf", "c't/c't 2024-13.pdf", "c't/c't 2024-14.pdf"]);
 
