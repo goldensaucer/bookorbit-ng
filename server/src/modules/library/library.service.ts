@@ -195,7 +195,7 @@ export class LibraryService {
     const startedAt = Date.now();
     const samples: MagazineIssuePreviewSample[] = [];
     let unreadable = 0;
-    const naming = new MagazineNamingReader(MAGAZINE_PREVIEW_ENTRY_BUDGET, periodicalKindOf(dto.contentType) ?? 'magazine');
+    const naming = await this.previewNamingReader(dto);
     const inputPaths = [...new Set(dto.paths)];
     for (const [index, inputPath] of inputPaths.entries()) {
       const remaining = MAGAZINE_PREVIEW_SAMPLE_LIMIT - samples.length;
@@ -221,6 +221,15 @@ export class LibraryService {
       `[${event}] [end] folders=${dto.paths.length} unreadable=${unreadable} durationMs=${Date.now() - startedAt} samples=${samples.length} - magazine issue preview read`,
     );
     return { samples };
+  }
+
+  /** For a library that exists, the reader its scans use, so its preview counts what its hand edits teach its titles. */
+  private async previewNamingReader(dto: MagazineIssuePreviewDto): Promise<MagazineNamingReader> {
+    const kind = periodicalKindOf(dto.contentType) ?? 'magazine';
+    const library = dto.libraryId === undefined ? null : await this.findOne(dto.libraryId);
+    return library && periodicalKindOf(library.contentType) === kind
+      ? this.scannerService.magazineNamingReader(library.id, library.contentType, 'kept', MAGAZINE_PREVIEW_ENTRY_BUDGET)
+      : new MagazineNamingReader(MAGAZINE_PREVIEW_ENTRY_BUDGET, kind);
   }
 
   async create(dto: CreateLibraryDto) {

@@ -353,6 +353,33 @@ describe('SeriesRepository', () => {
       expect(result!.indices).toEqual([]);
       expect(result!.members).toEqual([]);
     });
+
+    it("does not read the member rows of a series whose listed books are all a newspaper's", async () => {
+      db.select.mockReturnValueOnce(makeChain([{ id: 8, name: 'The Courier', bookCount: 400, readCount: 0, newspaper: true, onlyNewspaper: true }]));
+      vi.spyOn(repo as never, 'fetchAuthorsForSeries').mockResolvedValue(new Map());
+
+      const result = await repo.findDetail({ seriesId: 8, userId: 7, libraryIds: [6] });
+
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({ newspaper: true, indices: [] });
+      expect(result).not.toHaveProperty('members');
+    });
+
+    it('reads the member rows of a series that lists a newspaper beside books of another library', async () => {
+      const members = [
+        { seriesIndex: '1', unit: 'chapter', volumeIndex: null, status: 'read' },
+        { seriesIndex: '3', unit: 'chapter', volumeIndex: null, status: null },
+        { seriesIndex: null, unit: null, volumeIndex: null, status: null },
+      ];
+      db.select
+        .mockReturnValueOnce(makeChain([{ id: 9, name: 'The Phoenix', bookCount: 3, readCount: 1, newspaper: true, onlyNewspaper: false }]))
+        .mockReturnValueOnce(makeChain(members));
+      vi.spyOn(repo as never, 'fetchAuthorsForSeries').mockResolvedValue(new Map());
+
+      const result = await repo.findDetail({ seriesId: 9, userId: 7, libraryIds: [5, 6] });
+
+      expect(result).toMatchObject({ newspaper: true, members, indices: ['1', '3'] });
+    });
   });
 
   describe('findBookIds', () => {

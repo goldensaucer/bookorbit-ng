@@ -141,7 +141,7 @@ type SeriesDetailRow = {
   expectedBookCount: number | null;
   authors: string[];
   indices: string[];
-  /** Absent for a newspaper: its issues are counted a file each, so its run is not read for them. */
+  /** Absent when every listed book is a newspaper's: its issues are counted a file each, so its run is not read for them. */
   members?: SeriesVolumeMember[];
   /** Some of the listed books sit in a newspaper library. */
   newspaper?: boolean;
@@ -358,6 +358,7 @@ export class SeriesRepository {
         workCount: sql<number>`count(distinct ${workKeySql(books.id)})::int`,
         readCount: sql<number>`count(distinct CASE WHEN ${userBookStatus.status} = 'read' THEN ${books.id} END)::int`,
         newspaper: sql<boolean>`coalesce(bool_or(${libraries.contentType} = 'newspapers'), false)`,
+        onlyNewspaper: sql<boolean>`coalesce(bool_and(${libraries.contentType} = 'newspapers'), false)`,
       })
       .from(books)
       .innerJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
@@ -376,7 +377,8 @@ export class SeriesRepository {
     const [authorsMap, memberRows] = await Promise.all([
       this.fetchAuthorsForSeries([params.seriesId], params.libraryIds, params.contentFilters),
       // The member rows feed volume counts and number gaps, which a paper of dated files has no use for.
-      newspaper
+      // A series that also lists books of another kind of library is still counted by them.
+      row.onlyNewspaper === true
         ? null
         : this.db
             .select({

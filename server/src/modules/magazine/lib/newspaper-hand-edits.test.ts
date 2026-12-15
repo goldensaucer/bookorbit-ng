@@ -142,6 +142,16 @@ describe("a newspaper's hand-edited issues", () => {
       const plain = parseMagazinePath(`${COURIER}/${COURIER} - 2025-11-09.pdf`, naming, 'newspaper');
       expect(issueReadsDifferently({ ...stored(undefined), kind: 'special' }, plain)).toBe(false);
     });
+
+    it('takes an edition named like something every object has by its words, unless the title learned a kind for it', () => {
+      const file = courier('2025-11-09', 'Constructor');
+
+      const unlearned = parseMagazinePath(file, { editionKinds: { wissen: 'supplement' } }, 'newspaper');
+      expect(unlearned).toMatchObject({ kind: 'regular', issueEdition: 'Constructor' });
+
+      const learned = parseMagazinePath(file, { editionKinds: { constructor: 'supplement' } }, 'newspaper');
+      expect(learned).toMatchObject({ kind: 'supplement', issueEdition: 'Constructor' });
+    });
   });
 
   describe('a six-digit day dated by hand', () => {

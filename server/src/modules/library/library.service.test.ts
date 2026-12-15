@@ -971,6 +971,50 @@ describe('LibraryService', () => {
       expect(asNewspaper.samples[0]!.issue).toMatchObject({ issueDate: '2025-11-08', precision: 'day', label: '8 November 2025' });
       expect(asMagazine.samples[0]!.issue).toMatchObject({ issueNumber: '1108', precision: 'year' });
     });
+
+    describe('of a library that exists', () => {
+      const scansRead = { kind: 'newspaper', read: vi.fn() };
+      const magazineNamingReader = vi.fn();
+
+      beforeEach(() => {
+        Object.assign(scannerService, { magazineNamingReader });
+        magazineNamingReader.mockReset().mockReturnValue(scansRead);
+        // What the title's hand-edited issue taught it: its six digits put the year first.
+        scansRead.read.mockReset().mockResolvedValue({ naming: { sixDigits: 'year-first' }, decided: [] });
+        libraryRepo.findById.mockResolvedValue([{ id: 6, name: 'Newspapers', contentType: 'newspapers', organizationMode: null }]);
+        libraryRepo.findFoldersByLibrary.mockResolvedValue([]);
+        mockSample.mockResolvedValue(['Morning Ledger/Ledger_210501.pdf']);
+      });
+
+      it('reads the names with the reader its scans use, so what its hand edits teach counts', async () => {
+        const result = await service.previewMagazineIssues({ paths: ['/papers'], contentType: 'newspapers', libraryId: 6 });
+
+        expect(magazineNamingReader).toHaveBeenCalledWith(6, 'newspapers', 'kept', 5_000);
+        expect(scansRead.read).toHaveBeenCalledWith('/papers', 'Morning Ledger/Ledger_210501.pdf');
+        expect(result.samples[0]!.issue).toMatchObject({ issueDate: '2021-05-01', precision: 'day' });
+      });
+
+      it('leaves the name undated without the library, as its six digits read two ways', async () => {
+        const result = await service.previewMagazineIssues({ paths: ['/papers'], contentType: 'newspapers' });
+
+        expect(magazineNamingReader).not.toHaveBeenCalled();
+        expect(result.samples[0]!.issue).toMatchObject({ issueDate: null });
+      });
+
+      it('reads by the kind asked for when the library is of another kind', async () => {
+        await service.previewMagazineIssues({ paths: ['/papers'], contentType: 'magazines', libraryId: 6 });
+
+        expect(magazineNamingReader).not.toHaveBeenCalled();
+      });
+
+      it('refuses a library that does not exist', async () => {
+        libraryRepo.findById.mockResolvedValue([]);
+
+        await expect(service.previewMagazineIssues({ paths: ['/papers'], contentType: 'newspapers', libraryId: 99 })).rejects.toThrow(
+          NotFoundException,
+        );
+      });
+    });
   });
 
   describe('periodical libraries', () => {

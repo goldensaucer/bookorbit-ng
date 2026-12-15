@@ -2718,21 +2718,23 @@ export class ScannerService implements OnApplicationBootstrap {
    * from their hand-edited issues as well (see `HandEditedIssue`), which are read once per reader. They
    * are kept for a short while, so the file events of a burst read them once between them. `fresh`
    * is for a reader made as hand edits change: it reads them as they are now, and keeps nothing.
+   * `maxEntries` bounds how much of a title's folder it lists, where the scan's own bound is too wide.
    */
   magazineNamingReader(
     libraryId: number,
     contentType: LibraryContentType | null | undefined,
     handEdits: 'kept' | 'fresh' = 'kept',
+    maxEntries?: number,
   ): MagazineNamingReader {
     const issues = this.magazineMetadata;
     const kind = periodicalKindOf(contentType) ?? 'magazine';
-    if (!issues || contentType !== 'newspapers') return new MagazineNamingReader(undefined, kind);
+    if (!issues || contentType !== 'newspapers') return new MagazineNamingReader(maxEntries, kind);
     const load = async () => handEditsByScope(await issues.findHandEdited(libraryId));
     if (handEdits === 'fresh') {
       this.forgetHandEdits(libraryId);
-      return new MagazineNamingReader(undefined, kind, load);
+      return new MagazineNamingReader(maxEntries, kind, load);
     }
-    return new MagazineNamingReader(undefined, kind, () => this.keptHandEdits.get(String(libraryId), 'hand-edits', load));
+    return new MagazineNamingReader(maxEntries, kind, () => this.keptHandEdits.get(String(libraryId), 'hand-edits', load));
   }
 
   /** Drops what is kept of a library's hand edits, which one that was just made or taken back is not in. */

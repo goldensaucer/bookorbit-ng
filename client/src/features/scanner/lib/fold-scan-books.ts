@@ -53,8 +53,12 @@ function withOneMore(card: BookCard, book: BookCard): BookCard {
  * becomes its card. A book without a series, or one the page already shows, is handled as on a flat
  * page. `counted` remembers the books already inside a card, so one that arrives again is not counted
  * twice. The card keeps its covers and its place: those settle when the page is next loaded.
+ *
+ * `allShown` says the page holds every card of its listing. While some are still to load, a series the
+ * page does not show may have its card among them, so its book is counted and becomes no card: a card
+ * made here would stand beside the real one and count the arrivals alone.
  */
-export function foldScanBooks(shown: readonly BookCard[], arrivals: readonly BookCard[], counted: Set<number>): FoldedScanBooks {
+export function foldScanBooks(shown: readonly BookCard[], arrivals: readonly BookCard[], counted: Set<number>, allShown = true): FoldedScanBooks {
   const books = [...shown]
   const added: BookCard[] = []
   const shownAt = new Map(books.map((book, index) => [book.id, index]))
@@ -85,6 +89,10 @@ export function foldScanBooks(shown: readonly BookCard[], arrivals: readonly Boo
     arrived += 1
     if (card) {
       card.list[card.index] = withOneMore(card.list[card.index]!, book)
+      counted.add(book.id)
+      continue
+    }
+    if (keys.length > 0 && !allShown) {
       counted.add(book.id)
       continue
     }

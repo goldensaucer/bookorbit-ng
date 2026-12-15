@@ -74,6 +74,7 @@ const {
   folders: () => props.folders,
   enabled: () => props.magazines,
   newspapers: () => props.newspapers,
+  libraryId: () => props.libraryId,
 })
 
 const checkedFolders = computed(() => props.folders.map((folder) => props.checks[folder]).filter((check) => check?.state === 'checked'))

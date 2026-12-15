@@ -481,6 +481,20 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     await triggerAndWaitForLibraryScan(ctx, library.libraryId);
     expect(await issueOf('251110')).toMatchObject({ issueDate: '2025-11-10', source: 'path' });
 
+    // The library's preview reads its names as its scans do, by the answer. Folders of a library still to be made have none.
+    const previewedDays = async (payload: object) => {
+      const response = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/v1/libraries/magazine-issues/preview',
+        headers: authHeader(ctx.adminToken),
+        payload: { paths: [library.folderPath], contentType: 'newspapers', ...payload },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return (response.json() as MagazineIssuePreview).samples.map((sample) => sample.issue.issueDate).sort();
+    };
+    expect(await previewedDays({ libraryId: library.libraryId })).toEqual(['2025-11-03', '2025-11-04', '2025-11-05', '2025-11-10']);
+    expect(await previewedDays({})).toEqual([null, null, null, null]);
+
     // Taking the answer back leaves the names open again, for every file that followed it.
     const reset = await ctx.app.inject({
       method: 'DELETE',
@@ -695,6 +709,51 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
     expect((await listing(seriesId, 'page=0&size=50&issuePeriod=2025-13')).statusCode).toBe(400);
     const stranger = await createUserAndLogin(ctx);
     expect((await listing(seriesId, 'page=0&size=50&withIssueMonths=true', stranger.accessToken)).statusCode).toBe(404);
+  });
+
+  it('counts the chapters of a series a newspaper shares with books of another library', async () => {
+    const papers = await libraryOf('newspapers');
+    const { seriesId, name } = await seedDailyRun(papers, '2025-11-03', 4);
+    const comics = await createLibraryWithFolder(ctx, { name: `books-${randomUUID()}` });
+    const chapters = ['1', '2', '4'];
+    const books = await ctx.db
+      .insert(schema.books)
+      .values(
+        chapters.map(() => ({
+          libraryId: comics.libraryId,
+          libraryFolderId: comics.libraryFolderId,
+          folderPath: `${comics.folderPath}/${randomUUID()}`,
+          status: 'present' as const,
+        })),
+      )
+      .returning({ id: schema.books.id });
+    await ctx.db.insert(schema.bookMetadata).values(
+      chapters.map((chapter, index) => ({
+        bookId: books[index]!.id,
+        title: `${name} ${chapter}`,
+        seriesId,
+        seriesName: name,
+        seriesIndex: chapter,
+        coverSource: 'extracted' as const,
+        lockedFields: [],
+      })),
+    );
+    await ctx.db.insert(schema.bookSeriesMemberships).values(
+      chapters.map((chapter, index) => ({
+        bookId: books[index]!.id,
+        seriesId,
+        seriesIndex: chapter,
+        seriesUnit: 'chapter' as const,
+        displayOrder: 0,
+      })),
+    );
+
+    const shared = (await seriesBooks(seriesId, 'page=0&size=50')).seriesInfo;
+    expect(shared).toMatchObject({ bookCount: 7, unitCounts: { volume: 4, chapter: 3, issue: 0 }, chapterGaps: [3] });
+
+    // Listed for the newspaper library alone it is a paper of dated files, each counted as one.
+    const paperOnly = (await seriesBooks(seriesId, `page=0&size=50&libraryId=${papers.libraryId}`)).seriesInfo;
+    expect(paperOnly).toMatchObject({ bookCount: 4, unitCounts: { volume: 4, chapter: 0, issue: 0 }, chapterGaps: [] });
   });
 
   it('leaves a magazine with as many issues listing whole under its years', async () => {

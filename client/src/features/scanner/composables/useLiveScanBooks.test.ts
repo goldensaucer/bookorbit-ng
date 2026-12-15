@@ -283,6 +283,36 @@ describe('useLiveScanBooks', () => {
       expect(total.value).toBe(3)
     })
 
+    it('gives a title the page does not show no card while some of its cards are still to load, and one once all are', () => {
+      const existingBooks = ref<BookCard[]>([courierCard()])
+      const total = ref(0)
+      const allShown = ref(false)
+      const { start, newBookIds } = useLiveScanBooks(ref<number | null>(1), existingBooks, total, ref(true), allShown)
+
+      start()
+      const handler = captureHandler()
+      const harbour = { seriesId: 9, seriesName: 'Harbour Weekly' }
+      handler({ books: [makeBook({ id: 60, ...harbour }), makeBook({ id: 50, ...courier })], libraryId: 1 })
+      vi.runAllTimers()
+
+      expect(existingBooks.value.map((book) => [book.id, book.collapsedSeries?.bookCount ?? null])).toEqual([[1, 41]])
+      expect(total.value).toBe(2)
+      expect(newBookIds.value.size).toBe(0)
+
+      handler({ books: [makeBook({ id: 61, ...harbour })], libraryId: 1 })
+      vi.runAllTimers()
+      expect(existingBooks.value.map((book) => book.id)).toEqual([1])
+      expect(total.value).toBe(3)
+
+      allShown.value = true
+      handler({ books: [makeBook({ id: 80, seriesId: 11, seriesName: 'Evening Post' })], libraryId: 1 })
+      vi.runAllTimers()
+      expect(existingBooks.value.map((book) => [book.id, book.collapsedSeries?.bookCount ?? null])).toEqual([
+        [80, 1],
+        [1, 41],
+      ])
+    })
+
     it('counts afresh after the stream is stopped and started again', () => {
       const existingBooks = ref<BookCard[]>([courierCard()])
       const { start, stop } = useLiveScanBooks(ref<number | null>(1), existingBooks, ref(0), ref(true))

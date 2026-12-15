@@ -505,6 +505,11 @@ export function withArchiveFolderDate(issue: MagazineIssueParse, folders: readon
   return null;
 }
 
+/** The kind a title learned for an edition. The key comes from a file name, so only one the title holds itself counts: every object answers to "constructor". */
+function learnedKindOf(kinds: IssueNamingProof['editionKinds'], key: string): MagazineIssueKind | undefined {
+  return kinds && Object.hasOwn(kinds, key) ? kinds[key] : undefined;
+}
+
 /**
  * Reads a magazine issue from its path relative to the library folder. The shared name reader finds the
  * magazine, the date and the numbers; this adds what an issue keeps here on top: a week, season or quarter
@@ -526,7 +531,7 @@ export function parseMagazinePath(relativePath: string, proven: IssueNamingProof
   const { magazineName, kind } = nameAndKind(reading, stem, folders);
   const edition = periodical === 'newspaper' ? editionOf(folders, stem, reading, proven) : null;
   // What someone set by hand for a file of this edition counts for more than what its words suggest.
-  const learnedKind = edition ? proven.editionKinds?.[magazineIssueEditionKey(edition)] : undefined;
+  const learnedKind = edition ? learnedKindOf(proven.editionKinds, magazineIssueEditionKey(edition)) : undefined;
   const parse: MagazineIssueParse = {
     magazineName: magazineName ?? (saysNothing ? stem || null : null),
     issueDate: date?.date ?? null,

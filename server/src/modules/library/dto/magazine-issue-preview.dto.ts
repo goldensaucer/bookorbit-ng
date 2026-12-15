@@ -1,5 +1,5 @@
 import { PERIODICAL_LIBRARY_CONTENT_TYPES, type PeriodicalLibraryContentType } from '@bookorbit/types';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from 'class-validator';
 
 export class MagazineIssuePreviewDto {
   /** Folders chosen for a magazine or newspaper library, before or after it exists. */
@@ -15,4 +15,10 @@ export class MagazineIssuePreviewDto {
   @IsOptional()
   @IsIn(PERIODICAL_LIBRARY_CONTENT_TYPES)
   contentType?: PeriodicalLibraryContentType;
+
+  /** The library the folders are of, once it exists: its names then read as its scans read them, with what its hand edits teach. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  libraryId?: number;
 }

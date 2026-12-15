@@ -118,4 +118,43 @@ describe('foldScanBooks', () => {
     expect(result.books.map((card) => card.id)).toEqual([70, 2])
     expect(result.books[1]!.collapsedSeries!.bookCount).toBe(40)
   })
+
+  describe("while some of the page's cards are still to load", () => {
+    const harbour = { seriesId: 9, seriesName: 'Harbour Weekly' }
+
+    it('makes no card for a title the page does not show, whose own card may be among them', () => {
+      const shown = [seriesCard(2, 40)]
+      const counted = new Set<number>()
+
+      const result = foldScanBooks(shown, [book(70, harbour), book(71, harbour)], counted, false)
+
+      expect(result.books).toEqual(shown)
+      expect(result.added).toEqual([])
+      expect(result.arrived).toBe(2)
+      expect([...counted]).toEqual([70, 71])
+    })
+
+    it('does not count such a book again when it arrives a second time', () => {
+      const counted = new Set<number>()
+      foldScanBooks([seriesCard(2, 40)], [book(70, harbour)], counted, false)
+
+      const again = foldScanBooks([seriesCard(2, 40)], [book(70, harbour)], counted, false)
+
+      expect(again.arrived).toBe(0)
+      expect(again.added).toEqual([])
+    })
+
+    it('still counts a book into the card of a title the page shows', () => {
+      const result = foldScanBooks([seriesCard(2, 40)], [book(50, courier)], new Set(), false)
+
+      expect(result.books.map((card) => [card.id, card.collapsedSeries?.bookCount])).toEqual([[2, 41]])
+      expect(result.arrived).toBe(1)
+    })
+
+    it('still gives a book without a series its own card', () => {
+      const result = foldScanBooks([seriesCard(2, 40)], [book(60)], new Set(), false)
+
+      expect(result.books.map((card) => card.id)).toEqual([60, 2])
+    })
+  })
 })

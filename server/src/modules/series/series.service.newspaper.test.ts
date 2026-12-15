@@ -147,6 +147,23 @@ describe('SeriesService - newspapers', () => {
     expect(result.issueYears).toEqual([{ year: 2026, start: 0, count: 1 }]);
   });
 
+  it('counts the chapters of a series that lists a newspaper beside books of another library', async () => {
+    const chapter = (seriesIndex: string, status: string | null) => ({ seriesIndex, unit: 'chapter', volumeIndex: null, status });
+    const paper = (seriesIndex: string) => ({ seriesIndex, unit: null, volumeIndex: null, status: null });
+    seriesRepo.findDetail.mockResolvedValue({
+      ...courier,
+      name: 'The Phoenix',
+      bookCount: 5,
+      readCount: 1,
+      indices: ['1', '2', '4', '20251107', '20251108'],
+      members: [chapter('1', 'read'), chapter('2', null), chapter('4', null), paper('20251107'), paper('20251108')],
+    });
+
+    const result = await service().findBooks(reqUser(), 8, {});
+
+    expect(result.seriesInfo).toMatchObject({ unitCounts: { volume: 2, chapter: 3, issue: 0 }, chapterReadCount: 1, chapterGaps: [3] });
+  });
+
   describe('findIssueGaps', () => {
     // A monthly with March missing: a gap by the magazine rules.
     const run = ['01', '02', '04', '05', '06', '07'].map((month) => {
