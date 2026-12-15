@@ -211,6 +211,8 @@ In the running app, with the dev library grown to 643 files (two "Gardening" fil
 
 After the review fixes (2026-12-15), with a 644th file added, `Courier_251109 Gardening.pdf`: the daily's page asked which day it is, and choosing 9 November 2025 saved it as a supplement and left the 8 November "Gardening" a supplement. On the committed phase 3 code the same answer saved it as an edition and turned the 8 November one back. While a reset or an answer was being followed, `open-days` said `continuing` (6 of about 20 requests made during each of three edits), and not once it was done. Re-reading the library changed none of its 644 files (2.1 s).
 
+After the four minor fixes (same day): the editor's Folders step for the dev library showed `Morning Ledger/Ledger_210101.pdf` as 1 January 2021, the day its hand edit gave it, and the same request without the library's id left it undated. The pages of a newspaper (589 files), a book series and a magazine answered with the counts they had. With arrivals simulated in the page (every card loaded), two files of the daily took its card from 589 to 591 and a new title got one card counting 2. The dev library has four titles, so a page with cards still to load was not seen in the app: that case rests on the unit tests.
+
 ## Built so far (phases 1 to 3, committed)
 
 Phase 1:
@@ -238,6 +240,11 @@ Phase 3:
   - `GET /magazine-issues/open-days` also says `continuing` while a pass for the title waits or runs. The page then shows that the files are being read again, asks nothing, looks again every three seconds, and reloads its listing when the pass is done. It used to ask the same question again about a file the pass had not reached.
   - A library's hand edits are filed by folder once and kept for 30 seconds (`handEditsByScope`, up to 16 libraries), so the file events of a burst share one read. A hand edit, or its reset, drops what is kept.
   - The name reader lists a title's folder only for a name its other names settle, as before phase 3. A wrong comparison had it list the folder for every file, in magazine libraries too, with the same results at the cost of a listing per file event.
+- The review's four minor findings, fixed after that:
+  - A title's learned kinds are looked up among its own entries only (`learnedKindOf`). An edition named "Constructor" found what every object carries under that name, and its file could not be stored.
+  - A series' member rows are left unread only when every listed book is a newspaper's (`onlyNewspaper` in `SeriesRepository.findDetail`). A series a newspaper shares with books of another library counts their volumes, chapters and chapter gaps again.
+  - The preview of a library that exists reads names with the reader its scans use: `POST /libraries/magazine-issues/preview` takes a `libraryId`, which the Folders step of the editor sends. "How issues will read" then shows what the library's hand edits teach, where it used to leave such a name undated.
+  - On a library page collapsed by title that still has cards to load (it loads 100 at a time), a scan makes no card for a title the page does not show (`allShown` in `foldScanBooks`). The title's own card may be among those to load, and a card made from the arrivals stood beside it counting them alone. Its book still counts for the header.
 - The question about open six-digit names: `GET /magazine-issues/open-days`, `POST /books/:id/magazine-issue/day-order` (needs the edit metadata permission), and `OpenIssueDaysPanel` on a newspaper's page.
 - Days skipped every year (`datesSkippedEveryYear`), as N2.4 says.
 - Scan arrivals on a library page collapsed by title: a book of a title joins that title's card, which counts one more, and the first book of a new title becomes its one card (`foldScanBooks`). The scan's cards now carry their series id. A flat page is unchanged. This is shared with magazines and books in series, which had the same stream of single cards.
@@ -251,4 +258,5 @@ Phase 3:
 - The supplement words cover six languages. A section in another language, or one named by a word outside the list, reads as an edition until a person sets the kind of one of its files.
 - A title learns from the latest 5,000 hand edits of its library, and a title is the files that share a folder scope, as for the name proof.
 - While a scan runs, a card that took arrivals keeps its covers and its place in the grid, and its count can be a few out if the page is reloaded mid-scan. The page loads again when the scan ends, which settles both.
+- On a library page collapsed by title with more than 100 titles, a title the scan adds for the first time shows no card until the scan ends or its place in the listing is scrolled to, as the page cannot tell it from a title whose card is still to load.
 - After dates are accepted in the "Dates from covers" panel, the header's latest issue is not read again until the page is loaded (as before this work; the six-digit panel does read it again).
