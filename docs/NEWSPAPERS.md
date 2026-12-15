@@ -209,6 +209,8 @@ The open is about half what it was: the listing runs once, and a newspaper's det
 
 In the running app, with the dev library grown to 643 files (two "Gardening" files for 6 and 8 November, and a third paper of four files named `Ledger_210101.pdf` to `Ledger_210401.pdf`): scanned with the library page open, the new paper arrived as one card that counted up (seen at 3 issues mid-scan, then 4), no card of a single issue appeared, and the daily's card read 588 when the scan ended. The new paper's page asked which day `Ledger_210101.pdf` is; choosing 1 January 2021 dated all four files and removed the question, and taking the edit back brought the question back for all four. Setting the kind of the 6 November "Gardening" to supplement by hand made the 8 November one a supplement, and the day then listed as the paper, Evening Edition, Business, Gardening, Sport, on the title's page, on the "More Issues" shelf and in the next issue lookups. "Edit metadata" from November 2025 opened the editor at 1 of 588.
 
+After the review fixes (2026-12-15), with a 644th file added, `Courier_251109 Gardening.pdf`: the daily's page asked which day it is, and choosing 9 November 2025 saved it as a supplement and left the 8 November "Gardening" a supplement. On the committed phase 3 code the same answer saved it as an edition and turned the 8 November one back. While a reset or an answer was being followed, `open-days` said `continuing` (6 of about 20 requests made during each of three edits), and not once it was done. Re-reading the library changed none of its 644 files (2.1 s).
+
 ## Built so far (phases 1 to 3, committed)
 
 Phase 1:
@@ -230,6 +232,12 @@ Phase 3:
 - "Edit metadata" for the whole title: `GET /series/:id/book-ids` and `seriesEditTarget` on the page.
 - The order inside a day in every series-ordered query (`sameDayIssueOrderBy`, a guarded lookup only newspaper rows pay), and in the next issue lookup, which now walks a day's files in order and no longer passes over them.
 - Hand edits teach a title (`HandEditedIssue`, read once per name reader through `MagazineMetadataRepository.findHandEdited`): the kind of an edition, and where the year sits in six-digit days. After a hand edit or its reset the title's files are read again (`ScannerService.followHandEditedIssue`), for ten seconds at most in the request and in the background past that, which the page then says.
+- After a review of phase 3 (four fixes, and one found while making them):
+  - An answer about six-digit names is saved with the kind the title already learned for the file's edition (`ScannerService.newspaperNamingProof`). As the title's newest hand edit it used to teach the edition the word list's kind again.
+  - A library's follow passes run one at a time, in the order asked for, and each reads the hand edits when its turn comes (`HandEditFollows`). Two at once could leave a title split between two readings.
+  - `GET /magazine-issues/open-days` also says `continuing` while a pass for the title waits or runs. The page then shows that the files are being read again, asks nothing, looks again every three seconds, and reloads its listing when the pass is done. It used to ask the same question again about a file the pass had not reached.
+  - A library's hand edits are filed by folder once and kept for 30 seconds (`handEditsByScope`, up to 16 libraries), so the file events of a burst share one read. A hand edit, or its reset, drops what is kept.
+  - The name reader lists a title's folder only for a name its other names settle, as before phase 3. A wrong comparison had it list the folder for every file, in magazine libraries too, with the same results at the cost of a listing per file event.
 - The question about open six-digit names: `GET /magazine-issues/open-days`, `POST /books/:id/magazine-issue/day-order` (needs the edit metadata permission), and `OpenIssueDaysPanel` on a newspaper's page.
 - Days skipped every year (`datesSkippedEveryYear`), as N2.4 says.
 - Scan arrivals on a library page collapsed by title: a book of a title joins that title's card, which counts one more, and the first book of a new title becomes its one card (`foldScanBooks`). The scan's cards now carry their series id. A flat page is unchanged. This is shared with magazines and books in series, which had the same stream of single cards.
