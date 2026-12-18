@@ -52,6 +52,7 @@ import { preserveOutgoingChapters } from '../../db/preserve-audiobook-revision';
 import { DB } from '../../db';
 import { bookLastReadAtSql, bookLastReadJoinSql, bookLastReadOnSql, bookLastReadRowsSql } from '../../db/book-last-read';
 import { workCountSql } from '../../db/book-work-key';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import {
   aiArtifacts,
@@ -183,16 +184,24 @@ function parseDateByBookId(value: JsonObj | null | undefined): Record<number, Da
 const PROGRESS_EPSILON = 0.0001;
 
 // Shared between the collapsed listing query and the collapsed jump-buckets
-// query: both must pick the exact same series representative or bucket indexes
-// drift from listing offsets. Guarded by the jump-buckets invariant e2e test.
-const COLLAPSE_GROUP_KEY_SQL = `base.library_id, COALESCE(base.series_id::text, 'book_' || base.id::text)`;
-const COLLAPSE_REPRESENTATIVE_PICK_SQL = `${COLLAPSE_GROUP_KEY_SQL},
-          ${seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC')} ASC,
+// queries: all must pick the exact same series representative, the first book in
+// series order, or bucket indexes drift from listing offsets. Guarded by the
+// jump-buckets invariant e2e test. A book outside a series represents itself, so
+// only series books are sorted to find the lead: sorting every row of a large
+// library to pick among a handful of series dominated the collapsed queries.
+const SERIES_LEAD_ORDER_SQL = `${seriesOrderRankSql('base.series_unit', 'base.series_index', 'ASC')} ASC,
           ${seriesVolumeSortKeySql('base.series_volume_index')} ASC,
           ${seriesIndexSortKeySql('base.series_index')} ASC NULLS LAST,
           base.series_index COLLATE "C" ASC NULLS LAST,
           base.added_at ASC,
           base.id ASC`;
+const SERIES_LEAD_CTE_SQL = sql.raw(`series_lead AS (
+        SELECT DISTINCT ON (base.library_id, base.series_id) base.id
+        FROM base_rows base
+        WHERE base.series_id IS NOT NULL
+        ORDER BY base.library_id, base.series_id, ${SERIES_LEAD_ORDER_SQL}
+      ),`);
+const COLLAPSE_REPRESENTATIVE_WHERE_SQL = sql.raw('base.series_id IS NULL OR base.id IN (SELECT series_lead.id FROM series_lead)');
 /** Among a newspaper's newest issues the paper leads the files of its day (see `sameDayIssueOrderBy`). */
 const NEWEST_SAME_DAY_ORDER_SQL = `CASE WHEN base.content_type = 'newspapers' THEN (SELECT ${SAME_DAY_ISSUE_KEY_SQL} FROM magazine_metadata WHERE magazine_metadata.book_id = base.id) END ASC NULLS FIRST`;
 /** A collapsed magazine's or newspaper's cover stack holds its newest issues; a series' holds its first books. */
@@ -350,7 +359,8 @@ function discreteBucketsQuery(opts: { prefixCte: SQL; orderedRows: SQL; maxBucke
   `;
 }
 
-function temporalSourceParts(field: SortField, userId: number, timeZone: string, collapsed: boolean): TemporalSourceParts | null {
+function temporalSourceParts(field: SortField, userId: number, readerTimeZone: string, collapsed: boolean): TemporalSourceParts | null {
+  const timeZone = postgresTimeZone(readerTimeZone);
   const empty = sql.raw('');
   const direct = (value: SQL): TemporalSourceParts => ({
     prefixCte: empty,
@@ -1291,7 +1301,7 @@ export class BookRepository {
         GROUP BY scvi.series_id, scvi.library_id
       ),
       representatives AS (
-        SELECT DISTINCT ON (${sql.raw(COLLAPSE_GROUP_KEY_SQL)})
+        SELECT
           base.id,
           base.library_id,
           base.status,
@@ -1355,7 +1365,7 @@ export class BookRepository {
         LEFT JOIN series_first_unread sfu2
           ON sfu2.series_id = base.series_id
           AND sfu2.library_id = base.library_id
-        ORDER BY ${sql.raw(COLLAPSE_REPRESENTATIVE_PICK_SQL)}
+        WHERE base.series_id IS NULL OR sfv.first_volume_book_id = base.id
       ),
       totals AS (
         SELECT
@@ -1567,8 +1577,9 @@ export class BookRepository {
         WHERE base.series_id IS NOT NULL
         GROUP BY base.series_id, base.library_id
       ),
+      ${SERIES_LEAD_CTE_SQL}
       representatives AS (
-        SELECT DISTINCT ON (${sql.raw(COLLAPSE_GROUP_KEY_SQL)})
+        SELECT
           base.id,
           base.primary_file_id,
           base.updated_at,
@@ -1593,7 +1604,7 @@ export class BookRepository {
         LEFT JOIN series_latest sl
           ON sl.series_id = base.series_id
           AND sl.library_id = base.library_id
-        ORDER BY ${sql.raw(COLLAPSE_REPRESENTATIVE_PICK_SQL)}
+        WHERE ${COLLAPSE_REPRESENTATIVE_WHERE_SQL}
       ),
       `,
         orderedRows: sql`
@@ -1661,8 +1672,9 @@ export class BookRepository {
         WHERE ${link.where}
       ),
       ${seriesLatestCte}
+      ${SERIES_LEAD_CTE_SQL}
       representatives AS (
-        SELECT DISTINCT ON (${sql.raw(COLLAPSE_GROUP_KEY_SQL)})
+        SELECT
           base.id,
           base.updated_at,
           base.published_date,
@@ -1671,7 +1683,7 @@ export class BookRepository {
           ${source.representativeExtraSelect}
         FROM base_rows base
         ${seriesLatestJoin}
-        ORDER BY ${sql.raw(COLLAPSE_REPRESENTATIVE_PICK_SQL)}
+        WHERE ${COLLAPSE_REPRESENTATIVE_WHERE_SQL}
       ),
     `;
     const result = await this.db.execute<TemporalJumpBucketRawRow>(

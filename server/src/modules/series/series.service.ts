@@ -11,7 +11,9 @@ import type {
   SeriesNextBookResponse,
   SeriesPage,
   SeriesSummary,
+  SeriesUnit,
   SeriesUnitCounts,
+  SeriesVolumeSlot,
 } from '@bookorbit/types';
 import {
   NEWSPAPER_MONTH_PAGING_MIN_ISSUES,
@@ -47,6 +49,19 @@ import { buildVolumeLadder, countSeriesVolumes } from './utils/series-ladder.uti
 
 /** Past this many issues the year bar and the possible gaps are left out rather than read a whole archive for them. */
 const ISSUE_YEAR_LISTING_LIMIT = 20_000;
+
+/** One series as its ladder: every position it should have, in reading order. */
+export interface SeriesLadderEntry {
+  seriesId: number;
+  name: string;
+  unit: SeriesUnit | null;
+  slots: SeriesVolumeSlot[];
+  /** The book being read, else the first unread. Null once everything owned is read. */
+  nextBookId: number | null;
+  ownedCount: number;
+  finishedCount: number;
+  missingCount: number;
+}
 
 @Injectable()
 export class SeriesService {
@@ -171,6 +186,44 @@ export class SeriesService {
 
     items.forEach((item, index) => {
       item.coverVersionByBookId = pickCoverVersions(previewIdsByItem[index]!, versions);
+    });
+  }
+
+  /**
+   * The whole ladder of a few series, in the order asked for, over libraries the caller has already
+   * narrowed to ones this user may see. `slotLimit` bounds each one.
+   */
+  async findLadders(user: RequestUser, libraryIds: number[], seriesIds: number[], slotLimit: number): Promise<SeriesLadderEntry[]> {
+    const rows = await this.seriesRepo.findLadderRows({
+      seriesIds,
+      userId: user.id,
+      libraryIds,
+      contentFilters: user.isSuperuser ? undefined : user.contentFilters,
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return seriesIds.flatMap((seriesId) => {
+      const row = byId.get(seriesId);
+      if (!row) return [];
+      const ladder = buildVolumeLadder({
+        members: row.members,
+        truncated: row.membersTruncated,
+        bookCount: row.members.length,
+        expectedBookCount: row.expectedBookCount,
+        slotLimit,
+      });
+      const onLadder = new Set(ladder.volumes.map((slot) => slot.bookId));
+      return [
+        {
+          seriesId,
+          name: row.name,
+          unit: row.members.find((member) => onLadder.has(member.bookId))?.unit ?? null,
+          slots: ladder.volumes,
+          nextBookId: ladder.next?.bookId ?? null,
+          ownedCount: ladder.counts?.ownedVolumeCount ?? row.members.length,
+          finishedCount: ladder.counts?.readVolumeCount ?? 0,
+          missingCount: ladder.volumes.filter((slot) => slot.status === 'missing').length,
+        },
+      ];
     });
   }
 

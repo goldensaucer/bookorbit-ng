@@ -1,7 +1,7 @@
 import { PERIODICAL_LIBRARY_CONTENT_TYPES } from '@bookorbit/types';
 import { inArray, notInArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
-import { libraries } from './schema';
+import { books, libraries } from './schema';
 
 /** The content types of libraries whose files are issues, quoted for raw SQL: `'magazines', 'newspapers'`. */
 export const PERIODICAL_CONTENT_TYPES_SQL = PERIODICAL_LIBRARY_CONTENT_TYPES.map((type) => `'${type}'`).join(', ');
@@ -48,6 +48,11 @@ export function sameDayIssueOrderByJoined(): SQL[] {
  */
 export function namedBySixDigits(path: AnyColumn): SQL {
   return sql`${path} ~ '(^|[^0-9])[0-9]{6}([^0-9]|$)'`;
+}
+
+/** The book is in a library of books, for a query over `books` that does not join `libraries`. */
+export function bookNotInPeriodicalLibrary(): SQL {
+  return sql`${books.libraryId} not in (select ${libraries.id} from ${libraries} where ${inPeriodicalLibrary()})`;
 }
 
 /** The library holds books, not issues. */

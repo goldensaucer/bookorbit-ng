@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { SQL, and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, ne, notExists, or, sql } from 'drizzle-orm';
 import { NodePgDatabase } from 'drizzle-orm/node-postgres';
 
 import {
@@ -85,6 +85,14 @@ export type SeriesVolumeMember = {
 export type SeriesMemberRow = SeriesVolumeMember & {
   bookId: number;
   title: string | null;
+};
+
+export type SeriesLadderRow = {
+  id: number;
+  name: string;
+  expectedBookCount: number | null;
+  members: SeriesMemberRow[];
+  membersTruncated: boolean;
 };
 
 export type SeriesFacetRow = {
@@ -324,6 +332,33 @@ export class SeriesRepository {
       default:
         return facets.all;
     }
+  }
+
+  /** A few book series by id with their members, for a page that draws their ladders outside the list. A magazine or a newspaper has no ladder. */
+  async findLadderRows(params: {
+    seriesIds: number[];
+    userId: number;
+    libraryIds: number[];
+    contentFilters?: ContentFilterRules;
+  }): Promise<SeriesLadderRow[]> {
+    if (params.seriesIds.length === 0 || params.libraryIds.length === 0) return [];
+    const issues = this.db
+      .select({ one: sql`1` })
+      .from(bookSeriesMemberships)
+      .innerJoin(books, eq(books.id, bookSeriesMemberships.bookId))
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .where(and(eq(bookSeriesMemberships.seriesId, bookSeries.id), inPeriodicalLibrary()));
+    const [rows, members] = await Promise.all([
+      this.db
+        .select({ id: bookSeries.id, name: bookSeries.name, expectedBookCount: bookSeries.expectedBookCount })
+        .from(bookSeries)
+        .where(and(inArray(bookSeries.id, params.seriesIds), notExists(issues))),
+      this.fetchSeriesMembers(params.seriesIds, params.libraryIds, params.userId, params.contentFilters),
+    ]);
+    return rows.flatMap((row) => {
+      const held = members.get(row.id);
+      return held ? [{ ...row, members: held.rows, membersTruncated: held.truncated }] : [];
+    });
   }
 
   async countSeries(params: { libraryIds: number[]; contentFilters?: ContentFilterRules }): Promise<number> {

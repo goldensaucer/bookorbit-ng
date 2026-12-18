@@ -92,6 +92,8 @@ const props = defineProps<{
   allowMoveToLibrary?: boolean
   /** The medium the surrounding grid shows, such as a series' Audiobooks group. */
   mediaKind?: ConcreteBookMediaKind | null
+  /** Leaves the cover bare at rest but for its progress: the badges a person turned on wait for the hover panel. */
+  quiet?: boolean
 }>()
 
 type BookActionType = 'quick-view' | 'add-to-collection' | 'move-to-library' | 'delete'
@@ -193,7 +195,15 @@ function openSendDialog() {
   showSendDialog.value = true
 }
 
-const { cardOverlays, formatBadgeStyle, bookCoverDisplayMode, gridCardPrimaryLabel, gridCardSecondaryLabel, cardInfoMode } = useDisplaySettings()
+const {
+  cardOverlays: chosenOverlays,
+  formatBadgeStyle,
+  bookCoverDisplayMode,
+  gridCardPrimaryLabel,
+  gridCardSecondaryLabel,
+  cardInfoMode,
+} = useDisplaySettings()
+const cardOverlays = computed(() => (props.quiet ? chosenOverlays.value.filter((overlay) => overlay === 'progress-bar') : chosenOverlays.value))
 const injectedCoverAspectRatio = inject(COVER_ASPECT_RATIO_KEY, ref(DEFAULT_COVER_ASPECT_RATIO))
 const effectiveCoverAspectRatio = computed<CoverAspectRatio>(
   () => props.coverAspectRatio ?? mediaView.value?.coverAspectRatio ?? props.book.coverAspectRatio ?? injectedCoverAspectRatio.value,
@@ -203,6 +213,7 @@ const showSendDialog = ref(false)
 const hasProgress = computed(() => props.book.readingProgress != null && props.book.readingProgress > 0)
 const showProgressBar = computed(() => cardOverlays.value.includes('progress-bar') && hasProgress.value)
 const showFormatOverlay = computed(() => cardOverlays.value.includes('format') && hasFormatBadges.value)
+const showPanelFormats = computed(() => chosenOverlays.value.includes('format') && hasFormatBadges.value)
 const showRatingOverlay = computed(() => cardOverlays.value.includes('rating') && props.book.rating != null)
 /** Only where the server says the book has a guide, and the person turned the mark on: it is off by default. */
 const showStoryGuideMark = computed(() => cardOverlays.value.includes('story-guide') && props.book.hasStoryGuide === true && !isMissing.value)
@@ -228,7 +239,7 @@ const seriesPositionLabel = computed(() => {
 /** Other editions this viewer can see stand behind the card; the pill says how many in all. */
 const editionCount = computed(() => cardEditionCount(props.book))
 const menuLabel = computed(() => t('book.card.moreActions', { title: props.book.title?.trim() || t('book.untitled') }))
-const showEditionsPill = computed(() => editionCount.value > 0 && !props.selectionMode && !isMissing.value)
+const showEditionsPill = computed(() => !props.quiet && editionCount.value > 0 && !props.selectionMode && !isMissing.value)
 
 const ratingColor = computed(() => {
   const r = Math.round(props.book.rating ?? 0)
@@ -792,7 +803,7 @@ const secondaryLabelLocation = computed(() => (props.selectionMode ? null : reso
               :action="dockAction"
               :own-keys="ownFormatKeys"
               :linked="book.linked"
-              :show-formats="showFormatOverlay"
+              :show-formats="showPanelFormats"
               :title="showHoverTitle ? (book.title ?? '-') : null"
               :author="authorLine"
               :show-menu="!showBelowCoverLabelArea"

@@ -790,8 +790,10 @@ describe('Newspaper library (e2e)', { timeout: SCENARIO_TIMEOUT_MS }, () => {
 
     const damaged = await bookOf('2025-11-12');
     expect(await detail(damaged)).toMatchObject({ title: `${paper} - 12 November 2025`, seriesIndex: '2025.1112', publishedDate: '2025-11-12' });
+    // A file whose content changes as it moves is taken for a new one, so it is damaged where it lies first.
+    await writeFile(join(library.folderPath, file('2025-11-12')), 'not a PDF at all');
+    await triggerAndWaitForLibraryScan(ctx, library.libraryId);
     await rename(join(library.folderPath, file('2025-11-12')), join(library.folderPath, file('torn')));
-    await writeFile(join(library.folderPath, file('torn')), 'not a PDF at all');
     await triggerAndWaitForLibraryScan(ctx, library.libraryId);
     expect(await bookOf('torn')).toBe(damaged);
     expect(await detail(damaged)).toMatchObject({ title: `${paper} - torn`, seriesIndex: null, publishedDate: null, publishedYear: null });

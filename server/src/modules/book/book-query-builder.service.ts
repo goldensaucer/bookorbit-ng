@@ -45,6 +45,7 @@ import {
   seriesVolumeSortKeySql,
 } from '../../common/utils/series-index-sql.utils';
 import { seriesUnitRank } from '../../common/utils/series-unit.utils';
+import { postgresTimeZone } from '../../db/postgres-timezone';
 import * as schema from '../../db/schema';
 import { activeCoverSlotSql, coverMediaSql } from '../book-cover-store/book-cover-store.repository';
 import {
@@ -1008,7 +1009,7 @@ export class BookQueryBuilder {
         if (days! < 0) throw new BadRequestException(`Operator '${operator}' requires a non-negative value`);
         const wholeDays = Math.floor(days!);
         const shiftDays = wholeDays > 0 ? wholeDays - 1 : 0;
-        return sql`${dateExpr} >= (timezone(${timeZone}, now())::date - ${shiftDays}::int)`;
+        return sql`${dateExpr} >= (timezone(${postgresTimeZone(timeZone)}, now())::date - ${shiftDays}::int)`;
       }
       case 'moreThanAgo': {
         const days = typeof value === 'string' ? Number(value) : value;
@@ -1016,7 +1017,7 @@ export class BookQueryBuilder {
         if (days! < 0) throw new BadRequestException(`Operator '${operator}' requires a non-negative value`);
         const wholeDays = Math.floor(days!);
         const shiftDays = wholeDays > 0 ? wholeDays - 1 : 0;
-        return sql`${dateExpr} < (timezone(${timeZone}, now())::date - ${shiftDays}::int)`;
+        return sql`${dateExpr} < (timezone(${postgresTimeZone(timeZone)}, now())::date - ${shiftDays}::int)`;
       }
       case 'isEmpty':
         return sql`${dateExpr} is null`;
@@ -1061,7 +1062,7 @@ export class BookQueryBuilder {
         if (days! < 0) throw new BadRequestException(`Operator '${operator}' requires a non-negative value`);
         const wholeDays = Math.floor(days!);
         const shiftDays = wholeDays > 0 ? wholeDays - 1 : 0;
-        return sql`${dateExpr} >= (timezone(${timeZone}, now())::date - ${shiftDays}::int)`;
+        return sql`${dateExpr} >= (timezone(${postgresTimeZone(timeZone)}, now())::date - ${shiftDays}::int)`;
       }
       case 'moreThanAgo': {
         const days = typeof value === 'string' ? Number(value) : value;
@@ -1069,7 +1070,7 @@ export class BookQueryBuilder {
         if (days! < 0) throw new BadRequestException(`Operator '${operator}' requires a non-negative value`);
         const wholeDays = Math.floor(days!);
         const shiftDays = wholeDays > 0 ? wholeDays - 1 : 0;
-        return sql`${dateExpr} < (timezone(${timeZone}, now())::date - ${shiftDays}::int)`;
+        return sql`${dateExpr} < (timezone(${postgresTimeZone(timeZone)}, now())::date - ${shiftDays}::int)`;
       }
       default:
         throw new BadRequestException(`Invalid operator '${operator}' for ${fieldLabel} field`);
@@ -1078,7 +1079,7 @@ export class BookQueryBuilder {
 
   private readStatusDateExpr(field: 'startedAt' | 'finishedAt', userId: number, timeZone: string): SQL {
     const column = field === 'startedAt' ? userBookStatus.startedAt : userBookStatus.finishedAt;
-    return sql`(SELECT (${column} AT TIME ZONE ${timeZone})::date FROM ${userBookStatus} WHERE ${userBookStatus.bookId} = ${books.id} AND ${userBookStatus.userId} = ${userId})`;
+    return sql`(SELECT (${column} AT TIME ZONE ${postgresTimeZone(timeZone)})::date FROM ${userBookStatus} WHERE ${userBookStatus.bookId} = ${books.id} AND ${userBookStatus.userId} = ${userId})`;
   }
 
   private parseDateKey(value: string | number | undefined, operator: string, key: 'value' | 'valueTo', timeZone: string): string {

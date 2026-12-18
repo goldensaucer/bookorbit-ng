@@ -6,7 +6,8 @@ import { BOOK_FORMATS, isAudioFormat, type ContentFilterRules, type ReadStatus }
 import { DB } from '../../db';
 import { workKeySql } from '../../db/book-work-key';
 import * as schema from '../../db/schema';
-import { audiobookProgress, bookFiles, bookMetadata, books, readingProgress, userBookStatus } from '../../db/schema';
+import { audiobookProgress, bookFiles, bookMetadata, books, bookSeries, libraries, readingProgress, userBookStatus } from '../../db/schema';
+import { inPeriodicalLibrary } from '../../db/periodical-library-sql';
 import { buildContentFilterClauses } from '../../common/utils/content-filter-sql.utils';
 import { excludeAudioOnlyBooks } from '../../common/utils/audio-only-book-sql.utils';
 import { seriesIndexSortKey, seriesOrderRank, seriesVolumeSortKey } from '../../common/utils/series-index-sql.utils';
@@ -17,6 +18,13 @@ type UpNextInSeriesRow = { id: number };
 /** Narrows a shelf's selection for a reader whose device cannot play audio. Absent keeps every book. */
 export interface ScrollerSelectionOptions {
   excludeAudioOnly?: boolean;
+}
+export interface RecentArrival {
+  id: number;
+  addedAt: Date;
+  /** The magazine the book is an issue of, null for every other book. */
+  seriesId: number | null;
+  seriesName: string | null;
 }
 type RandomCandidateRow = { sampleIndex: number; id: number };
 const AUDIO_FORMATS = BOOK_FORMATS.filter(isAudioFormat);
@@ -56,6 +64,21 @@ export class DashboardRepository {
       .limit(limit);
 
     return rows.map((row) => row.id);
+  }
+
+  /** The latest books with the magazine each issue belongs to, newest first. */
+  async findRecentArrivals(accessibleLibraryIds: number[], limit: number, contentFilters?: ContentFilterRules): Promise<RecentArrival[]> {
+    if (accessibleLibraryIds.length === 0) return [];
+    const cfClauses = contentFilters ? buildContentFilterClauses(contentFilters, this.db) : [];
+    return this.db
+      .select({ id: books.id, addedAt: books.addedAt, seriesId: bookSeries.id, seriesName: bookSeries.name })
+      .from(books)
+      .innerJoin(libraries, eq(libraries.id, books.libraryId))
+      .leftJoin(bookMetadata, eq(bookMetadata.bookId, books.id))
+      .leftJoin(bookSeries, and(eq(bookSeries.id, bookMetadata.seriesId), inPeriodicalLibrary()))
+      .where(and(inArray(books.libraryId, accessibleLibraryIds), ...cfClauses))
+      .orderBy(desc(books.addedAt), desc(books.id))
+      .limit(limit);
   }
 
   /**

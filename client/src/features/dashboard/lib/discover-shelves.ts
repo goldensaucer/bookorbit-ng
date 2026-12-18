@@ -1,9 +1,14 @@
-import type { ScrollerConfig } from '@bookorbit/types'
+import type { ScrollerConfig, ScrollerType } from '@bookorbit/types'
 import type { DiscoverGroupKind } from '@/features/discover/composables/useDiscoverGroupShelf'
 
 /** How one dashboard shelf of Discover suggestions is filled. Without `group` it shows the reader's suggestions as a whole. */
 export interface DiscoverShelfPlace {
   group?: { kind: DiscoverGroupKind; position: number }
+}
+
+/** A page can hold several shelves about a finished book or a genre: each takes the next one of its kind. */
+export function isRepeatableShelf(type: ScrollerType): boolean {
+  return type === 'because-you-read' || type === 'suggested-genre'
 }
 
 /**
