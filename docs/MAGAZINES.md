@@ -222,6 +222,7 @@ Upstream's later code reads its own magazines model in a few places. Each is fit
 - **Collapsed listing.** `book.repository.ts` takes upstream's single pass for the lead of each series (`series_lead`) with the fork's order, and keeps the newspaper same-day order and the cover rank.
 - **Scanner.** Since v3.13.0 a file found under a new name with a known file id is the recorded file only if its size is the same and its time or content agrees. A file replaced and renamed in one step is a new book, and the old one goes missing.
 - **Authorization matrix.** The fork's own routes are listed in `server/test/e2e/authorization-matrix/route-inventory/routes-fork.json`, apart from upstream's `routes-01.json` to `routes-10.json`, so only `manifest.json` (its totals and its list of files) conflicts when upstream adds routes. A new fork route goes in that file, with the totals raised to match.
+- **Translations.** Upstream's translation syncs bring translations of its own magazines strings into locale files (`hu.json` and `pt.json` so far). They have no English source here, so `validate:locales` fails, and the pre-push check with it. After a sync, run `pnpm --filter client validate:locales` and delete the keys it lists as unexpected.
 
 Parts of `a9b01a5a` looked at on 2026-12-18:
 
