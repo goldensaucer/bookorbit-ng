@@ -8,8 +8,9 @@ const { t } = useI18n()
 const { open, closeLegalNotices, handleOpenChange } = useLegalNotices()
 
 const PROJECT_URL = 'https://github.com/bookorbit/bookorbit'
-const LICENSE_URL = `${PROJECT_URL}/blob/main/LICENSE`
-const ADDITIONAL_TERMS_URL = `${PROJECT_URL}/blob/main/ADDITIONAL_TERMS.md`
+const SOURCE_URL = 'https://github.com/goldensaucer/bookorbit-ng'
+const LICENSE_URL = `${SOURCE_URL}/blob/HEAD/LICENSE`
+const ADDITIONAL_TERMS_URL = `${SOURCE_URL}/blob/HEAD/ADDITIONAL_TERMS.md`
 </script>
 
 <template>
@@ -40,6 +41,11 @@ const ADDITIONAL_TERMS_URL = `${PROJECT_URL}/blob/main/ADDITIONAL_TERMS.md`
         </div>
 
         <div class="mt-6 space-y-4 text-sm">
+          <div data-testid="modified-version" class="space-y-1 rounded-md border border-border bg-muted p-3 text-foreground">
+            <p class="font-semibold">{{ t('components.legalNotices.modifiedVersion') }}</p>
+            <p>{{ t('components.legalNotices.modifiedSince') }}</p>
+          </div>
+
           <a
             :href="PROJECT_URL"
             target="_blank"
@@ -54,13 +60,24 @@ const ADDITIONAL_TERMS_URL = `${PROJECT_URL}/blob/main/ADDITIONAL_TERMS.md`
             <p>{{ t('components.legalNotices.originalDevelopment') }}</p>
             <p>{{ t('components.legalNotices.copyright') }}</p>
             <p>{{ t('components.legalNotices.contributors') }}</p>
+            <p>
+              {{ t('components.legalNotices.originalProject') }}
+              <a
+                :href="PROJECT_URL"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="break-all text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {{ PROJECT_URL }}
+              </a>
+            </p>
           </div>
 
           <p class="text-foreground">{{ t('components.legalNotices.licenseSummary') }}</p>
 
           <div class="grid gap-2 sm:grid-cols-3">
             <a
-              :href="PROJECT_URL"
+              :href="SOURCE_URL"
               target="_blank"
               rel="noopener noreferrer"
               class="inline-flex items-center justify-center gap-1.5 rounded-md border border-border px-3 py-2 font-medium text-foreground outline-hidden hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"

@@ -32,17 +32,30 @@ describe('LegalNotices', () => {
     expect(wrapper.get('.legal-dialog').text()).toContain('provided without warranty')
   })
 
-  it('links attribution, source, license, and additional terms to the project', async () => {
+  it('states that this is a modified version and when the modifications began', async () => {
     const wrapper = mount(LegalNotices)
     useLegalNotices().openLegalNotices()
     await nextTick()
+
+    const notice = wrapper.get('[data-testid="modified-version"]').text()
+    expect(notice).toContain('This is a modified version of BookOrbit and is not an official BookOrbit release.')
+    expect(notice).toContain('Modifications began on 4 December 2026')
+  })
+
+  it('links attribution to the original project, and source, license, and additional terms to this version', async () => {
+    const wrapper = mount(LegalNotices)
+    useLegalNotices().openLegalNotices()
+    await nextTick()
+
+    expect(wrapper.get('.legal-dialog').text()).toContain('Original project: https://github.com/bookorbit/bookorbit')
 
     const links = wrapper.findAll('a')
     expect(links.map((link) => link.attributes('href'))).toEqual([
       'https://github.com/bookorbit/bookorbit',
       'https://github.com/bookorbit/bookorbit',
-      'https://github.com/bookorbit/bookorbit/blob/main/LICENSE',
-      'https://github.com/bookorbit/bookorbit/blob/main/ADDITIONAL_TERMS.md',
+      'https://github.com/goldensaucer/bookorbit-ng',
+      'https://github.com/goldensaucer/bookorbit-ng/blob/HEAD/LICENSE',
+      'https://github.com/goldensaucer/bookorbit-ng/blob/HEAD/ADDITIONAL_TERMS.md',
     ])
   })
 
