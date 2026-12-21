@@ -16805,7 +16805,9 @@
         "numbered": "#{index} {title}",
         "positioned": "{position} {title}",
         "untitled": "Untitled",
-        "autoAdvanceHint": "Turn the page again to continue"
+        "autoAdvanceHint": "Turn the page again to continue",
+        "dismiss": "Hide the next issue",
+        "eyebrowIssue": "Next issue"
       },
       "notes": {
         "title": "Notes",

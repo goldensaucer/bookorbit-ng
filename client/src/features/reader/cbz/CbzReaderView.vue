@@ -1036,7 +1036,7 @@ async function initializeReader() {
       currentPage.value = spreadLayout.value.anchorForPage(currentPage.value)
     }
 
-    if (seriesFlowEnabled.value) void loadNextBook(seriesId.value, props.bookId)
+    if (seriesFlowEnabled.value) void loadNextBook(seriesId.value, props.bookId, isMagazineIssue.value ? null : 'cbx')
     void loadComicNotes()
 
     readerReady = true
@@ -1349,7 +1349,7 @@ onUnmounted(() => {
         </div>
       </div>
       <div v-if="showNextBookCard && nextBook" class="flex justify-center px-3 py-10">
-        <NextIssueCard :next-book="nextBook" @open="openNextBook" />
+        <NextIssueCard :next-book="nextBook" :issue="isMagazineIssue" @open="openNextBook" />
       </div>
     </div>
 
@@ -1359,7 +1359,7 @@ onUnmounted(() => {
       class="absolute inset-x-0 bottom-16 z-40 flex justify-center px-3 sm:bottom-20"
       :style="dockInsetStyle"
     >
-      <NextIssueCard :next-book="nextBook" :auto-advance="canAutoAdvance" @open="openNextBook" />
+      <NextIssueCard :next-book="nextBook" :issue="isMagazineIssue" :auto-advance="canAutoAdvance" @open="openNextBook" />
     </div>
 
     <!-- ── Footer ──────────────────────────────────────────────────────────── -->

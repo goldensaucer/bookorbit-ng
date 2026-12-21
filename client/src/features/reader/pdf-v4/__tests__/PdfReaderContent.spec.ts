@@ -277,6 +277,33 @@ describe('PdfReaderContent', () => {
     expect(wrapper.emitted('pageChange')?.at(-1)).toEqual([3, 10, false])
   })
 
+  it('says which page is the last in view, the far page of a closing spread included', async () => {
+    const wrapper = mountContent(1)
+    turnTo(0)
+    turnTo(7)
+    await nextTick()
+    expect(wrapper.emitted('pageShown')?.at(-1)).toEqual([8, 10])
+
+    turnTo(8, 9)
+    await nextTick()
+    expect(wrapper.emitted('pageShown')?.at(-1)).toEqual([10, 10])
+  })
+
+  it('says so when a document of one page opens, which never turns a page', async () => {
+    document.status = 'loading'
+    document.pageCount = 0
+    stageState.pageCount.value = 0
+    const wrapper = mountContent(null)
+
+    document.pageCount = 1
+    stageState.pageCount.value = 1
+    document.status = 'ready'
+    await nextTick()
+
+    expect(wrapper.emitted('pageShown')).toEqual([[1, 1]])
+    expect(wrapper.emitted('pageChange')).toBeUndefined()
+  })
+
   it('passes PDF labels to the toolbar while emitting physical page numbers', async () => {
     const wrapper = mountContent(1)
     const toolbar = wrapper.findComponent(ToolbarStub)

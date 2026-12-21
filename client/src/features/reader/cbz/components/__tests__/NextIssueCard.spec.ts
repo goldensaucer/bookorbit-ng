@@ -7,9 +7,9 @@ vi.mock('@/features/book/composables/useCoverVersions', () => ({
   useCoverVersions: () => ({ coverUrl: (bookId: number) => `/covers/${bookId}` }),
 }))
 
-function mountCard(overrides: Partial<SeriesNextBook> = {}) {
+function mountCard(overrides: Partial<SeriesNextBook> = {}, options: { issue?: boolean; dismissible?: boolean } = {}) {
   const nextBook: SeriesNextBook = { bookId: 5, fileId: 9, format: 'cbz', title: 'Embers', seriesIndex: '93', ...overrides }
-  return mount(NextIssueCard, { props: { nextBook } })
+  return mount(NextIssueCard, { props: { nextBook, ...options } })
 }
 
 function label(wrapper: ReturnType<typeof mountCard>) {
@@ -42,5 +42,33 @@ describe('NextIssueCard', () => {
 
   it('shows only the title without a position', () => {
     expect(label(mountCard({ seriesIndex: null, seriesUnit: 'chapter' }))).toBe('Embers')
+  })
+
+  it('says "Next issue" over an issue of a magazine or newspaper, and "Next in series" over any other book', () => {
+    const undated = mountCard({ seriesIndex: null, format: 'pdf', title: 'The Daily Courier', issueLabel: null }, { issue: true })
+
+    expect(undated.get('p').text()).toBe('Next issue')
+    expect(mountCard().get('p').text()).toBe('Next in series')
+  })
+
+  it('wraps the title of an issue, whose date comes last, and cuts any other to one line', () => {
+    const title = 'Nintendo Power - December 2011 Vol. 274'
+    const issue = mountCard({ title, issueLabel: 'December 2011 Vol. 274' }, { issue: true }).findAll('p')[1]!
+
+    expect(issue.text()).toBe(title)
+    expect(issue.classes()).not.toContain('truncate')
+    expect(mountCard().findAll('p')[1]!.classes()).toContain('truncate')
+  })
+
+  it('can be put away only where it lies over the page', async () => {
+    expect(mountCard().findAll('button')).toHaveLength(1)
+
+    const wrapper = mountCard({}, { dismissible: true })
+    const dismiss = wrapper.findAll('button')[1]!
+    expect(dismiss.attributes('aria-label')).toBe('Hide the next issue')
+    await dismiss.trigger('click')
+
+    expect(wrapper.emitted('dismiss')).toHaveLength(1)
+    expect(wrapper.emitted('open')).toBeUndefined()
   })
 })

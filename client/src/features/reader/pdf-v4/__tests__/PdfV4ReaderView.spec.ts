@@ -6,6 +6,7 @@ import { MAGAZINE_PDF_PROFILE } from '@/features/magazine/lib/reader-profile'
 
 const mockRouterBack = vi.fn<() => void>()
 const mockRouterReplace = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+const mockRouterPush = vi.fn<(to: unknown) => Promise<void>>().mockResolvedValue(undefined)
 const mockRoute = {
   params: { bookId: '42', fileId: '101' },
   query: {} as Record<string, string>,
@@ -13,7 +14,11 @@ const mockRoute = {
 
 vi.mock('vue-router', () => ({
   useRoute: () => mockRoute,
-  useRouter: () => ({ back: mockRouterBack, replace: mockRouterReplace }),
+  useRouter: () => ({ back: mockRouterBack, replace: mockRouterReplace, push: mockRouterPush }),
+}))
+
+vi.mock('@/features/book/composables/useCoverVersions', () => ({
+  useCoverVersions: () => ({ coverUrl: (bookId: number) => `/covers/${bookId}` }),
 }))
 
 vi.mock('vue-sonner', () => ({ toast: { error: vi.fn<(message: string) => void>() } }))
@@ -129,7 +134,7 @@ describe('PdfV4ReaderView', () => {
           PdfReaderContent: {
             name: 'PdfReaderContent',
             props: ['bookId', 'fileId', 'initialPage', 'initialPercentage', 'settings', 'peekMode', 'coverAloneSpreads'],
-            emits: ['back', 'pageChange', 'retry', 'settingsChange', 'startReading'],
+            emits: ['back', 'pageChange', 'pageShown', 'retry', 'settingsChange', 'startReading'],
             template: '<div class="mock-reader-content" />',
           },
         },
@@ -159,6 +164,96 @@ describe('PdfV4ReaderView', () => {
     await mountReader()
 
     expect(mockSetProfile).toHaveBeenCalledWith(null)
+  })
+
+  describe('next issue', () => {
+    const NEXT = { bookId: 43, fileId: 202, format: 'pdf', title: 'Wired - December 2026', seriesIndex: '2026.1200', issueLabel: 'December 2026' }
+    const NEXT_REQUEST = '/api/v1/series/7/books/42/next?includeDjvu=true'
+
+    function serve(detail: Record<string, unknown>) {
+      mockApi.mockImplementation(async (input) => {
+        if (String(input) === '/api/v1/books/42') return new Response(JSON.stringify({ id: 42, ...detail }), { status: 200 })
+        if (String(input) === NEXT_REQUEST) return new Response(JSON.stringify({ next: NEXT }), { status: 200 })
+        return new Response(new Uint8Array([37, 80, 68, 70]), { status: 200 })
+      })
+    }
+
+    function serveIssue() {
+      serve({
+        magazineIssue: { issueDate: '2026-11-01', precision: 'month' },
+        seriesMemberships: [
+          { seriesId: 9, displayOrder: 1 },
+          { seriesId: 7, displayOrder: 0 },
+        ],
+      })
+    }
+
+    function requests(): string[] {
+      return mockApi.mock.calls.map(([input]) => String(input))
+    }
+
+    async function showPage(wrapper: Awaited<ReturnType<typeof mountReader>>, pageNumber: number, totalPages: number) {
+      const content = wrapper.getComponent({ name: 'PdfReaderContent' })
+      content.vm.$emit('pageChange', pageNumber, totalPages, false)
+      content.vm.$emit('pageShown', pageNumber, totalPages)
+      await flushPromises()
+    }
+
+    it('offers the next issue of the title on the last page of an issue, and opens it once the place is saved', async () => {
+      serveIssue()
+      const wrapper = await mountReader()
+
+      await showPage(wrapper, 5, 10)
+      expect(requests()).not.toContain(NEXT_REQUEST)
+      expect(wrapper.findComponent({ name: 'NextIssueCard' }).exists()).toBe(false)
+
+      await showPage(wrapper, 10, 10)
+      const card = wrapper.getComponent({ name: 'NextIssueCard' })
+      expect(card.text()).toContain('Next issue')
+      expect(card.text()).toContain('Wired - December 2026')
+      expect(requests().filter((url) => url === NEXT_REQUEST)).toHaveLength(1)
+
+      await card.get('button').trigger('click')
+      await flushPromises()
+
+      expect(mockProgressPageNumber.value).toBe(10)
+      expect(mockProgressSave).toHaveBeenCalledOnce()
+      expect(mockRouterPush).toHaveBeenCalledExactlyOnceWith({ name: 'reader', params: { bookId: 43, fileId: 202 }, query: { format: 'pdf' } })
+    })
+
+    it('puts the card away for good when it is dismissed', async () => {
+      serveIssue()
+      const wrapper = await mountReader()
+      await showPage(wrapper, 10, 10)
+
+      await wrapper.getComponent({ name: 'NextIssueCard' }).findAll('button')[1]!.trigger('click')
+      await showPage(wrapper, 9, 10)
+      await showPage(wrapper, 10, 10)
+
+      expect(wrapper.findComponent({ name: 'NextIssueCard' }).exists()).toBe(false)
+      expect(mockRouterPush).not.toHaveBeenCalled()
+    })
+
+    it('asks nothing more and shows nothing at the end of a PDF that is no issue', async () => {
+      serve({ seriesMemberships: [{ seriesId: 7, displayOrder: 0 }] })
+      const wrapper = await mountReader()
+      const opening = requests().length
+
+      await showPage(wrapper, 10, 10)
+
+      expect(requests()).toHaveLength(opening)
+      expect(wrapper.findComponent({ name: 'NextIssueCard' }).exists()).toBe(false)
+    })
+
+    it('never leads on to another issue from a peek', async () => {
+      serveIssue()
+      const wrapper = await mountReader(true)
+
+      await showPage(wrapper, 10, 10)
+
+      expect(requests()).not.toContain(NEXT_REQUEST)
+      expect(wrapper.findComponent({ name: 'NextIssueCard' }).exists()).toBe(false)
+    })
   })
 
   it('loads settings and progress before rendering document content', async () => {

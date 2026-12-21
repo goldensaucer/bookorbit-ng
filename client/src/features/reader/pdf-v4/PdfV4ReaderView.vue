@@ -13,11 +13,14 @@ import { stagePlugin } from '@embedpdf/vue/stage'
 import PdfLoading from './components/PdfLoading.vue'
 import type { BookDetail, PdfReaderSettings } from '@bookorbit/types'
 import { MAGAZINE_PDF_PROFILE } from '@/features/magazine/lib/reader-profile'
+import { primarySeriesMembership } from '@/features/series/lib/series-membership'
 import { api } from '@/lib/api'
 import { useReaderProgress } from '../shared/composables/useReaderProgress'
 import { useReadingSession } from '../shared/composables/useReadingSession'
 import { useReaderSettings } from '../shared/composables/useReaderSettings'
 import PdfReaderContent from './components/PdfReaderContent.vue'
+import NextIssueCard from '../cbz/components/NextIssueCard.vue'
+import { useNextIssue } from './composables/useNextIssue'
 import { createPdfEngine } from './pdf-engine'
 import { pdfStageRules, toStageFlow, toStageRotation, toStageSpread, toStageZoom } from './pdf-viewer-utils'
 
@@ -48,6 +51,13 @@ const documentError = shallowRef<Error | null>(null)
 const initialPage = shallowRef<number | null>(null)
 const initialPercentage = shallowRef(0)
 const isMagazineIssue = shallowRef(false)
+const issueSeriesId = shallowRef<number | null>(null)
+const nextIssueEnabled = computed(() => trackingEnabled.value && readerReady.value)
+const { nextIssue, openNextIssue, dismissNextIssue, followPage } = useNextIssue(props.bookId, {
+  seriesId: issueSeriesId,
+  enabled: nextIssueEnabled,
+  beforeOpen: saveNow,
+})
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let settingsTimer: ReturnType<typeof setTimeout> | null = null
 let documentAbortController: AbortController | null = null
@@ -66,15 +76,19 @@ function prefersReducedMotion() {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 }
 
-/** A magazine issue opens laid out like the printed issue; without an answer the PDF opens as any other. */
-async function loadIsMagazineIssue(signal: AbortSignal): Promise<boolean> {
+/**
+ * A magazine or newspaper issue opens laid out like the printed issue and leads on to the next issue
+ * of its title; without an answer the PDF opens as any other.
+ */
+async function loadIssue(signal: AbortSignal): Promise<{ seriesId: number | null } | null> {
   try {
     const res = await api(`/api/v1/books/${props.bookId}`, { signal })
-    if (!res.ok) return false
+    if (!res.ok) return null
     const detail = (await res.json()) as BookDetail
-    return detail.magazineIssue != null
+    if (detail.magazineIssue == null) return null
+    return { seriesId: primarySeriesMembership(detail)?.seriesId ?? detail.seriesId ?? null }
   } catch {
-    return false
+    return null
   }
 }
 
@@ -121,6 +135,10 @@ function applyPendingProgress() {
 
 function flushProgress() {
   if (applyPendingProgress()) void progress.save()
+}
+
+async function saveNow() {
+  if (applyPendingProgress()) await progress.save()
 }
 
 function handlePageChange(pageNumber: number, totalPages: number, restored = false) {
@@ -175,17 +193,19 @@ async function loadReader() {
   documentError.value = null
   readerReady.value = false
   try {
-    const [, , response, magazineIssue] = await Promise.all([
+    const [, , response, issue] = await Promise.all([
       bookSettings.load(),
       progress.load(),
       api(`/api/v1/books/files/${props.fileId}/serve`, { signal: abortController.signal }),
-      loadIsMagazineIssue(abortController.signal),
+      loadIssue(abortController.signal),
     ])
     if (!response.ok) throw new Error(t('reader.pdf.requestFailed', { status: response.status }))
     const buffer = await response.arrayBuffer()
     if (buffer.byteLength === 0) throw new Error(t('reader.pdf.emptyDocument'))
     if (sequence !== loadSequence || abortController.signal.aborted) return
+    const magazineIssue = issue !== null
     isMagazineIssue.value = magazineIssue
+    issueSeriesId.value = issue?.seriesId ?? null
     bookSettings.setProfile(magazineIssue ? MAGAZINE_PDF_PROFILE : null)
     const settings = bookSettings.effective.value as PdfReaderSettings
     const savedPage = progress.pageNumber.value
@@ -279,10 +299,15 @@ onUnmounted(() => {
         :cover-alone-spreads="isMagazineIssue"
         @back="handleBack"
         @page-change="handlePageChange"
+        @page-shown="followPage"
         @retry="handleRetry"
         @settings-change="handleSettingsChange"
         @start-reading="handleStartReading"
       />
     </Viewer>
+
+    <div v-if="nextIssue" class="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
+      <NextIssueCard class="pointer-events-auto" :next-book="nextIssue" issue dismissible @open="openNextIssue" @dismiss="dismissNextIssue" />
+    </div>
   </div>
 </template>

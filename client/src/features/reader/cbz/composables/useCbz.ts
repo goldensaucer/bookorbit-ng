@@ -1,13 +1,7 @@
 import { onScopeDispose, ref } from 'vue'
 import type { BookDetail, ComicPageCountResponse } from '@bookorbit/types'
 import { api } from '@/lib/api'
-
-/** The series a book is read as part of: its first membership, matching how the book pages order them. */
-function primarySeriesId(book: BookDetail | null): number | null {
-  const memberships = book?.seriesMemberships ?? []
-  const primary = [...memberships].sort((a, b) => a.displayOrder - b.displayOrder)[0]
-  return primary?.seriesId ?? book?.seriesId ?? null
-}
+import { primarySeriesMembership } from '@/features/series/lib/series-membership'
 
 export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 'cbz') {
   const pageCount = ref(0)
@@ -56,7 +50,7 @@ export function useCbz(fileId: number, bookId: number, source: 'cbz' | 'djvu' = 
       if (disposed || controller !== request) return
       pageCount.value = pagesData.pageCount
       bookTitle.value = bookData?.title || bookData?.files?.find((file) => file.id === fileId)?.filename?.replace(/\.[^.]+$/, '') || ''
-      seriesId.value = primarySeriesId(bookData)
+      seriesId.value = primarySeriesMembership(bookData)?.seriesId ?? bookData?.seriesId ?? null
       const cover = pagesData.coverPage
       coverPage.value = Number.isInteger(cover) && cover! > 0 && cover! < pagesData.pageCount ? cover! : 0
       isMagazineIssue.value = bookData?.magazineIssue != null

@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
   isMagazineIssue: false,
   setProfile: vi.fn<(profile: unknown) => void>(),
   nextBook: null as { bookId: number; fileId: number; format: string; title: string; seriesIndex: string } | null,
-  loadNextBook: vi.fn<(seriesId: number | null, bookId: number) => Promise<void>>().mockResolvedValue(undefined),
+  loadNextBook: vi.fn<(seriesId: number | null, bookId: number, group?: string | null) => Promise<void>>().mockResolvedValue(undefined),
   routerPush: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
   onBeforeRouteLeave: vi.fn<(guard: () => Promise<void>) => void>(),
   pageUrl: vi.fn<(page: number) => string>((page) => `/api/v1/cbz/files/22/pages/${page}`),
@@ -412,7 +412,7 @@ describe('CbzReaderView', () => {
     await flushPromises()
     await nextTick()
 
-    expect(mocks.loadNextBook).toHaveBeenCalledWith(42, 11)
+    expect(mocks.loadNextBook).toHaveBeenCalledWith(42, 11, 'cbx')
     const card = wrapper.findComponent(NextIssueCard)
     expect(card.exists()).toBe(true)
 
@@ -439,6 +439,23 @@ describe('CbzReaderView', () => {
     expect(mocks.setProfile).toHaveBeenCalledWith({ scrollMode: 'paginated', fitMode: 'fit-page', viewMode: 'two-page', spreadAlignment: 'shifted' })
     expect(mocks.progressSave).not.toHaveBeenCalled()
     expect(wrapper.find('input[type="range"]').attributes('value')).toBe('1')
+
+    wrapper.unmount()
+  })
+
+  it('asks for the next issue of a magazine in any format, since its neighbours may be PDFs', async () => {
+    mocks.savedMode = 'paginated'
+    mocks.pageCount = 3
+    mocks.savedPageNumber = 3
+    mocks.isMagazineIssue = true
+    mocks.nextBook = NEXT_BOOK
+
+    const wrapper = shallowMount(CbzReaderView, { props: { bookId: 11, fileId: 22 } })
+    await flushPromises()
+    await nextTick()
+
+    expect(mocks.loadNextBook).toHaveBeenCalledExactlyOnceWith(42, 11, null)
+    expect(wrapper.getComponent(NextIssueCard).props('issue')).toBe(true)
 
     wrapper.unmount()
   })
