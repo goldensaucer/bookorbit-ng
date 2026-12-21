@@ -10137,8 +10137,7 @@
         "volumeIndexLabel": "Volume que isto pertence",
         "volumeIndexPlaceholder": "Vol.",
         "volumeIndexHint": "O volume ao qual este capítulo ou edição pertence. Números de edição que reiniciam a cada volume são ordenados volume por volume.",
-        "invalidVolumeIndex": "Insira o número do volume como dígitos, como 2.",
-        "kindMagazine": "Revista"
+        "invalidVolumeIndex": "Insira o número do volume como dígitos, como 2."
       },
       "storyGuide": {
         "title": "Guias da história",
@@ -13189,8 +13188,7 @@
         "hide": "Ocultar",
         "alwaysShown": "{name} é sempre mostrado",
         "returnsWithWork": "Mostra quando o trabalho está em espera"
-      },
-      "magazines": "Revistas"
+      }
     },
     "selectionActionBar": {
       "setReadingStatus": "Definir status de leitura",
@@ -13287,8 +13285,7 @@
         "series": "{count, plural, one {# series} other {# series}}",
         "scanned": "Escaneado {time}",
         "scanningProgress": "Verificando {processed} / {total}",
-        "syncsToKobo": "Sincronizar com Kobo",
-        "magazines": "{count, plural, one {# revista} other {# revistas}}"
+        "syncsToKobo": "Sincronizar com Kobo"
       },
       "switcher": {
         "open": "Mudar de {name}",
@@ -14473,9 +14470,6 @@
           "seriesFolders": {
             "title": "Pastas da série",
             "uses": "Usa Arquivo como Livro"
-          },
-          "magazines": {
-            "title": "Revistas"
           }
         },
         "addedAt": {

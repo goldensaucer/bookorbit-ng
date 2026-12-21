@@ -10134,8 +10134,7 @@
         "volumeIndexLabel": "Kötet, amelyhez tartozik",
         "volumeIndexPlaceholder": "Köt.",
         "volumeIndexHint": "A kötet, amelyhez ez a fejezet vagy szám tartozik. Azok a lapszámok, amelyek minden kötetben újraindulnak, kötetenként rendeződnek.",
-        "invalidVolumeIndex": "Add meg a kötet sorszámát számjegyekkel, például: 2.",
-        "kindMagazine": "Magazin"
+        "invalidVolumeIndex": "Add meg a kötet sorszámát számjegyekkel, például: 2."
       },
       "storyGuide": {
         "title": "Történetkalauz",
@@ -13240,8 +13239,7 @@
         "hide": "Elrejtés",
         "alwaysShown": "{name} mindig megjelenik",
         "returnsWithWork": "Akkor jelenik meg, ha függőben lévő feladat van"
-      },
-      "magazines": "Magazinok"
+      }
     },
     "selectionActionBar": {
       "setReadingStatus": "Olvasási állapot beállítása",
@@ -13338,8 +13336,7 @@
         "series": "{count, plural, one {# sorozat} other {# sorozat}}",
         "scanned": "Beolvasva {time}",
         "scanningProgress": "{processed} / {total} beolvasása",
-        "syncsToKobo": "Szinkronizál a Kobóval",
-        "magazines": "{count, plural, one {# magazin} other {# magazin}}"
+        "syncsToKobo": "Szinkronizál a Kobóval"
       },
       "switcher": {
         "open": "Váltás erről: {name}",
@@ -14528,9 +14525,6 @@
           "seriesFolders": {
             "title": "Sorozatmappák",
             "uses": "Fájl könyvként módot használ"
-          },
-          "magazines": {
-            "title": "Magazinok"
           }
         },
         "addedAt": {
@@ -14600,9 +14594,7 @@
           "folderResult": "Egy könyv két formátummal",
           "fileResult": "Három könyv, fájlonként egy",
           "seriesHint": "Minden fájl külön könyvnek számít, a tartalmazó mappa pedig a sorozata, a Komga és a Kavita elrendezése szerint. Képregényekhez és mangákhoz a legjobb.",
-          "seriesResult": "Két sorozat, fájlonként egy könyv",
-          "magazinesHint": "Minden fájl egy lapszám, a mappa pedig, amelyben található, maga a magazin. A lapszámok a nevükben szereplő dátum alapján kerülnek besorolásra. Magazinokhoz és újságokhoz a legideálisabb.",
-          "magazinesResult": "Két magazin, fájlonként egy lapszám"
+          "seriesResult": "Két sorozat, fájlonként egy könyv"
         },
         "import": {
           "title": "Importálás",
@@ -14633,13 +14625,6 @@
           "replacesCustom": "A bekapcsolása lecseréli a Metaadatok alatt beállított elérésiút-szabályokat. Ha mentés előtt újra kikapcsolod, a rendszer visszaállítja őket.",
           "existingBooks": "A könyvtárban már szereplő könyvek akkor kapják meg ezeket a sorozatokat, ha a Metaadatok alatt alkalmazod rájuk a szabályokat.",
           "previewSeries": "Sorozatok"
-        },
-        "magazines": {
-          "toggle": "A fájlok magazin-lapszámok",
-          "hintOn": "Minden fájlból egy lapszám lesz, amely a nevében szereplő dátum és sorszám alapján kerül besorolásra. A mappa adja a magazin nevét. Az egyértelmű dátum nélküli lapszám dátumozatlan marad, amíg be nem állítasz egyet a magazin oldalán.",
-          "hintOff": "Kapcsold be ezt magazinokhoz és újságokhoz, hogy a lapszámok sorszám helyett dátum szerint rendeződjenek.",
-          "existingBooks": "A könyvtárban már meglévő könyvekből lapszámok lesznek, amikor alkalmazod rájuk a szabályokat a Metaadatok alatt.",
-          "previewMagazine": "Magazin"
         }
       },
       "metadata": {
@@ -14735,16 +14720,12 @@
             "seriesUnit": "Sorozat típusa",
             "seriesVolumeIndex": "Kötet száma",
             "publishedYear": "Kiadás éve",
-            "publishedDate": "Kiadás dátuma",
-            "issue": "Lapszám"
+            "publishedDate": "Kiadás dátuma"
           },
           "preset": {
             "title": "A mappák sorozatok",
             "hint": "Szabályok sorozatonként egy mappához és kötetenként, fejezetenként vagy számonként egy fájlhoz, a Komga és a Kavita elvárásai szerint. Ezek felülírják az alábbi szabályokat.",
-            "apply": "Ezen szabályok használata",
-            "heading": "Előre elkészített szabályok",
-            "magazinesTitle": "A fájlok magazin-lapszámok",
-            "magazinesHint": "Egyetlen szabály, amely a teljes elérési útból olvassa ki a magazint, a dátumot és a sorszámot. Felülírja az alábbi szabályokat."
+            "apply": "Ezen szabályok használata"
           },
           "reapply": {
             "action": "Szabályok alkalmazása a meglévő könyvekre",
@@ -19436,9 +19417,7 @@
     "aiActivity": "AI-tevékenység",
     "aiStoryGuides": "Történetkalauzok",
     "jobs": "Feladatok",
-    "importedGuides": "Importált történetkalauzok",
-    "magazines": "Magazinok",
-    "magazineItem": "Magazin"
+    "importedGuides": "Importált történetkalauzok"
   },
   "tts": {
     "readerControls": {
@@ -19592,8 +19571,7 @@
       "smartScope": "Okos gyűjtőkör",
       "collection": "Gyűjtemény",
       "page": "Oldal",
-      "setting": "Beállítás",
-      "magazine": "Magazin"
+      "setting": "Beállítás"
     },
     "showAllBooks": "{count, plural, one {# könyv megjelenítése} other {# könyv megjelenítése}}",
     "showAllAuthors": "{count, plural, one {# szerző mutatása} other {# szerző mutatása}}",
@@ -20608,218 +20586,5 @@
       "failed": "A történetkalauzok exportálása sikertelen volt."
     },
     "dismiss": "Elvetés"
-  },
-  "magazines": {
-    "title": "Magazinok",
-    "issue": {
-      "number": "{number}. szám",
-      "volumeNumber": "{volume}. évf {number}. sz",
-      "special": "Különszám",
-      "noDate": "Nincs dátum",
-      "date": "Megjelenés dátuma",
-      "datePlaceholder": "1930. december",
-      "dateUnreadable": "Adj meg egy dátumot, például: 1930. december vagy 1927. márc. 12."
-    },
-    "issueCount": "{count, plural, one {# lapszám} other {# lapszám}}",
-    "issuesInYears": "{issues, plural, one {# lapszám} other {# lapszám}} · {years}",
-    "status": {
-      "read": "Elolvasva",
-      "unread": "Nem olvasott",
-      "progress": "{percent} elolvasva"
-    },
-    "list": {
-      "searchPlaceholder": "Magazinok keresése",
-      "statusLabel": "Magazinok szűrése olvasási állapot szerint",
-      "columnMagazine": "Magazin",
-      "columnIssues": "Lapszámok",
-      "columnLatest": "Legutóbbi lapszám",
-      "sortIssueCount": "Lapszámok száma",
-      "sortLatestIssue": "Legutóbbi lapszám",
-      "legend": "Lapszámok színei",
-      "latest": "{count, plural, one {# lapszám} other {# lapszám}} · legutóbbi {issue}",
-      "rowLabel": "{name}, {total} lapszámból {read} elolvasva",
-      "rowLabelLatest": "{name}, {total} lapszámból {read} elolvasva, legutóbbi lapszám {issue}",
-      "noMatch": "Nincs a szűrőknek megfelelő magazin.",
-      "empty": "Még nincsenek magazinok.",
-      "emptyHint": "A magazinok egy kifejezetten ehhez beállított könyvtárból származnak.",
-      "loadFailed": "Nem sikerült betölteni a magazinokat."
-    },
-    "card": {
-      "label": "Magazin",
-      "row": "Magazinsor",
-      "open": "Magazin megnyitása"
-    },
-    "detail": {
-      "pageTitle": "Magazin",
-      "pageTitleNamed": "Magazin · {name}",
-      "entityName": "Magazin",
-      "loading": "Magazin betöltése...",
-      "loadFailed": "Nem sikerült betölteni ezt a magazint.",
-      "issues": "Lapszámok",
-      "issuesOf": "{year}. évi lapszámok",
-      "issuesWithoutDate": "Dátum nélküli lapszámok",
-      "issueDates": "Megjelenési dátumok",
-      "undatedCount": "{count, plural, one {# dátum nélküli lapszám} other {# dátum nélküli lapszám}}",
-      "latestIssue": "Legutóbbi lapszám",
-      "reading": "Olvasás",
-      "openAll": "Összes megnyitása",
-      "closeAll": "Összes bezárása",
-      "groupByYear": "Csoportosítás év szerint",
-      "sortIssueDate": "Megjelenés dátuma",
-      "span": "{first} - {last}",
-      "specials": "{count, plural, one {# különszám} other {# különszám}}",
-      "needAnswer": "{count, plural, one {# válaszra vár} other {# válaszra vár}}",
-      "giveNoDate": "{count, plural, one {# nem ad meg dátumot} other {# nem ad meg dátumot}}",
-      "noClearDate": "Nincs egyértelmű dátum a fájlnevekben",
-      "allRead": "Összes elolvasva",
-      "total": "{issues, plural, one {# lapszám} other {# lapszám}} {years, plural, one {# év} other {# év}} alatt",
-      "issuesFailed": "A lapszámok betöltése sikertelen volt.",
-      "empty": "Nincsenek lapszámok ebben a könyvtárban",
-      "nothingToEdit": "Itt nincsenek szerkeszthető lapszámok.",
-      "readOf": "{read} / {total} elolvasva",
-      "sortIssueNumber": "Lapszám"
-    },
-    "dates": {
-      "title": "Megjelenési dátumok",
-      "summary": "{name} · {count, plural, one {# lapszám} other {# lapszám}} · {undated, plural, =0 {összes dátummal} one {# dátum nélkül} other {# dátum nélkül}}",
-      "empty": "Ennek a magazinnak nincsenek szerkeszthető lapszámai.",
-      "saved": "{count, plural, one {# lapszám frissítve} other {# lapszám frissítve}}",
-      "savedAnswer": "Válasz elmentve",
-      "skipped": "{count, plural, one {# lapszám zárolva van, így változatlan maradt.} other {# lapszám zárolva van, így változatlan maradt.}}",
-      "question": {
-        "label": "Így olvasd {example}",
-        "endLike": "{count, plural, one {# név végződik így: {example}} other {# név végződik így: {example}}}",
-        "lookLike": "{count, plural, one {# név néz ki így: {example}} other {# név néz ki így: {example}}}",
-        "storedLike": "Nevek, amelyek így néznek ki: {example}",
-        "meaning": "Mit jelent ez a szám: {number}?",
-        "whichMonth": "Melyik szám jelöli a hónapot?",
-        "change": "Módosítás",
-        "filled": "{count, plural, one {# dátum kitöltve.} other {# dátum kitöltve.}}",
-        "future": "Az ehhez a magazinhoz érkező új fájlokat is ugyanígy dolgozzuk fel.",
-        "reread": "A nevekből kiolvasott dátumok mentéskor frissülnek.",
-        "either": "{first} vagy {second}",
-        "numberOfYear": "{number} / {year}",
-        "answers": {
-          "month": "Egy hónap",
-          "issue": "Egy lapszám sorszáma",
-          "months": "Egy második hónap",
-          "day": "Egy nap",
-          "monthFirst": "Az első",
-          "dayFirst": "A második"
-        },
-        "readAs": {
-          "month": "Hónapként beolvasva.",
-          "issue": "Lapszám sorszámaként beolvasva.",
-          "months": "Dupla lapszámként beolvasva.",
-          "day": "Napként beolvasva.",
-          "monthFirst": "Hónappal kezdődőként beolvasva.",
-          "dayFirst": "Nappal kezdődőként beolvasva."
-        },
-        "lookLikeMinimum": "{count, plural, one {Legalább # név néz ki így: {example}} other {Legalább # név néz ki így: {example}}}",
-        "filledMinimum": "{count, plural, one {Legalább # dátum kitöltve.} other {Legalább # dátum kitöltve.}}"
-      },
-      "offer": {
-        "some": "{count, plural, one {# név még nem használt dátumot ad meg.} other {# név még nem használt dátumot ad meg.}}",
-        "unknown": "Néhány név még nem használt dátumot ad meg.",
-        "use": "Dátumok használata",
-        "useDate": "{date} használata",
-        "useOf": "{date} használata ehhez a fájlhoz: {file}",
-        "inName": "{date}, a névből"
-      },
-      "tabs": {
-        "label": "Megjelenítés",
-        "undated": "Dátum nélkül",
-        "all": "Összes",
-        "select": "Kiválasztás"
-      },
-      "fill": {
-        "label": "A kijelölt dátumok kitöltése sorrendben",
-        "hint": "Jelölj ki lapszámokat a dátumaik sorrendben történő kitöltéséhez",
-        "selected": "{count, plural, one {# kiválasztva} other {# kiválasztva}}",
-        "from": "eleje",
-        "every": "minden",
-        "to": "vége",
-        "start": "Első dátum",
-        "startLabel": "Az első kijelölt lapszám dátuma",
-        "intervalLabel": "Két lapszám közötti idő",
-        "fill": "Kitöltés: {range}",
-        "fillDates": "Dátumok kitöltése",
-        "loading": "Betöltés {done} / {total}",
-        "tooFar": "Az utolsó dátum túl messze lenne a jövőben.",
-        "interval": {
-          "day": "nap",
-          "week": "hét",
-          "twoWeeks": "két hét",
-          "month": "hónap",
-          "twoMonths": "két hónap",
-          "quarter": "negyedév",
-          "year": "év"
-        }
-      },
-      "table": {
-        "file": "Fájl",
-        "date": "Dátum",
-        "number": "Szám",
-        "label": "Borítón szereplő név",
-        "special": "Különszám",
-        "volume": "{volume}. évf. #",
-        "addDate": "Dátum hozzáadása",
-        "noDateYet": "Még nincs dátum",
-        "select": "{file} kiválasztása",
-        "selectAll": "Összes kijelölése {count}",
-        "clear": "Kiválasztás törlése",
-        "dateOf": "{file} dátuma",
-        "numberOf": "{file} száma",
-        "labelOf": "{file} borítóján szereplő név",
-        "isSpecial": "{file} egy különszám"
-      },
-      "locked": {
-        "date": "A dátum zárolva van. A módosításhoz oldd fel a zárolást a lapszám oldalán.",
-        "number": "A szám zárolva van. A módosításhoz oldd fel a zárolást a lapszám oldalán.",
-        "short": "Zárolva"
-      },
-      "errors": {
-        "date": "A dátum nem értelmezhető. Írd be így: {month} vagy {day}.",
-        "between": "Ez lehet {first} vagy {second} is. Írd ki a hónapot betűvel.",
-        "number": "A szám nem értelmezhető. Írd be így: 57 vagy 7-8.",
-        "dateShort": "A dátum nem értelmezhető.",
-        "numberShort": "A szám nem értelmezhető."
-      },
-      "editor": {
-        "back": "Vissza a listához",
-        "done": "Kész"
-      },
-      "foot": {
-        "waiting": "{count, plural, one {# lapszám a „Nincs dátum” alatt szerepel, amíg nem kap dátumot.} other {# lapszám a „Nincs dátum” alatt szerepel, amíg nem kap dátumot.}}",
-        "complete": "Minden lapszámnak van dátuma.",
-        "ready": "{count, plural, one {# dátum mentésre kész.} other {# dátum mentésre kész.}}",
-        "readyOthers": "{count, plural, one {# módosítás mentésre kész.} other {# módosítás mentésre kész.}}",
-        "readyBoth": "{dates, plural, one {# dátum} other {# dátum}} és {others, plural, one {# egyéb módosítás} other {# egyéb módosítás}} mentésre kész.",
-        "readyAnswer": "Az új válasz mentésre kész.",
-        "left": "{count, plural, one {# még mindig dátum nélkül; a „Nincs dátum” alatt marad.} other {# még mindig dátum nélkül; a „Nincs dátum” alatt marad.}}",
-        "unreadable": "{count, plural, one {# bejegyzés nem értelmezhető.} other {# bejegyzés nem értelmezhető.}}",
-        "unreadableHint": "Írd be a dátumokat így: {month} vagy {day}.",
-        "show": "Mutasd",
-        "saveDates": "{count, plural, one {# dátum mentése} other {# dátum mentése}}",
-        "saveChanges": "{count, plural, one {# módosítás mentése} other {# módosítás mentése}}",
-        "saving": "Mentés {done} / {total}",
-        "stop": "Leállítás",
-        "readyMinimum": "{count, plural, one {Legalább # dátum mentésre kész.} other {Legalább # dátum mentésre kész.}}"
-      },
-      "failure": {
-        "open": "A lapszámok betöltése sikertelen volt.",
-        "load": "Néhány lapszám betöltése sikertelen volt.",
-        "save": "A dátumok mentése sikertelen volt. Minden beírt adat megmaradt.",
-        "gone": "Ezek közül néhány lapszám már nem szerepel ebben a magazinban.",
-        "reload": "Lista újratöltése",
-        "lost": "{count, plural, one {# módosítás elvetve, mert a hozzá tartozó lapszám már nem létezik.} other {# módosítás elvetve, mert a hozzá tartozó lapszám már nem létezik.}}"
-      },
-      "discard": {
-        "title": "Elveted ezeket a dátumokat?",
-        "description": "Az itt megadott dátumok és válaszok még nincsenek elmentve.",
-        "confirm": "Elvetés",
-        "keep": "Szerkesztés folytatása"
-      }
-    }
   }
 }
