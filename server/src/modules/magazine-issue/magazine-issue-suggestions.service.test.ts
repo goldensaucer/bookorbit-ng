@@ -44,7 +44,7 @@ function runRow(overrides: Partial<BulkRunRow> = {}): BulkRunRow {
 describe('MagazineIssueSuggestionsService', () => {
   const suggestions = { findReadings: vi.fn(), findByBookIds: vi.fn(), deleteForBooks: vi.fn() };
   const covers = { status: vi.fn() };
-  const series = { findUndatedIssueIds: vi.fn() };
+  const series = { findUndatedIssueIds: vi.fn(), seesMagazineIssues: vi.fn() };
   const books = { findCardsByIds: vi.fn(), resolveSelectionToIds: vi.fn() };
   const runs = { create: vi.fn(), readable: vi.fn(), unfinishedOfKind: vi.fn() };
   let service: MagazineIssueSuggestionsService;
@@ -118,6 +118,26 @@ describe('MagazineIssueSuggestionsService', () => {
       });
     });
 
+    it("keeps another account's run from someone who can see no issue of the magazine", async () => {
+      runs.unfinishedOfKind.mockResolvedValue([runRow({ requestedBy: 8 })]);
+      series.findUndatedIssueIds.mockResolvedValue([]);
+      series.seesMagazineIssues.mockResolvedValue(false);
+
+      await expect(service.list(user, { seriesId: 9, libraryId: 2 })).resolves.toMatchObject({ run: null });
+      expect(series.seesMagazineIssues).toHaveBeenCalledWith(user, 9, 2);
+
+      series.seesMagazineIssues.mockResolvedValue(true);
+      await expect(service.list(user, { seriesId: 9, libraryId: 2 })).resolves.toMatchObject({ run: { mine: false } });
+    });
+
+    it('shows a run to whoever started it, whatever they can see of the magazine now', async () => {
+      runs.unfinishedOfKind.mockResolvedValue([runRow()]);
+      series.findUndatedIssueIds.mockResolvedValue([]);
+
+      await expect(service.list(user, { seriesId: 9 })).resolves.toMatchObject({ run: { mine: true } });
+      expect(series.seesMagazineIssues).not.toHaveBeenCalled();
+    });
+
     it('has nothing for a series that is not a magazine', async () => {
       series.findUndatedIssueIds.mockResolvedValue(null);
 
@@ -165,6 +185,14 @@ describe('MagazineIssueSuggestionsService', () => {
 
       await expect(service.startRun(user, { seriesId: 9 }, null)).rejects.toBeInstanceOf(ConflictException);
       expect(runs.create).not.toHaveBeenCalled();
+    });
+
+    it('says there is nothing to read, not that a run is going, to someone with no undated issue in sight', async () => {
+      runs.unfinishedOfKind.mockResolvedValue([runRow({ requestedBy: 8 })]);
+      series.findUndatedIssueIds.mockResolvedValue([]);
+
+      await expect(service.startRun(user, { seriesId: 9 }, null)).rejects.toBeInstanceOf(BadRequestException);
+      expect(runs.unfinishedOfKind).not.toHaveBeenCalled();
     });
 
     it('refuses when every undated issue already has a reading, or the series is not a magazine', async () => {

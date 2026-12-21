@@ -57,7 +57,7 @@ export class MagazineIssueSuggestionsService {
       this.series.findUndatedIssueIds(user, page.seriesId, page.libraryId),
       this.activeRun(page.seriesId),
     ]);
-    const run = active ? presentCoverRun(active, user) : null;
+    const run = active && (await this.mayFollow(active, user, page, undated)) ? presentCoverRun(active, user) : null;
     if (!undated) return { suggestions: [], pending: 0, blank: 0, unread: 0, run };
 
     const read = await this.suggestions.findReadings(undated);
@@ -78,10 +78,13 @@ export class MagazineIssueSuggestionsService {
     const event = 'magazine.start_cover_run';
     const startedAt = Date.now();
     if (!(await this.covers.status()).enabled) throw coverReadingError('COVER_READING_OFF', 'Reading issue covers is turned off on this server');
-    if (await this.activeRun(page.seriesId)) throw new ConflictException("This magazine's covers are already being read");
 
     const undated = await this.series.findUndatedIssueIds(user, page.seriesId, page.libraryId);
     if (!undated) throw new BadRequestException('This series has no issues to read covers for');
+    // Someone with no undated issue in sight is told there is nothing to read, never that a run is going.
+    if (undated.length > 0 && (await this.activeRun(page.seriesId))) {
+      throw new ConflictException("This magazine's covers are already being read");
+    }
     const read = await this.suggestions.findReadings(undated);
     const subjectIds = undated.filter((id) => !read.has(id)).slice(0, MAGAZINE_COVER_RUN_MAX);
     if (subjectIds.length === 0) throw new BadRequestException('Every undated issue already has a reading waiting');
@@ -118,6 +121,21 @@ export class MagazineIssueSuggestionsService {
     const ids = [...new Set(bookIds)];
     await this.books.resolveSelectionToIds({ bookIds: ids }, user, 'editor');
     return { dismissed: await this.suggestions.deleteForBooks(ids) };
+  }
+
+  /**
+   * A magazine's run shows to whoever started it and to anyone who can see an issue of the magazine.
+   * Series are shared across libraries, so its counts would otherwise tell of issues in libraries the
+   * viewer cannot open.
+   */
+  private async mayFollow(
+    run: Pick<BulkRunRow, 'requestedBy'>,
+    viewer: RequestUser,
+    page: MagazinePageDto,
+    undated: readonly number[] | null,
+  ): Promise<boolean> {
+    if (run.requestedBy === viewer.id || (undated?.length ?? 0) > 0) return true;
+    return this.series.seesMagazineIssues(viewer, page.seriesId, page.libraryId);
   }
 
   private async activeRun(seriesId: number): Promise<Omit<BulkRunRow, 'subjectIds'> | null> {

@@ -548,6 +548,12 @@ export class SeriesService {
     return listing && this.seriesRepo.findUndatedSixDigitFiles(listing, ISSUE_YEAR_LISTING_LIMIT);
   }
 
+  /** Whether this user can see an issue of a magazine in the libraries its page lists. False for a series that is not a magazine. */
+  async seesMagazineIssues(user: RequestUser, seriesId: number, libraryId?: number): Promise<boolean> {
+    const listing = await this.issueListing(user, seriesId, libraryId);
+    return listing !== null && (await this.seriesRepo.listsAnyIssue(listing));
+  }
+
   /** The libraries a magazine's page lists for this user, or null for a series that is not a magazine. */
   private async issueListing(
     user: RequestUser,

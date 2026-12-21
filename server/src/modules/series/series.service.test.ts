@@ -50,6 +50,7 @@ describe('SeriesService', () => {
     findBookIds: vi.fn(),
     findIssueYears: vi.fn(),
     findUndatedIssueIds: vi.fn(),
+    listsAnyIssue: vi.fn(),
     hasBooks: vi.fn(),
     findNextReadableBook: vi.fn(),
     countSeries: vi.fn(),
@@ -890,6 +891,17 @@ describe('SeriesService', () => {
 
       libraryService.findAccessibleLibraryIds.mockResolvedValue([]);
       await expect(magazineService().findUndatedIssueIds(reqUser(), 8)).rejects.toThrow('Series not found');
+    });
+
+    it('tells whether the user can see an issue of the magazine in the libraries its page lists', async () => {
+      seriesRepo.listsAnyIssue.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+      await expect(magazineService().seesMagazineIssues(reqUser(), 8, 2)).resolves.toBe(true);
+      expect(seriesRepo.listsAnyIssue).toHaveBeenCalledWith({ seriesId: 8, libraryIds: [2], contentFilters: undefined });
+      await expect(magazineService().seesMagazineIssues(reqUser(), 8)).resolves.toBe(false);
+
+      await expect(service.seesMagazineIssues(reqUser(), 8)).resolves.toBe(false);
+      expect(seriesRepo.listsAnyIssue).toHaveBeenCalledTimes(2);
     });
   });
 
