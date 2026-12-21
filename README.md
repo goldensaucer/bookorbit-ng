@@ -31,7 +31,7 @@ To run this fork, build it from this source. [docs/DEVELOPMENT.md](docs/DEVELOPM
 
 ## Licence
 
-BookOrbit is copyright (C) 2025-2026 neon and the BookOrbit contributors. It is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) with the [BookOrbit Additional Terms](ADDITIONAL_TERMS.md); see also [NOTICE](NOTICE). This fork's changes are distributed under the same licence and terms, as they require, and the "Powered by BookOrbit" notice in the app is kept.
+BookOrbit is copyright (C) 2025-2026 neon and the BookOrbit contributors. It is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) with the [BookOrbit Additional Terms](ADDITIONAL_TERMS.md); see also [NOTICE](NOTICE). This fork's changes are distributed under the same licence and terms, as they require. The app's Legal notices keep the "Powered by BookOrbit" notice, state that this is a modified version, and link to this repository for the source.
 
 ---
 
