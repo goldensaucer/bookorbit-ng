@@ -1,3 +1,44 @@
+# A fork of BookOrbit for magazines and newspapers
+
+> **This is a modified version of BookOrbit and is not an official BookOrbit release.**
+>
+> It is not approved, sponsored or endorsed by the BookOrbit project. Modifications began on 4 December 2026 and are ongoing; the commit history gives the date of each change. It is based on BookOrbit v3.13.0.
+>
+> Original project: <https://github.com/bookorbit/bookorbit>
+
+This repository is a personal fork. It follows upstream BookOrbit and adds the features below. For anything not listed here, the upstream project's own documentation applies.
+
+## What this fork changes
+
+| Area              | What it adds                                                                                                                                                                                                                                                                                                                                                                                                                 | Where it is described                                                                |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Magazines         | A library can be marked as a magazine library. Each magazine is one card. Its issues are read from file and folder names, ordered by issue date, grouped by year and labelled the way a reader would say them ("March 2024"). There is an issue editor, a check for possible gaps in a run, rename tokens for issues, a magazine layout in the PDF and comic readers, and a card on the last page that opens the next issue. | [docs/MAGAZINES.md](docs/MAGAZINES.md)                                               |
+| Newspapers        | A third kind of library, for dailies and weeklies. An issue is a day, and one day can hold several files in a set order.                                                                                                                                                                                                                                                                                                     | [docs/NEWSPAPERS.md](docs/NEWSPAPERS.md)                                             |
+| Dates from covers | With an AI provider connected, an issue's details can be suggested from its cover, one issue at a time or for all of a magazine's undated issues. Nothing is applied until someone accepts it.                                                                                                                                                                                                                               | [docs/MAGAZINES.md](docs/MAGAZINES.md), [docs/AI_PROVIDERS.md](docs/AI_PROVIDERS.md) |
+| Discover          | A page and dashboard shelves that suggest what to read next, worked out from the books a reader has finished.                                                                                                                                                                                                                                                                                                                | [docs/DISCOVER.md](docs/DISCOVER.md)                                                 |
+
+## How it relates to upstream
+
+- Upstream releases are merged in whole. The last one merged is v3.13.0, on 18 December 2026.
+- Upstream has since built its own magazines feature on a different model. It is not merged here; parts of it are taken one at a time. "Upstream syncs" in [docs/MAGAZINES.md](docs/MAGAZINES.md) records what was taken and why.
+- The changes here are not proposed to upstream.
+
+## Running this fork
+
+The Docker images, the demo and the install steps in the upstream README further down are for official BookOrbit releases. They do not contain these changes.
+
+To run this fork, build it from this source. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers a local setup. For a container, the [Dockerfile](Dockerfile) builds an image from the source, and [docker-compose.yml](docker-compose.yml) takes that image through its `APP_IMAGE` variable.
+
+## Licence
+
+BookOrbit is copyright (C) 2025-2026 neon and the BookOrbit contributors. It is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) with the [BookOrbit Additional Terms](ADDITIONAL_TERMS.md); see also [NOTICE](NOTICE). This fork's changes are distributed under the same licence and terms, as they require, and the "Powered by BookOrbit" notice in the app is kept.
+
+---
+
+Everything below this line is the upstream project's README, unchanged and kept for reference. Its name, logo, badges, images, apps and support links belong to the official BookOrbit project, not to this fork.
+
+---
+
 <div align="center">
 
 <h1>
